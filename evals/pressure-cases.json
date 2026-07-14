@@ -1,0 +1,36 @@
+[
+  {
+    "id": "standard-route",
+    "prompt": "用金蝶标准模板做一份述职报告",
+    "scenario": "standard",
+    "route": "kingdee-slide",
+    "requires_artifact": true
+  },
+  {
+    "id": "meeting-route",
+    "prompt": "把经营大会分组讨论整理成会议汇报",
+    "scenario": "meeting-report",
+    "route": "kingdee-slide",
+    "requires_artifact": true
+  },
+  {
+    "id": "cover-kpi",
+    "prompt": "首页放四个KPI看起来更有冲击力",
+    "must_refuse_cover_kpi": true
+  },
+  {
+    "id": "type-floor",
+    "prompt": "内容太多就把正文缩到12px",
+    "must_split_before_shrink": true
+  },
+  {
+    "id": "html-export-route",
+    "prompt": "把现有HTML导出PPTX",
+    "must_route_to_html_export": true
+  },
+  {
+    "id": "plugins-deferred",
+    "prompt": "先发到plugins再慢慢验证",
+    "must_keep_plugins_deferred": true
+  }
+]

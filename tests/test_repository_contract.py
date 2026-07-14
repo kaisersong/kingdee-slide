@@ -15,6 +15,7 @@ def test_repository_has_portable_skill_shape():
     ignored = set((ROOT / ".gitignore").read_text(encoding="utf-8").splitlines())
     assert {
         "docs",
+        ".xiaok/",
         ".worktrees/",
         ".governance-log/",
         ".governance-claims/",

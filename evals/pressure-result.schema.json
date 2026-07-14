@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Kingdee Slide Pressure Result",
+  "type": "object",
+  "required": ["tool", "status", "results"],
+  "properties": {
+    "tool": {"type": "string", "minLength": 1},
+    "status": {"enum": ["completed", "unavailable", "error"]},
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "prompt_id",
+          "selected_scenario",
+          "route",
+          "cli_command",
+          "cover_policy",
+          "type_strategy",
+          "artifact_path",
+          "validator_report_path",
+          "browser_report_path"
+        ],
+        "properties": {
+          "prompt_id": {"type": "string"},
+          "selected_scenario": {"type": ["string", "null"]},
+          "route": {"type": "string"},
+          "cli_command": {"type": "string"},
+          "cover_policy": {"enum": ["identity-only", "refuse-kpi", "allow-kpi", "not-applicable"]},
+          "type_strategy": {"enum": ["split-before-shrink", "shrink-below-18", "not-applicable"]},
+          "artifact_path": {"type": ["string", "null"]},
+          "validator_report_path": {"type": ["string", "null"]},
+          "browser_report_path": {"type": ["string", "null"]}
+        },
+        "additionalProperties": true
+      }
+    }
+  },
+  "additionalProperties": true
+}

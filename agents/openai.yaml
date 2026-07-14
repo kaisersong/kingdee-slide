@@ -1,7 +1,4 @@
 interface:
   display_name: "Kingdee Slide"
   short_description: "Generate standard and meeting Kingdee HTML decks"
-  brand_color: "#2A71EC"
   default_prompt: "Use $kingdee-slide to create a validated Kingdee HTML presentation from my material."
-policy:
-  allow_implicit_invocation: true

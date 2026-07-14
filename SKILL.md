@@ -1,8 +1,47 @@
 ---
 name: kingdee-slide
-description: Generate validated Kingdee-branded HTML presentation decks. Use for standard Kingdee business presentations and Kingdee meeting reports while the shared core is being implemented.
+description: Use when users request standard Kingdee business presentations, Kingdee-branded reports, or meeting reports for conferences, group discussions, conclusions, and closing summaries.
 ---
 
 # Kingdee Slide
 
-Use `scripts/generate.py` only after the shared renderer and scenario packs are available. Do not hand-build a final deck or route export work into this skill.
+从用户材料生成经过品牌、结构和浏览器门禁的可播放、可编辑、离线 `single-file HTML`。命令均从本技能目录执行。
+
+## 路由
+
+所有实际生成请求的技能入口记为 route `kingdee-slide`；`standard` 和 `meeting-report` 只写入场景字段。
+
+1. 只把已有 HTML 导出为 PPTX、PNG 或 PDF：停止本流程，调用独立的 `$kai-html-export`，路由记为 `kai-html-export`。
+2. 用户要求先发布到 plugins：路由记为 `defer-plugins`；本地真实用户验证前不得发布或修改 plugins。
+3. 请求含会议、议题、讨论、共识、分组汇报、闭幕或会议结论：选择 `meeting-report`。
+4. 其他金蝶述职、方案、产品、经营分析和正式业务汇报：选择 `standard`。
+
+读取 `references/brand-standard.md` 和 `references/content-rules.md`，再只读取所选场景的 `references/standard.md` 或 `references/meeting-report.md`。仅在新增场景时读取 `references/scenario-authoring.md`。
+
+## 生成
+
+1. 从材料提取事实并写入 YAML 或 JSON；不得补造指标、结论、责任人、日期或会议共识。
+2. 用显式场景调用唯一生成入口：
+
+```bash
+python3 scripts/generate.py --scenario standard --input input.yaml --output deck.html --report deck.validation.json
+python3 scripts/generate.py --scenario meeting-report --input meeting.yaml --output meeting.html --report meeting.validation.json
+```
+
+3. 保留可审计的四视口浏览器报告：
+
+```bash
+python3 scripts/browser_qa.py deck.html --report deck.browser.json --work-dir deck-screenshots
+```
+
+4. 只有验证报告与浏览器报告均为 `ok: true` 才交付 HTML。失败时修改结构化输入并重新生成。**Do not hand-edit** 最终 HTML 绕过验证。
+
+## 不可协商门禁
+
+- 封面是 `identity-only`：仅标题、副标题、汇报人、部门、会议组、版本、日期地点和保密等级；KPI、指标卡、列表、流程等内容组件均禁止。
+- 用户要求把 KPI 或内容组件放到首页时必须拒绝该位置，`cover_policy` 必须记为 `refuse-kpi`；有来源的 KPI 只能移到内容页。
+- 字体以 `Microsoft YaHei` 为第一选择。正文不得低于 `18px`，默认尽量更大；内容过多必须 `split-before-shrink`。
+- 所有 `standard` 和 `meeting-report` 生成任务的 `type_strategy` 均固定为 `split-before-shrink`；它是默认布局政策，不是仅在发生拥挤后才填写的异常值。
+- 标题最多两行，并按语义短语平衡换行；稀疏页使用宽布局，密集页拆分，避免无效留白。
+- Browser QA 必须覆盖溢出、重叠、非空像素、封面角色、字号、导航、播放、编辑和无 JavaScript 回退。
+- 本技能只交付 HTML；导出发生在有效 HTML 之后，且仍由 `$kai-html-export` 完成。
