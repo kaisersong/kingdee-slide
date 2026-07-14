@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "source_root": "kingdee-meeting-slide",
+  "captured_at": "2026-07-14",
+  "files": [
+    {
+      "path": "SKILL.md",
+      "sha256": "c6ab68c36a30da22f4fc1af0a30b2eddf491e38e347c19f9accba3f0524c2b28"
+    },
+    {
+      "path": "references/input-schema.md",
+      "sha256": "149ca610c9606c74803ba2e58229ea0fd3416576d3881175f1198bbcadad41c7"
+    },
+    {
+      "path": "references/content-visual-rules.md",
+      "sha256": "ada7fe2f7bc36ef7742c16d30385b4bd623df1c44a17976aa8082f6cadd3dac0"
+    },
+    {
+      "path": "references/workflow.md",
+      "sha256": "c328cbec4fff4b9e2f914d257b4e1ab56fcc8bb5af3e9a16a14ed410acc12827"
+    },
+    {
+      "path": "scripts/generate.py",
+      "sha256": "a3b8c8ac7ca77c4dd193827141a5031d23a2b1a67bb6bba773ea2d6baf89e2e4"
+    },
+    {
+      "path": "scripts/validate_input.py",
+      "sha256": "4bff026f5158ff126bdbac3a66a0f5acc4eae395b5f46407d40587c29be5d9d2"
+    },
+    {
+      "path": "scripts/build_deck_plan.py",
+      "sha256": "c271176f659f9abb4903b2894c61d72748162a332187e2c1f2cf46ff96651d04"
+    },
+    {
+      "path": "scripts/render_meeting_slide.py",
+      "sha256": "4afa64fdc7a791fcd382631bdb142b817022288a22fe881167306528504f840d"
+    },
+    {
+      "path": "scripts/validate_meeting_slide.py",
+      "sha256": "f636aa73e17cf8c713954a23c9ffe4555368458e7835570aaa5e77bbb85195dc"
+    },
+    {
+      "path": "tests/test_generate.py",
+      "sha256": "4697c8d7ab13fbb146f2669cbd68cf29fcfc84e1cec97cab3a68bcd4be15f030"
+    },
+    {
+      "path": "examples/midyear-group-report.yaml",
+      "sha256": "6296895187f50c8ba315f4a52fdfe0c7afbd706891ada7f0193b8603411af3ac"
+    },
+    {
+      "path": "assets/kingdee-meeting-2026/manifest.json",
+      "sha256": "e0398ac85eeadde1b9fa94e02b53ec75bc684ffb7edb77b2dce77a9146c83594"
+    },
+    {
+      "path": "assets/kingdee-meeting-2026/media/cover-bg.png",
+      "sha256": "30942f4d75caf47c58ee5f08339931d2859119b8fde944bb09c682fa839099ad"
+    },
+    {
+      "path": "assets/kingdee-meeting-2026/media/closing-bg.png",
+      "sha256": "7226728b5f338fc55f6a8f3062654131d750d5ce623ecc9f2cc2af03f1919ada"
+    },
+    {
+      "path": "assets/kingdee-meeting-2026/media/kingdee-wordmark.png",
+      "sha256": "58d957d87768ba7f5574738e6840f95a312f38c8215c77eebee09cb328dea9fc"
+    }
+  ]
+}

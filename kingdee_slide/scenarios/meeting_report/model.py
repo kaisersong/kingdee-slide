@@ -1,0 +1,88 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from kingdee_slide.ir import SourceTrace
+from kingdee_slide.validation.issues import ValidationReport
+
+
+@dataclass(frozen=True)
+class MeetingInfo:
+    title: str
+    subtitle: str
+    group: str
+    edition: str
+    date_location: str
+    speaker: str
+    department: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "title": self.title,
+            "subtitle": self.subtitle,
+            "group": self.group,
+            "edition": self.edition,
+            "date_location": self.date_location,
+            "speaker": self.speaker,
+            "department": self.department,
+        }
+
+
+@dataclass(frozen=True)
+class MeetingReport:
+    purpose: str
+    audience: str
+    tone: str
+    desired_action: str
+    summary: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "purpose": self.purpose,
+            "audience": self.audience,
+            "tone": self.tone,
+            "desired_action": self.desired_action,
+            "summary": self.summary,
+        }
+
+
+@dataclass(frozen=True)
+class MeetingTopic:
+    title: str
+    question: str
+    stance: str
+    recommendations: tuple[str, ...]
+    actions: tuple[str, ...]
+    metrics: tuple[str, ...]
+    risks: tuple[str, ...]
+    owners: tuple[str, ...]
+    decisions: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class MeetingClosing:
+    summary: str
+    next_steps: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"summary": self.summary, "next_steps": list(self.next_steps)}
+
+
+@dataclass(frozen=True)
+class DetailPageRequest:
+    kind: str
+    topic_index: int
+    source_ref: str
+
+
+@dataclass(frozen=True)
+class MeetingModel:
+    meeting: MeetingInfo
+    report: MeetingReport
+    topics: tuple[MeetingTopic, ...]
+    closing: MeetingClosing
+    source_trace: tuple[SourceTrace, ...]
+    requested_detail_pages: tuple[DetailPageRequest, ...]
+    normalization_report: ValidationReport
+

@@ -1,0 +1,9 @@
+{
+  "id": "meeting-report",
+  "version": 1,
+  "module": "kingdee_slide.scenarios.meeting_report",
+  "schema": "schema.json",
+  "supported_roles": ["cover", "agenda", "content", "closing"],
+  "asset_pack": "assets/scenarios/meeting-report/2026-midyear/manifest.json",
+  "default_policy": "one primary content slide per topic; details require source-backed user intent"
+}

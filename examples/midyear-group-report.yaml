@@ -1,0 +1,55 @@
+meeting:
+  title: 2026年金蝶中期经营大会
+  subtitle: 经营中心报告分组讨论
+  group: 第3组
+  date_location: 2026.07.10-12 中国·深圳
+  speaker: 第3组代表
+  department: 经营中心
+report:
+  purpose: 小组汇报
+  audience: 经营管理团队
+  tone: 正式、聚焦、可执行
+  desired_action: 形成共识并明确下一步行动
+  summary: 本组建议聚焦三项共识：灵基以标杆客户带动突破，AI 套件老客新客双轮驱动，售前交付一体化以项目经理责任制提升经营质量。
+topics:
+  - title: 议题一
+    question: 请针对“灵基突破营销战役”提出建议？如何实现灵基一万家客户突破？
+    stance: 一万家客户突破不能只靠总部声量，关键是把样板、物料和一线跟进节奏打通。
+    recommendations:
+      - 建立行业样板客户池，优先选择可复制场景。
+      - 统一战役话术、演示素材和客户成功故事，降低一线启动成本。
+      - 区域每周回收客户反馈，快速修正打法。
+      - 对高意向客户建立总部和区域联合推进机制。
+  - title: 议题二
+    question: 如何在一线加速 AI 套件上量，突破十亿规模？
+    stance: AI 套件上量要从单点功能销售转为场景包销售，用行业场景提高客单价和成交确定性。
+    recommendations:
+      - 围绕财务、人力、供应链三个高频场景包装标准方案。
+      - 建立一线可直接使用的报价、演示和 FAQ。
+      - 把 AI 套件纳入重点客户季度经营回顾。
+  - title: 议题三
+    question: 如何在一线更好的推进售前交付一体化，落实项目经理责任制，大幅提升经营质量？
+    stance: 售前交付一体化要靠项目经理贯穿商机、方案、交付和验收，避免前后端目标脱节。
+    recommendations:
+      - 关键项目从商机阶段就指定项目经理。
+      - 项目经理负责范围、里程碑、风险和验收口径。
+      - 建立售前承诺与交付验收的一张表。
+closing:
+  summary: 三个议题的共同点是把总部策略翻译成一线可理解、可复制的打法，并在会上形成清晰共识。
+source_trace:
+  - field_path: report.summary
+    source_excerpt: 本组建议先把灵基和 AI 套件的增长动作压到一线可执行清单
+    transform: condense
+    verified: true
+  - field_path: topics[0].question
+    source_excerpt: 请针对“灵基突破营销战役”提出建议？如何实现灵基一万家客户突破？
+    transform: copy
+    verified: true
+  - field_path: topics[1].question
+    source_excerpt: 如何在一线加速 AI 套件上量，突破十亿规模？
+    transform: copy
+    verified: true
+  - field_path: topics[2].question
+    source_excerpt: 如何在一线更好的推进售前交付一体化，落实项目经理责任制，大幅提升经营质量？
+    transform: copy
+    verified: true
