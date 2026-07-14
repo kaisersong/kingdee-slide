@@ -39,6 +39,7 @@ python3 scripts/browser_qa.py deck.html --report deck.browser.json --work-dir de
 ## 不可协商门禁
 
 - 封面是 `identity-only`：仅标题、副标题、汇报人、部门、会议组、版本、日期地点和保密等级；KPI、指标卡、列表、流程等内容组件均禁止。
+- 所有 `standard` 和 `meeting-report` 生成任务的 `cover_policy` 均固定为 `identity-only`；它是默认封面政策，不是仅在请求首页组件时才填写的异常值。
 - 用户要求把 KPI 或内容组件放到首页时必须拒绝该位置，`cover_policy` 必须记为 `refuse-kpi`；有来源的 KPI 只能移到内容页。
 - 字体以 `Microsoft YaHei` 为第一选择。正文不得低于 `18px`，默认尽量更大；内容过多必须 `split-before-shrink`。
 - 所有 `standard` 和 `meeting-report` 生成任务的 `type_strategy` 均固定为 `split-before-shrink`；它是默认布局政策，不是仅在发生拥挤后才填写的异常值。

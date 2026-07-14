@@ -51,6 +51,7 @@ def test_skill_states_non_negotiable_delivery_gates():
     _, body = load_skill()
 
     assert "cover_policy` 必须记为 `refuse-kpi" in body
+    assert "cover_policy` 均固定为 `identity-only" in body
     assert "type_strategy` 均固定为 `split-before-shrink" in body
     required_phrases = (
         "Microsoft YaHei",
