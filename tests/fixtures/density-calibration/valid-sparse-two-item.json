@@ -1,0 +1,11 @@
+{
+  "case": "valid-sparse-two-item",
+  "label": "two source-backed items without empty grid slots",
+  "expected_valid": true,
+  "source": "synthetic standard scenario calibration input",
+  "measurements": {
+    "1280x720": [1.0],
+    "1440x900": [1.0],
+    "1920x1080": [1.0]
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "case": "meeting-sample",
+  "label": "canonical 2026 midyear meeting sample",
+  "expected_valid": true,
+  "source": "examples/midyear-group-report.yaml",
+  "measurements": {
+    "1280x720": [0.979, 0.979, 0.979],
+    "1440x900": [0.979, 0.979, 0.979],
+    "1920x1080": [0.979, 0.979, 0.979]
+  }
+}

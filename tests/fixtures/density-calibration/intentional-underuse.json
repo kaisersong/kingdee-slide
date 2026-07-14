@@ -1,0 +1,13 @@
+{
+  "case": "intentional-underuse",
+  "label": "one component intentionally constrained to 500px of a 1144px content area",
+  "expected_valid": false,
+  "source": "synthetic standard scenario calibration input with QA-only width override",
+  "measurements": {
+    "1280x720": [0.4371],
+    "1440x900": [0.4371],
+    "1920x1080": [0.4371]
+  },
+  "candidate_thresholds": [0.35, 0.4, 0.45, 0.5],
+  "first_rejecting_threshold": 0.45
+}

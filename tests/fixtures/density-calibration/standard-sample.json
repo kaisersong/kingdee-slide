@@ -1,0 +1,11 @@
+{
+  "case": "standard-sample",
+  "label": "canonical standard midyear sample",
+  "expected_valid": true,
+  "source": "examples/standard-midyear-report.yaml",
+  "measurements": {
+    "1280x720": [1.0, 1.0, 1.0, 1.0],
+    "1440x900": [1.0, 1.0, 1.0, 1.0],
+    "1920x1080": [1.0, 1.0, 1.0, 1.0]
+  }
+}

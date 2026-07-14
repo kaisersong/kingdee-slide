@@ -72,7 +72,7 @@ def test_generate_cli_main_returns_zero_with_audited_browser(tmp_path):
     assert report.exists()
 
 
-def test_generate_cli_production_adapter_fails_closed_until_browser_exists(tmp_path):
+def test_generate_cli_production_adapter_uses_real_browser_gate(tmp_path):
     source = tmp_path / "input.yaml"
     write_standard_input(source)
     output = tmp_path / "deck.html"
@@ -89,8 +89,8 @@ def test_generate_cli_production_adapter_fails_closed_until_browser_exists(tmp_p
         ]
     )
 
-    assert code == 1
-    assert not output.exists()
+    assert code == 0
+    assert output.exists()
 
 
 def test_validate_cli_warning_exits_zero_relaxed_and_one_strict(tmp_path):

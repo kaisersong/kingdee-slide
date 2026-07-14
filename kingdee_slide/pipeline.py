@@ -61,8 +61,10 @@ def unavailable_browser_runner(_: Path) -> ValidationReport:
     )
 
 
-def production_browser_runner(path: Path) -> ValidationReport:
-    return unavailable_browser_runner(path)
+def production_browser_runner(path: Path) -> Any:
+    from kingdee_slide.validation.browser import run_browser_qa
+
+    return run_browser_qa(path)
 
 
 def _browser_report(path: Path, browser_runner: BrowserRunner) -> ValidationReport:
@@ -217,7 +219,7 @@ def generate_file(
 
         output.parent.mkdir(parents=True, exist_ok=True)
         descriptor, temporary_name = tempfile.mkstemp(
-            prefix=f"{output.name}.", suffix=".tmp", dir=output.parent
+            prefix=f"{output.name}.", suffix=".tmp.html", dir=output.parent
         )
         temporary = Path(temporary_name)
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
@@ -282,4 +284,3 @@ def validate_artifact_file(
         report = report.escalate(STRICT_ESCALATION_CODES)
     report = _write_report(report_path, report)
     return PipelineResult(report, artifact if report.ok else None)
-

@@ -41,7 +41,21 @@ def write_standard_input(path: Path) -> None:
                                 ],
                             }
                         ],
-                    }
+                    },
+                    {
+                        "title": "下一步重点",
+                        "slides": [
+                            {
+                                "title": "围绕客户价值形成规模复制",
+                                "components": [
+                                    {
+                                        "kind": "statement",
+                                        "data": {"text": "沉淀标准打法并持续验证"},
+                                    }
+                                ],
+                            }
+                        ],
+                    },
                 ],
                 "closing": {"title": "谢谢"},
             },
@@ -62,7 +76,7 @@ def test_failed_validation_does_not_replace_existing_output(tmp_path):
 
     assert not result.ok
     assert output.read_text(encoding="utf-8") == "original"
-    assert not list(tmp_path.glob("*.tmp"))
+    assert not list(tmp_path.glob("*.tmp*"))
 
 
 def test_successful_generation_atomically_writes_final_html(tmp_path):
@@ -74,7 +88,7 @@ def test_successful_generation_atomically_writes_final_html(tmp_path):
 
     assert result.ok, result.report.to_dict()
     assert output.read_text(encoding="utf-8").startswith("<!doctype html>")
-    assert not list(tmp_path.glob("*.tmp"))
+    assert not list(tmp_path.glob("*.tmp*"))
 
 
 def test_unavailable_browser_gate_does_not_deliver_output(tmp_path):
@@ -92,7 +106,7 @@ def test_unavailable_browser_gate_does_not_deliver_output(tmp_path):
     assert not result.ok
     assert "browser_unavailable" in result.report.codes
     assert not output.exists()
-    assert not list(tmp_path.glob("*.tmp"))
+    assert not list(tmp_path.glob("*.tmp*"))
 
 
 def test_unknown_scenario_fails_without_touching_output(tmp_path):
@@ -164,4 +178,3 @@ def test_browser_fatal_issue_blocks_atomic_replace(tmp_path):
 
     assert not result.ok
     assert output.read_text(encoding="utf-8") == "previous"
-

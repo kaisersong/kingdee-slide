@@ -1,3 +1,5 @@
+import re
+
 from bs4 import BeautifulSoup
 
 from kingdee_slide.renderer.html import render_deck
@@ -32,7 +34,12 @@ def test_first_slide_is_visible_without_observer_callback():
 
     assert "active" in first["class"]
     assert first["aria-hidden"] == "false"
-    assert "opacity:0" not in soup.select_one("style").get_text().replace(" ", "")
+    css = soup.select_one("style").get_text()
+    slide_rule = re.search(r"\.slide\s*\{([^}]*)\}", css)
+    assert slide_rule
+    assert "opacity: 0" not in slide_rule.group(1)
+    assert "visibility: hidden" in slide_rule.group(1)
+    assert ".slide.active { visibility: visible" in css
 
 
 def test_runtime_has_accessible_controls_but_no_export_button():

@@ -14,6 +14,8 @@ def render_styles(brand: BrandContract) -> str:
   --kd-text: {brand.colors['text']};
   --kd-muted: {brand.colors['muted']};
   --kd-card: {brand.colors['card']};
+  --kd-canvas: {brand.colors['canvas']};
+  --kd-border: {brand.colors['border']};
   --kd-white: {brand.colors['white']};
   --deck-scale: 1;
 }}
@@ -22,16 +24,18 @@ html, body {{ width: 100%; height: 100%; margin: 0; overflow: hidden; }}
 body {{
   font-family: {fonts};
   color: var(--kd-text);
-  background: #E8EEF7;
+  background: var(--kd-canvas);
   letter-spacing: 0;
 }}
 button, input, textarea {{ font: inherit; }}
-.deck-viewport {{ position: fixed; inset: 0; display: grid; place-items: center; overflow: hidden; }}
+.deck-viewport {{ position: fixed; inset: 0; overflow: hidden; }}
 .deck-stage {{
-  position: relative;
+  position: absolute;
+  left: 50%;
+  top: 50%;
   width: 1280px;
   height: 720px;
-  transform: scale(var(--deck-scale));
+  transform: translate(-50%, -50%) scale(var(--deck-scale));
   transform-origin: center;
   background: white;
   box-shadow: 0 24px 80px rgba(16, 34, 63, .18);
@@ -52,8 +56,9 @@ button, input, textarea {{ font: inherit; }}
 @keyframes slideEnter {{ from {{ transform: translateY(12px); }} to {{ transform: translateY(0); }} }}
 @media (prefers-reduced-motion: reduce) {{ .slide.active .slide-shell {{ animation: none; }} }}
 .brand-logo {{ position: absolute; z-index: 3; width: 126px; height: auto; object-fit: contain; }}
+.agenda .brand-logo {{ top: 42px; right: 58px; left: auto; width: 108px; }}
 .page-header {{ display: flex; align-items: flex-start; justify-content: space-between; gap: 28px; }}
-.page-title {{ margin: 0; max-width: 1050px; font-size: 36px; line-height: 1.25; font-weight: 700; text-wrap: balance; }}
+.page-title {{ margin: 0; max-width: 980px; font-size: 36px; line-height: 1.25; font-weight: 700; text-wrap: balance; }}
 .page-kicker {{ margin-bottom: 10px; color: var(--kd-blue); font-size: 16px; font-weight: 700; }}
 .title-rule {{ width: 52px; height: 4px; margin-top: 18px; background: var(--kd-blue); }}
 .content-area {{ position: absolute; left: 68px; right: 68px; top: 164px; bottom: 62px; display: grid; gap: 24px; align-items: stretch; }}
@@ -67,7 +72,7 @@ button, input, textarea {{ font: inherit; }}
 .bullet-list {{ width: 100%; margin: 0; padding: 30px 40px 30px 62px; background: var(--kd-card); font-size: 24px; line-height: 1.55; }}
 .bullet-list li + li {{ margin-top: 16px; }}
 .card-grid, .metric-grid, .comparison-grid, .matrix-grid {{ width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 18px; }}
-.info-card, .metric, .comparison-column, .matrix-cell {{ padding: 26px 28px; border: 1px solid #DCE7F7; background: var(--kd-card); border-radius: 6px; }}
+.info-card, .metric, .comparison-column, .matrix-cell {{ padding: 26px 28px; border: 1px solid var(--kd-border); background: var(--kd-card); border-radius: 6px; }}
 .info-card h3, .comparison-column h3, .matrix-cell h3 {{ margin: 0 0 12px; font-size: 22px; }}
 .info-card p, .comparison-column p, .matrix-cell p {{ margin: 0; font-size: 20px; line-height: 1.5; }}
 .metric {{ display: flex; flex-direction: column; justify-content: center; min-height: 150px; }}
@@ -85,7 +90,7 @@ button, input, textarea {{ font: inherit; }}
 .image-block img {{ width: 100%; height: 100%; object-fit: contain; }}
 .image-block figcaption {{ color: var(--kd-muted); font-size: 16px; text-align: center; }}
 .simple-table {{ width: 100%; border-collapse: collapse; align-self: stretch; font-size: 18px; }}
-.simple-table th, .simple-table td {{ padding: 14px 16px; border: 1px solid #DCE7F7; text-align: left; }}
+.simple-table th, .simple-table td {{ padding: 14px 16px; border: 1px solid var(--kd-border); text-align: left; }}
 .simple-table th {{ color: white; background: var(--kd-blue); }}
 .cover .slide-shell, .closing .slide-shell, .section .slide-shell {{ color: white; background-size: cover; background-position: center; }}
 .cover .brand-logo, .closing .brand-logo, .section .brand-logo {{ top: 48px; left: 66px; }}
@@ -105,10 +110,12 @@ button, input, textarea {{ font: inherit; }}
 .section-title, .closing-title {{ margin: 0; max-width: 940px; font-size: 62px; line-height: 1.2; text-wrap: balance; }}
 .section-subtitle, .closing-subtitle {{ margin: 20px 0 0; max-width: 820px; font-size: 24px; line-height: 1.5; }}
 .page-footer {{ position: absolute; left: 68px; right: 68px; bottom: 24px; display: flex; justify-content: space-between; color: var(--kd-muted); font-size: 12px; }}
-.controls {{ position: fixed; z-index: 20; right: 18px; bottom: 18px; display: flex; gap: 8px; transition: visibility .2s; }}
+.controls {{ position: fixed; z-index: 20; right: 18px; bottom: 18px; display: flex; gap: 8px; opacity: 0; transition: opacity .2s, visibility .2s; }}
+.controls:hover, .controls:focus-within {{ opacity: 1; }}
 .controls button {{ width: 38px; height: 38px; border: 0; border-radius: 50%; color: white; background: rgba(16,34,63,.82); cursor: pointer; font-size: 20px; }}
 .presenting .controls {{ visibility: hidden; }}
-.slide-counter {{ position: fixed; z-index: 20; left: 18px; bottom: 18px; padding: 8px 12px; color: white; background: rgba(16,34,63,.76); border-radius: 4px; font-size: 13px; }}
+.slide-counter {{ position: fixed; z-index: 20; left: 18px; bottom: 18px; padding: 8px 12px; color: white; background: rgba(16,34,63,.76); border-radius: 4px; font-size: 13px; opacity: 0; transition: opacity .2s; }}
+.slide-counter:hover, body.editing .slide-counter {{ opacity: 1; }}
 .presenting .slide-counter {{ visibility: hidden; }}
 .progress {{ position: fixed; z-index: 21; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(42,113,236,.18); }}
 .progress > span {{ display: block; height: 100%; width: 0; background: var(--kd-blue); transition: width .2s ease; }}
