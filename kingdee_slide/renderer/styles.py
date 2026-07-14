@@ -73,18 +73,19 @@ button, input, textarea {{ font: inherit; }}
 .bullet-list {{ width: 100%; min-height: 240px; margin: 0; padding: 30px 40px 30px 62px; background: var(--kd-card); font-size: 24px; line-height: 1.55; }}
 .bullet-list li + li {{ margin-top: 16px; }}
 .card-grid, .metric-grid, .comparison-grid, .matrix-grid {{ width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 18px; }}
-.info-card, .metric, .comparison-column, .matrix-cell {{ min-height: 240px; padding: 26px 28px; border: 1px solid var(--kd-border); background: var(--kd-card); border-radius: 6px; }}
-.info-card h3, .comparison-column h3, .matrix-cell h3 {{ margin: 0 0 12px; font-size: 22px; }}
-.info-card p, .comparison-column p, .matrix-cell p {{ margin: 0; font-size: 20px; line-height: 1.5; }}
-.metric {{ display: flex; flex-direction: column; justify-content: center; min-height: 240px; }}
-.metric-value {{ color: var(--kd-blue); font-size: 46px; line-height: 1; }}
-.metric-label {{ margin-top: 16px; color: var(--kd-muted); font-size: 18px; }}
+.info-card, .metric, .comparison-column, .matrix-cell {{ min-height: 320px; padding: 32px 34px; border: 1px solid var(--kd-border); background: var(--kd-card); border-radius: 6px; }}
+.info-card, .comparison-column, .matrix-cell {{ display: flex; flex-direction: column; justify-content: center; }}
+.info-card h3, .comparison-column h3, .matrix-cell h3 {{ margin: 0 0 14px; font-size: 26px; }}
+.info-card p, .comparison-column p, .matrix-cell p {{ margin: 0; font-size: 22px; line-height: 1.5; }}
+.metric {{ display: flex; flex-direction: column; justify-content: center; min-height: 320px; }}
+.metric-value {{ color: var(--kd-blue); font-size: 58px; line-height: 1; }}
+.metric-label {{ margin-top: 18px; color: var(--kd-muted); font-size: 22px; }}
 .sequence {{ width: 100%; display: grid; gap: 14px; }}
-.sequence-step {{ display: grid; grid-template-columns: 54px 1fr; gap: 20px; align-items: center; padding: 18px 24px; background: var(--kd-card); border-radius: 6px; }}
-.sequence-index {{ color: var(--kd-blue); font-size: 22px; font-weight: 700; }}
-.sequence-step h3 {{ margin: 0 0 4px; font-size: 21px; }}
-.sequence-step p {{ margin: 0; font-size: 18px; line-height: 1.45; }}
-.quote {{ width: 100%; min-height: 240px; margin: 0; padding: 42px 50px; border-left: 6px solid var(--kd-gold); background: var(--kd-card); }}
+.sequence-step {{ display: grid; grid-template-columns: 58px 1fr; gap: 22px; align-items: center; padding: 26px 28px; background: var(--kd-card); border-radius: 6px; }}
+.sequence-index {{ color: var(--kd-blue); font-size: 24px; font-weight: 700; }}
+.sequence-step h3 {{ margin: 0 0 4px; font-size: 24px; }}
+.sequence-step p {{ margin: 0; font-size: 20px; line-height: 1.45; }}
+.quote {{ width: 100%; min-height: 320px; margin: 0; padding: 42px 50px; border-left: 6px solid var(--kd-gold); background: var(--kd-card); }}
 .quote blockquote {{ margin: 0; font-size: 30px; line-height: 1.5; }}
 .quote figcaption {{ margin-top: 20px; color: var(--kd-muted); font-size: 18px; }}
 .image-block {{ width: 100%; height: 100%; margin: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 10px; }}

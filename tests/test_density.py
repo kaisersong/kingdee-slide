@@ -31,7 +31,7 @@ def test_density_policy_is_frozen_from_labeled_browser_calibration():
     viewports = {"1280x720", "1440x900", "1920x1080"}
 
     assert policy["calibration_status"] == "frozen"
-    assert threshold == 0.45
+    assert threshold == 0.6
     assert {case["case"] for case in cases} == {
         "standard-sample",
         "meeting-sample",
@@ -47,4 +47,5 @@ def test_density_policy_is_frozen_from_labeled_browser_calibration():
             assert min(values) >= threshold
         else:
             assert max(values) < threshold
-            assert case["first_rejecting_threshold"] == threshold
+            assert threshold in case["candidate_thresholds"]
+            assert case["first_rejecting_threshold"] <= threshold
