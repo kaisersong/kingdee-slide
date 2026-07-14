@@ -131,7 +131,7 @@ def test_standard_manifest_matches_scenario_implementation():
 
 def test_standard_deck_renders_through_shared_validator_and_renderer():
     deck = build_deck(standard_input())
-    html = render_deck(validate_deck_or_raise(deck, STANDARD_SCENARIO.validate(None, deck)))
+    html = render_deck(validate_deck_or_raise(deck, scenario=STANDARD_SCENARIO))
 
     assert 'data-scenario="standard"' in html
     assert "增长来自三大战役" in html

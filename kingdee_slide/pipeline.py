@@ -3,16 +3,22 @@ from __future__ import annotations
 import os
 import tempfile
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from bs4 import BeautifulSoup
 
 from kingdee_slide.brand.contract import KINGDEE_BRAND
-from kingdee_slide.errors import ContractError, KingdeeSlideError, ScenarioNotFoundError
+from kingdee_slide.errors import (
+    ContractError,
+    InputSchemaError,
+    KingdeeSlideError,
+    ScenarioNotFoundError,
+)
 from kingdee_slide.io import load_structured, write_json_atomic
-from kingdee_slide.ir import KingdeeDeck
+from kingdee_slide.ir import KingdeeDeck, Slide
+from kingdee_slide.provenance import artifact_evidence
 from kingdee_slide.registry import ScenarioRegistry
 from kingdee_slide.renderer.html import render_deck
 from kingdee_slide.scenarios.meeting_report import MEETING_REPORT_SCENARIO
@@ -26,6 +32,7 @@ from kingdee_slide.validation.issues import Issue, ValidationReport
 BrowserRunner = Callable[[Path], Any]
 STRICT_ESCALATION_CODES = {
     "meeting_source_trace_missing",
+    "meeting_source_trace_uncovered",
     "source_trace_missing",
     "source_missing",
     "source_unverified",
@@ -35,6 +42,10 @@ STRICT_ESCALATION_CODES = {
 }
 SUPPORTED_SCENARIOS = frozenset({"standard", "meeting-report"})
 SUPPORTED_POLICY_VERSION = "1"
+GEOMETRY_RETRY_CODES = frozenset(
+    {"occupancy_underuse", "browser_overflow", "element_overlap", "empty_grid_slot"}
+)
+MAX_LAYOUT_RETRY_ROUNDS = 2
 
 
 @dataclass(frozen=True)
@@ -49,9 +60,16 @@ class PipelineResult:
 
 
 def _registry() -> ScenarioRegistry:
+    root = Path(__file__).resolve().parent
     registry = ScenarioRegistry()
-    registry.register(STANDARD_SCENARIO.id, STANDARD_SCENARIO)
-    registry.register(MEETING_REPORT_SCENARIO.id, MEETING_REPORT_SCENARIO)
+    registry.register_from_manifest(
+        STANDARD_SCENARIO,
+        root / "scenarios/standard/manifest.json",
+    )
+    registry.register_from_manifest(
+        MEETING_REPORT_SCENARIO,
+        root / "scenarios/meeting_report/manifest.json",
+    )
     return registry
 
 
@@ -134,11 +152,18 @@ def _artifact_metadata_report(html_text: str) -> ValidationReport:
     return ValidationReport(tuple(issues))
 
 
-def _write_report(path: str | Path | None, report: ValidationReport) -> ValidationReport:
+def _write_report(
+    path: str | Path | None,
+    report: ValidationReport,
+    evidence: dict[str, Any] | None = None,
+) -> ValidationReport:
     if path is None:
         return report
     try:
-        write_json_atomic(path, report.to_dict())
+        payload = report.to_dict()
+        if evidence is not None:
+            payload["evidence"] = evidence
+        write_json_atomic(path, payload)
     except OSError as exc:
         return report.merge(
             ValidationReport(
@@ -156,6 +181,108 @@ def _failure(
     return PipelineResult(_write_report(report_path, report), None, deck)
 
 
+def _paths_alias(left: str | Path, right: str | Path) -> bool:
+    left_path = Path(left).expanduser()
+    right_path = Path(right).expanduser()
+    if left_path.resolve(strict=False) == right_path.resolve(strict=False):
+        return True
+    try:
+        return left_path.exists() and right_path.exists() and os.path.samefile(left_path, right_path)
+    except OSError:
+        return False
+
+
+def _path_contract_report(
+    input_path: str | Path,
+    output_path: str | Path,
+    report_path: str | Path | None,
+) -> ValidationReport:
+    pairs: list[tuple[str, str | Path, str, str | Path]] = [
+        ("input", input_path, "output", output_path)
+    ]
+    if report_path is not None:
+        pairs.extend(
+            [
+                ("input", input_path, "report", report_path),
+                ("output", output_path, "report", report_path),
+            ]
+        )
+    for left_name, left, right_name, right in pairs:
+        if _paths_alias(left, right):
+            return ValidationReport(
+                (
+                    Issue(
+                        "path_alias",
+                        f"{left_name} and {right_name} paths must not alias",
+                    ),
+                )
+            )
+    return ValidationReport()
+
+
+def _geometry_retry_slide_ids(report: ValidationReport) -> set[str] | None:
+    fatal_codes = {issue.code for issue in report.fatal}
+    if not fatal_codes or not fatal_codes.issubset(GEOMETRY_RETRY_CODES):
+        return None
+    return {issue.slide_id for issue in report.fatal if issue.slide_id}
+
+
+def _split_slide(slide: Slide) -> tuple[Slide, ...]:
+    if slide.role != "content" or len(slide.components) < 2:
+        return (slide,)
+    return tuple(
+        replace(
+            slide,
+            id=slide.id if index == 1 else f"{slide.id}-retry-{index:02d}",
+            layout="wide",
+            components=(component,),
+        )
+        for index, component in enumerate(slide.components, start=1)
+    )
+
+
+def _retry_layout(
+    deck: KingdeeDeck,
+    slide_ids: set[str],
+    round_number: int,
+) -> KingdeeDeck | None:
+    selected = slide_ids or {slide.id for slide in deck.slides if slide.role == "content"}
+    changed = False
+    slides: list[Slide] = []
+    for slide in deck.slides:
+        if slide.id not in selected or slide.role != "content":
+            slides.append(slide)
+            continue
+        if round_number == MAX_LAYOUT_RETRY_ROUNDS:
+            split = _split_slide(slide)
+            slides.extend(split)
+            changed = changed or split != (slide,)
+            continue
+        layout = slide.layout or (
+            "wide" if len(slide.components) <= 1 else "two-column"
+        )
+        if layout == "wide" and len(slide.components) > 1:
+            slides.append(replace(slide, layout="two-column"))
+            changed = True
+        elif layout in {"two-column", "grid"}:
+            slides.append(replace(slide, layout="stacked"))
+            changed = True
+        elif layout == "stacked":
+            split = _split_slide(slide)
+            slides.extend(split)
+            changed = changed or split != (slide,)
+        else:
+            slides.append(slide)
+    return replace(deck, slides=tuple(slides)) if changed else None
+
+
+def _write_temporary_html(path: Path, html_text: str) -> None:
+    with path.open("w", encoding="utf-8") as handle:
+        handle.write(html_text)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
 def generate_file(
     scenario_id: str,
     input_path: str | Path,
@@ -167,6 +294,9 @@ def generate_file(
 ) -> PipelineResult:
     output = Path(output_path)
     temporary: Path | None = None
+    path_report = _path_contract_report(input_path, output_path, report_path)
+    if not path_report.ok:
+        return PipelineResult(path_report)
     try:
         try:
             scenario = _registry().get(scenario_id)
@@ -179,10 +309,16 @@ def generate_file(
             )
         try:
             raw = load_structured(input_path)
+            scenario.validate_input(raw)
             if scenario_id == "meeting-report":
                 model = scenario.normalize(raw, strict_trace=strict)
             else:
                 model = scenario.normalize(raw)
+        except InputSchemaError as exc:
+            return _failure(
+                ValidationReport((Issue("input_schema_invalid", str(exc)),)),
+                report_path,
+            )
         except (ContractError, OSError, ValueError) as exc:
             return _failure(
                 ValidationReport(
@@ -202,11 +338,11 @@ def generate_file(
 
         try:
             deck = scenario.plan(model)
-            scenario_report = scenario.validate(model, deck)
             validated = validate_deck_or_raise(
                 deck,
-                scenario_report,
-                STRICT_ESCALATION_CODES if strict else None,
+                scenario=scenario,
+                model=model,
+                escalate_codes=STRICT_ESCALATION_CODES if strict else None,
             )
             html_text = render_deck(validated)
         except (KingdeeSlideError, KeyError, TypeError, ValueError) as exc:
@@ -222,22 +358,49 @@ def generate_file(
             prefix=f"{output.name}.", suffix=".tmp.html", dir=output.parent
         )
         temporary = Path(temporary_name)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(html_text)
-            handle.flush()
-            os.fsync(handle.fileno())
-
-        report = validated.report.merge(
-            validate_html_text(html_text, deck),
-            validate_brand_html(html_text),
-            _artifact_metadata_report(html_text),
-            _browser_report(temporary, browser_runner),
+        os.close(descriptor)
+        retry_issues: list[Issue] = []
+        for attempt in range(MAX_LAYOUT_RETRY_ROUNDS + 1):
+            _write_temporary_html(temporary, html_text)
+            report = validated.report.merge(
+                ValidationReport(tuple(retry_issues)),
+                validate_html_text(html_text, deck),
+                validate_brand_html(html_text),
+                _artifact_metadata_report(html_text),
+                _browser_report(temporary, browser_runner),
+            )
+            if strict:
+                report = report.escalate(STRICT_ESCALATION_CODES)
+            if report.ok:
+                break
+            slide_ids = _geometry_retry_slide_ids(report)
+            if slide_ids is None or attempt >= MAX_LAYOUT_RETRY_ROUNDS:
+                report = _write_report(report_path, report)
+                return PipelineResult(report, None, deck)
+            retried = _retry_layout(deck, slide_ids, attempt + 1)
+            if retried is None:
+                report = _write_report(report_path, report)
+                return PipelineResult(report, None, deck)
+            deck = retried
+            validated = validate_deck_or_raise(
+                deck,
+                scenario=scenario,
+                model=model,
+                escalate_codes=STRICT_ESCALATION_CODES if strict else None,
+            )
+            html_text = render_deck(validated)
+            retry_issues.append(
+                Issue(
+                    "layout_retry_applied",
+                    f"applied bounded layout retry round {attempt + 1}",
+                    "warning",
+                )
+            )
+        report = _write_report(
+            report_path,
+            report,
+            artifact_evidence(output, html_text, origin="generate"),
         )
-        if strict:
-            report = report.escalate(STRICT_ESCALATION_CODES)
-        report = _write_report(report_path, report)
-        if not report.ok:
-            return PipelineResult(report, None, deck)
         os.replace(temporary, output)
         temporary = None
         return PipelineResult(report, output, deck)
@@ -259,6 +422,12 @@ def validate_artifact_file(
     browser_runner: BrowserRunner = production_browser_runner,
 ) -> PipelineResult:
     artifact = Path(path)
+    if report_path is not None and _paths_alias(artifact, report_path):
+        return PipelineResult(
+            ValidationReport(
+                (Issue("path_alias", "artifact and report paths must not alias"),)
+            )
+        )
     if not artifact.is_file():
         return _failure(
             ValidationReport(
@@ -282,5 +451,9 @@ def validate_artifact_file(
     )
     if strict:
         report = report.escalate(STRICT_ESCALATION_CODES)
-    report = _write_report(report_path, report)
+    report = _write_report(
+        report_path,
+        report,
+        artifact_evidence(artifact, html_text, origin="validate"),
+    )
     return PipelineResult(report, artifact if report.ok else None)

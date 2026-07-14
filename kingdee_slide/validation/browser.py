@@ -1,16 +1,20 @@
 from __future__ import annotations
 
 import io
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 from PIL import Image, ImageStat
+from bs4 import BeautifulSoup
 
 from kingdee_slide.brand.contract import KINGDEE_BRAND
 from kingdee_slide.io import write_json_atomic
+from kingdee_slide.provenance import artifact_evidence
 
 from .density import load_density_policy
+from .cover_text import validate_cover_text
 from .issues import Issue, ValidationReport
 
 
@@ -25,6 +29,11 @@ class BrowserSlideResult:
     title_line_count: int
     title_font_size: float
     body_font_sizes: tuple[float, ...]
+    label_font_sizes: tuple[float, ...]
+    subtitle_font_sizes: tuple[float, ...]
+    footer_font_sizes: tuple[float, ...]
+    computed_font_family: str
+    cover_fields: tuple[tuple[str, str], ...]
     component_roles: tuple[str, ...]
     overflow: bool
     overlap: bool
@@ -42,6 +51,11 @@ class BrowserSlideResult:
             "title_line_count": self.title_line_count,
             "title_font_size": self.title_font_size,
             "body_font_sizes": list(self.body_font_sizes),
+            "label_font_sizes": list(self.label_font_sizes),
+            "subtitle_font_sizes": list(self.subtitle_font_sizes),
+            "footer_font_sizes": list(self.footer_font_sizes),
+            "computed_font_family": self.computed_font_family,
+            "cover_fields": dict(self.cover_fields),
             "component_roles": list(self.component_roles),
             "overflow": self.overflow,
             "overlap": self.overlap,
@@ -51,20 +65,6 @@ class BrowserSlideResult:
             "occupancy": self.occupancy,
             "empty_grid_slots": self.empty_grid_slots,
             "nonblank_pixels": self.nonblank_pixels,
-        }
-
-
-@dataclass(frozen=True)
-class BrowserViewportResult:
-    width: int
-    height: int
-    slides: tuple[BrowserSlideResult, ...]
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "width": self.width,
-            "height": self.height,
-            "slides": [slide.to_dict() for slide in self.slides],
         }
 
 
@@ -80,6 +80,10 @@ class BrowserRuntimeResult:
     edit_toggle: bool = False
     javascript_disabled_visible: bool = False
     animation_enabled_visible: bool = False
+    save_button: bool = False
+    save_shortcut: bool = False
+    saved_file_reopens: bool = False
+    saved_file_clean: bool = False
 
     def to_dict(self) -> dict[str, bool]:
         return {
@@ -93,6 +97,26 @@ class BrowserRuntimeResult:
             "edit_toggle": self.edit_toggle,
             "javascript_disabled_visible": self.javascript_disabled_visible,
             "animation_enabled_visible": self.animation_enabled_visible,
+            "save_button": self.save_button,
+            "save_shortcut": self.save_shortcut,
+            "saved_file_reopens": self.saved_file_reopens,
+            "saved_file_clean": self.saved_file_clean,
+        }
+
+
+@dataclass(frozen=True)
+class BrowserViewportResult:
+    width: int
+    height: int
+    slides: tuple[BrowserSlideResult, ...]
+    runtime: BrowserRuntimeResult = field(default_factory=BrowserRuntimeResult)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "width": self.width,
+            "height": self.height,
+            "runtime": self.runtime.to_dict(),
+            "slides": [slide.to_dict() for slide in self.slides],
         }
 
 
@@ -105,6 +129,7 @@ class BrowserQAReport:
     origin: str = ""
     occupancy_threshold: float = 0.0
     report_path: str = ""
+    evidence: dict[str, Any] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
@@ -127,6 +152,7 @@ class BrowserQAReport:
             "runtime": self.runtime.to_dict(),
             "viewports": [viewport.to_dict() for viewport in self.viewports],
             "screenshots": list(self.screenshots),
+            "evidence": dict(self.evidence),
         }
 
 
@@ -140,6 +166,13 @@ MEASURE_SLIDE_JS = r"""
   const content = slide.querySelector('.content-area');
   const components = [...slide.querySelectorAll('[data-component-role]')];
   const componentRoles = components.map((node) => node.dataset.componentRole || '');
+  const computedFontFamily = getComputedStyle(slide).fontFamily || '';
+  const coverFields = Object.fromEntries(
+    [...slide.querySelectorAll('[data-cover-field]')].map((node) => [
+      node.dataset.coverField || '',
+      node.innerText.trim()
+    ])
+  );
   const title = slide.querySelector('.cover-title, .page-title, .section-title, .closing-title');
   let titleLines = 0;
   let titleFont = 0;
@@ -181,6 +214,12 @@ MEASURE_SLIDE_JS = r"""
     (node) => node.textContent.trim() && getComputedStyle(node).display !== 'none'
   );
   const bodyFontSizes = bodyNodes.map((node) => parseFloat(getComputedStyle(node).fontSize) || 0);
+  const sizesFor = (selector) => [...slide.querySelectorAll(selector)]
+    .filter((node) => node.textContent.trim() && getComputedStyle(node).display !== 'none')
+    .map((node) => parseFloat(getComputedStyle(node).fontSize) || 0);
+  const labelFontSizes = sizesFor('.page-kicker, .agenda-index');
+  const subtitleFontSizes = sizesFor('.cover-subtitle, .section-subtitle, .closing-subtitle');
+  const footerFontSizes = sizesFor('.page-footer span, .cover-confidentiality');
   const inspected = [content, ...components].filter(Boolean);
   let overflow = inspected.some((node) =>
     node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1
@@ -200,25 +239,56 @@ MEASURE_SLIDE_JS = r"""
       ) overflow = true;
     }
   }
-  const regions = [...slide.querySelectorAll('.brand-logo, .page-title, .content-area, .page-footer, .cover-content, .cover-confidentiality, .section-content, .closing-content')]
-    .filter((node) => getComputedStyle(node).visibility !== 'hidden');
+  const regions = [
+    ...slide.querySelectorAll('.brand-logo, .page-title, .content-area, .page-footer span, .cover-content, .cover-confidentiality, .section-content, .closing-content, [data-component-role]'),
+    ...document.querySelectorAll('.controls, .slide-counter, .progress')
+  ].filter((node) => {
+    const style = getComputedStyle(node);
+    return style.visibility !== 'hidden' && style.display !== 'none' && parseFloat(style.opacity || '1') > 0.01;
+  });
   const overlap = regions.some((left, leftIndex) => regions.slice(leftIndex + 1).some((right) => {
     if (left.contains(right) || right.contains(left)) return false;
     const a = left.getBoundingClientRect(); const b = right.getBoundingClientRect();
     return Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2;
   }));
+  const unionArea = (rectangles) => {
+    if (!rectangles.length) return 0;
+    const xs = [...new Set(rectangles.flatMap((rect) => [rect.left, rect.right]))].sort((a, b) => a - b);
+    let area = 0;
+    for (let index = 0; index < xs.length - 1; index += 1) {
+      const left = xs[index]; const right = xs[index + 1];
+      if (right <= left) continue;
+      const intervals = rectangles
+        .filter((rect) => rect.left < right && rect.right > left)
+        .map((rect) => [rect.top, rect.bottom])
+        .sort((a, b) => a[0] - b[0]);
+      let covered = 0; let start = null; let end = null;
+      for (const [top, bottom] of intervals) {
+        if (start === null) { start = top; end = bottom; continue; }
+        if (top > end) { covered += end - start; start = top; end = bottom; }
+        else end = Math.max(end, bottom);
+      }
+      if (start !== null) covered += end - start;
+      area += (right - left) * covered;
+    }
+    return area;
+  };
   let occupancy = 1;
   let emptyGridSlots = 0;
   if (content) {
     const contentRect = content.getBoundingClientRect();
     const area = Math.max(1, contentRect.width * contentRect.height);
-    const used = components.reduce((sum, node) => {
+    const densityBoxes = [...content.querySelectorAll('[data-density-box]')];
+    const rectangles = densityBoxes.map((node) => {
       const rect = node.getBoundingClientRect();
-      const width = Math.max(0, Math.min(rect.right, contentRect.right) - Math.max(rect.left, contentRect.left));
-      const height = Math.max(0, Math.min(rect.bottom, contentRect.bottom) - Math.max(rect.top, contentRect.top));
-      return sum + width * height;
-    }, 0);
-    occupancy = Math.min(1, used / area);
+      return {
+        left: Math.max(rect.left, contentRect.left),
+        right: Math.min(rect.right, contentRect.right),
+        top: Math.max(rect.top, contentRect.top),
+        bottom: Math.min(rect.bottom, contentRect.bottom)
+      };
+    }).filter((rect) => rect.right > rect.left && rect.bottom > rect.top);
+    occupancy = Math.min(1, unionArea(rectangles) / area);
     const columns = getComputedStyle(content).gridTemplateColumns.split(/\s+/).filter(Boolean).length || 1;
     if (columns > 1 && components.length) {
       emptyGridSlots = (columns - (components.length % columns)) % columns;
@@ -232,6 +302,11 @@ MEASURE_SLIDE_JS = r"""
     titleLineCount: titleLines,
     titleFontSize: titleFont,
     bodyFontSizes,
+    labelFontSizes,
+    subtitleFontSizes,
+    footerFontSizes,
+    computedFontFamily,
+    coverFields,
     componentRoles,
     overflow,
     overlap,
@@ -284,9 +359,51 @@ def _image_is_nonblank(payload: bytes) -> bool:
         return has_variation or not nearly_white
 
 
+def _saved_download_evidence(
+    page: Any,
+    context: Any,
+    trigger: Callable[[], None],
+) -> tuple[bool, bool, bool]:
+    try:
+        with page.expect_download(timeout=5000) as download_info:
+            trigger()
+        download = download_info.value
+        with tempfile.TemporaryDirectory(prefix="kingdee-browser-save-") as directory:
+            path = Path(directory) / "saved.html"
+            download.save_as(path)
+            html_text = path.read_text(encoding="utf-8")
+            soup = BeautifulSoup(html_text, "html.parser")
+            body = soup.body
+            classes = set(body.get("class", ())) if body else set()
+            slides = soup.select("section.slide")
+            clean = bool(
+                body
+                and not classes.intersection({"editing", "presenting"})
+                and not soup.select('[contenteditable="true"]')
+                and slides
+                and "active" in slides[0].get("class", ())
+                and all("active" not in slide.get("class", ()) for slide in slides[1:])
+            )
+            reopened = context.new_page()
+            reopened.goto(path.as_uri())
+            _wait_for_stable_page(reopened)
+            reopens = bool(
+                reopened.evaluate(
+                    "() => Boolean(window.kingdee?.slides && document.querySelector('.slide.active') && document.querySelector('.controls'))"
+                )
+            )
+            reopened.close()
+        return True, reopens, clean
+    except Exception:
+        return False, False, False
+
+
 def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> BrowserRuntimeResult:
     width, height = viewport
-    context = browser.new_context(viewport={"width": width, "height": height})
+    context = browser.new_context(
+        viewport={"width": width, "height": height},
+        accept_downloads=True,
+    )
     page = context.new_page()
     page.goto(origin)
     _wait_for_stable_page(page)
@@ -295,7 +412,19 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
             "() => { const s=document.querySelector('.slide.active'); if(!s) return false; const r=s.getBoundingClientRect(); return getComputedStyle(s).visibility !== 'hidden' && r.width > 0 && r.height > 0 && s.innerText.trim().length > 0; }"
         )
     )
-    animation_visible = first_visible
+    animation_name = str(
+        page.evaluate(
+            "() => getComputedStyle(document.querySelector('.slide.active .slide-shell')).animationName"
+        )
+    )
+    page.wait_for_timeout(600)
+    animation_visible = bool(
+        first_visible
+        and animation_name != "none"
+        and page.evaluate(
+            "() => getComputedStyle(document.querySelector('.slide.active')).visibility !== 'hidden'"
+        )
+    )
     initial = page.evaluate("() => window.kingdee.slides.index")
     page.keyboard.press("ArrowRight")
     arrow = page.evaluate("() => window.kingdee.slides.index") == min(
@@ -329,6 +458,22 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
     )
     page.evaluate("() => document.querySelector('[data-action=edit]').click()")
     edit_off = not page.evaluate("() => document.body.classList.contains('editing')")
+
+    page.evaluate(
+        "() => { document.body.classList.add('editing', 'presenting'); document.querySelectorAll('.editable').forEach(node => node.setAttribute('contenteditable', 'true')); }"
+    )
+    button_saved, button_reopens, button_clean = _saved_download_evidence(
+        page,
+        context,
+        lambda: page.locator('[data-action="save"]').click(),
+    )
+    page.goto(origin)
+    _wait_for_stable_page(page)
+    shortcut_saved, shortcut_reopens, shortcut_clean = _saved_download_evidence(
+        page,
+        context,
+        lambda: page.keyboard.press("Control+s"),
+    )
     context.close()
 
     no_js_context = browser.new_context(
@@ -342,6 +487,7 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
             "() => { const s=document.querySelector('.slide.active'); if(!s) return false; const r=s.getBoundingClientRect(); return getComputedStyle(s).visibility !== 'hidden' && r.width > 0 && r.height > 0 && s.innerText.trim().length > 0; }"
         )
     )
+    no_js_visible = no_js_visible and _image_is_nonblank(no_js_page.screenshot())
     no_js_context.close()
     return BrowserRuntimeResult(
         first_slide_visible=first_visible,
@@ -354,6 +500,10 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
         edit_toggle=bool(edit_on and edit_off),
         javascript_disabled_visible=no_js_visible,
         animation_enabled_visible=animation_visible,
+        save_button=button_saved,
+        save_shortcut=shortcut_saved,
+        saved_file_reopens=button_reopens and shortcut_reopens,
+        saved_file_clean=button_clean and shortcut_clean,
     )
 
 
@@ -370,6 +520,16 @@ def _runtime_issues(runtime: BrowserRuntimeResult) -> list[Issue]:
     return issues
 
 
+def _aggregate_runtimes(runtimes: Sequence[BrowserRuntimeResult]) -> BrowserRuntimeResult:
+    if not runtimes:
+        return BrowserRuntimeResult()
+    values = {
+        field_name: all(runtime.to_dict()[field_name] for runtime in runtimes)
+        for field_name in BrowserRuntimeResult().to_dict()
+    }
+    return BrowserRuntimeResult(**values)
+
+
 def run_browser_qa(
     html_path: str | Path,
     *,
@@ -384,6 +544,15 @@ def run_browser_qa(
     final_report_path = Path(report_path).resolve() if report_path else None
     if final_report_path is None and work_dir is not None:
         final_report_path = Path(work_dir).resolve() / "browser-qa.json"
+    if final_report_path == artifact:
+        return BrowserQAReport(
+            ValidationReport(
+                (Issue("path_alias", "artifact and browser report paths must not alias"),)
+            ),
+            origin=artifact.as_uri(),
+            occupancy_threshold=threshold,
+            report_path=str(final_report_path),
+        )
     if not artifact.is_file():
         result = BrowserQAReport(
             ValidationReport((Issue("artifact_missing", f"HTML artifact not found: {artifact}"),)),
@@ -414,15 +583,25 @@ def run_browser_qa(
     viewport_results: list[BrowserViewportResult] = []
     screenshot_paths: list[str] = []
     runtime = BrowserRuntimeResult()
+    runtimes: list[BrowserRuntimeResult] = []
     origin = artifact.as_uri()
+    try:
+        evidence = artifact_evidence(
+            artifact,
+            artifact.read_text(encoding="utf-8"),
+            origin="browser-qa",
+        )
+    except OSError:
+        evidence = {}
     try:
         from playwright.sync_api import sync_playwright
 
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(headless=True)
-            runtime = _runtime_checks(browser, origin, requested_viewports[0])
-            issues.extend(_runtime_issues(runtime))
             for width, height in requested_viewports:
+                viewport_runtime = _runtime_checks(browser, origin, (width, height))
+                runtimes.append(viewport_runtime)
+                issues.extend(_runtime_issues(viewport_runtime))
                 context = browser.new_context(
                     viewport={"width": width, "height": height},
                     reduced_motion="reduce",
@@ -464,6 +643,16 @@ def run_browser_qa(
                         title_line_count=int(measured["titleLineCount"]),
                         title_font_size=float(measured["titleFontSize"]),
                         body_font_sizes=tuple(float(value) for value in measured["bodyFontSizes"]),
+                        label_font_sizes=tuple(float(value) for value in measured["labelFontSizes"]),
+                        subtitle_font_sizes=tuple(
+                            float(value) for value in measured["subtitleFontSizes"]
+                        ),
+                        footer_font_sizes=tuple(float(value) for value in measured["footerFontSizes"]),
+                        computed_font_family=str(measured["computedFontFamily"]),
+                        cover_fields=tuple(
+                            (str(key), str(value))
+                            for key, value in measured["coverFields"].items()
+                        ),
                         component_roles=tuple(str(value) for value in measured["componentRoles"]),
                         overflow=bool(measured["overflow"]),
                         overlap=bool(measured["overlap"]),
@@ -487,9 +676,34 @@ def run_browser_qa(
                         issues.append(
                             Issue("blank_pixels", "slide screenshot is blank", slide_id=slide.slide_id)
                         )
-                    if slide.role == "cover" and slide.component_roles:
+                    if index == 0 and slide.role != "cover":
+                        issues.append(
+                            Issue("cover_role_identity", "first slide must retain cover role", slide_id=slide.slide_id)
+                        )
+                    if index == slide_count - 1 and slide.role != "closing":
+                        issues.append(
+                            Issue("closing_role_identity", "last slide must retain closing role", slide_id=slide.slide_id)
+                        )
+                    if index == 0 and slide.component_roles:
                         issues.append(
                             Issue("cover_component_role", "cover contains content components", slide_id=slide.slide_id)
+                        )
+                    for field, match in validate_cover_text(dict(slide.cover_fields) if index == 0 else {}):
+                        issues.append(
+                            Issue(
+                                "cover_kpi_text",
+                                f"cover field {field} contains KPI or list text: {match}",
+                                slide_id=slide.slide_id,
+                            )
+                        )
+                    expected_title_floor = (
+                        KINGDEE_BRAND.type_scale["cover_min"]
+                        if index == 0
+                        else KINGDEE_BRAND.type_scale["title_min"]
+                    )
+                    if slide.title_font_size < expected_title_floor:
+                        issues.append(
+                            Issue("title_type_floor", "slide title is below its type floor", slide_id=slide.slide_id)
                         )
                     if slide.title_line_count > 2:
                         issues.append(
@@ -502,6 +716,23 @@ def run_browser_qa(
                     if slide.body_font_sizes and min(slide.body_font_sizes) < KINGDEE_BRAND.type_scale["body_min"]:
                         issues.append(
                             Issue("body_type_floor", "content body text is below 18px", slide_id=slide.slide_id)
+                        )
+                    if slide.label_font_sizes and min(slide.label_font_sizes) < KINGDEE_BRAND.type_scale["label_min"]:
+                        issues.append(
+                            Issue("label_type_floor", "slide label text is below 18px", slide_id=slide.slide_id)
+                        )
+                    if slide.subtitle_font_sizes and min(slide.subtitle_font_sizes) < KINGDEE_BRAND.type_scale["subtitle_min"]:
+                        issues.append(
+                            Issue("subtitle_type_floor", "slide subtitle text is below 20px", slide_id=slide.slide_id)
+                        )
+                    if slide.footer_font_sizes and min(slide.footer_font_sizes) < KINGDEE_BRAND.type_scale["footer_min"]:
+                        issues.append(
+                            Issue("footer_type_floor", "slide footer text is below 12px", slide_id=slide.slide_id)
+                        )
+                    first_font = slide.computed_font_family.split(",", 1)[0].strip().strip("'\"")
+                    if first_font != KINGDEE_BRAND.font_stack[0]:
+                        issues.append(
+                            Issue("font_stack_order", "computed slide font must start with Microsoft YaHei", slide_id=slide.slide_id)
                         )
                     if slide.overflow:
                         issues.append(
@@ -527,8 +758,11 @@ def run_browser_qa(
                         issues.append(
                             Issue("empty_grid_slot", "content grid has an empty slot", slide_id=slide.slide_id)
                         )
-                viewport_results.append(BrowserViewportResult(width, height, tuple(slides)))
+                viewport_results.append(
+                    BrowserViewportResult(width, height, tuple(slides), viewport_runtime)
+                )
                 context.close()
+            runtime = _aggregate_runtimes(runtimes)
             browser.close()
     except Exception as exc:
         issues.append(Issue("browser_runner_error", f"browser QA failed: {exc}"))
@@ -541,6 +775,7 @@ def run_browser_qa(
         origin=origin,
         occupancy_threshold=threshold,
         report_path=str(final_report_path or ""),
+        evidence=evidence,
     )
     if final_report_path:
         write_json_atomic(final_report_path, result.to_dict())

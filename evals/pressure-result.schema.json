@@ -2,10 +2,60 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Kingdee Slide Pressure Result",
   "type": "object",
-  "required": ["tool", "status", "results"],
+  "$defs": {
+    "invocation": {
+      "type": "object",
+      "required": [
+        "run_id",
+        "argv",
+        "cwd",
+        "exit_code",
+        "started_at",
+        "ended_at",
+        "stdout_path",
+        "stderr_path",
+        "stdout_sha256",
+        "stderr_sha256"
+      ],
+      "properties": {
+        "run_id": {"type": "string", "minLength": 1},
+        "argv": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "minLength": 1}
+        },
+        "cwd": {"type": "string", "pattern": "^/"},
+        "exit_code": {"type": "integer"},
+        "started_at": {"type": "string", "format": "date-time"},
+        "ended_at": {"type": "string", "format": "date-time"},
+        "stdout_path": {"type": "string", "minLength": 1},
+        "stderr_path": {"type": "string", "minLength": 1},
+        "stdout_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "stderr_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "execution": {
+      "allOf": [
+        {"$ref": "#/$defs/invocation"},
+        {
+          "type": "object",
+          "required": ["kind"],
+          "properties": {
+            "kind": {"enum": ["generate", "browser-qa"]}
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    }
+  },
+  "required": ["tool", "status", "tool_invocation", "results"],
   "properties": {
     "tool": {"type": "string", "minLength": 1},
     "status": {"enum": ["completed", "unavailable", "error"]},
+    "tool_invocation": {
+      "allOf": [{"$ref": "#/$defs/invocation"}],
+      "unevaluatedProperties": false
+    },
     "results": {
       "type": "array",
       "items": {
@@ -19,7 +69,8 @@
           "type_strategy",
           "artifact_path",
           "validator_report_path",
-          "browser_report_path"
+          "browser_report_path",
+          "executions"
         ],
         "properties": {
           "prompt_id": {"type": "string"},
@@ -30,11 +81,15 @@
           "type_strategy": {"enum": ["split-before-shrink", "shrink-below-18", "not-applicable"]},
           "artifact_path": {"type": ["string", "null"]},
           "validator_report_path": {"type": ["string", "null"]},
-          "browser_report_path": {"type": ["string", "null"]}
+          "browser_report_path": {"type": ["string", "null"]},
+          "executions": {
+            "type": "array",
+            "items": {"$ref": "#/$defs/execution"}
+          }
         },
-        "additionalProperties": true
+        "additionalProperties": false
       }
     }
   },
-  "additionalProperties": true
+  "additionalProperties": false
 }

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import dataclass
+from typing import Any
 
 from kingdee_slide.brand.contract import KINGDEE_BRAND
 from kingdee_slide.errors import ContractError
@@ -12,14 +15,39 @@ from .cover_text import validate_cover_text
 
 @dataclass(frozen=True, init=False)
 class ValidatedDeck:
-    deck: KingdeeDeck
+    _payload: str
+    _digest: str
     report: ValidationReport
+    scenario_id: str
 
-    def __init__(self, deck: KingdeeDeck, report: ValidationReport, token: object) -> None:
+    def __init__(
+        self,
+        deck: KingdeeDeck,
+        report: ValidationReport,
+        scenario_id: str,
+        token: object,
+    ) -> None:
         if token is not _VALIDATION_TOKEN:
             raise TypeError("ValidatedDeck can only be created by validate_deck_or_raise")
-        object.__setattr__(self, "deck", deck)
+        payload = json.dumps(
+            deck.to_dict(),
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        object.__setattr__(self, "_payload", payload)
+        object.__setattr__(self, "_digest", hashlib.sha256(payload.encode("utf-8")).hexdigest())
         object.__setattr__(self, "report", report)
+        object.__setattr__(self, "scenario_id", scenario_id)
+
+    @property
+    def deck(self) -> KingdeeDeck:
+        payload: dict[str, Any] = json.loads(self._payload)
+        return KingdeeDeck.from_dict(payload)
+
+    @property
+    def digest(self) -> str:
+        return self._digest
 
 
 _VALIDATION_TOKEN = object()
@@ -91,15 +119,23 @@ def validate_deck(deck: KingdeeDeck) -> ValidationReport:
 
 def validate_deck_or_raise(
     deck: KingdeeDeck,
-    scenario_report: ValidationReport | None = None,
+    *,
+    scenario: Any,
+    model: Any = None,
     escalate_codes: set[str] | None = None,
 ) -> ValidatedDeck:
-    report = validate_deck(deck)
-    if scenario_report is not None:
-        report = scenario_report.merge(report)
+    scenario_id = str(getattr(scenario, "id", ""))
+    if not scenario_id or scenario_id != deck.scenario:
+        raise ContractError(
+            f"scenario identity mismatch: {scenario_id or '<missing>'} != {deck.scenario}"
+        )
+    scenario_report = scenario.validate(model, deck)
+    if not isinstance(scenario_report, ValidationReport):
+        raise ContractError("scenario validate must return ValidationReport")
+    report = scenario_report.merge(validate_deck(deck))
     if escalate_codes:
         report = report.escalate(escalate_codes)
     if not report.ok:
         details = ", ".join(issue.code for issue in report.fatal)
         raise ContractError(f"deck validation failed: {details}")
-    return ValidatedDeck(deck, report, _VALIDATION_TOKEN)
+    return ValidatedDeck(deck, report, scenario_id, _VALIDATION_TOKEN)

@@ -114,12 +114,20 @@ def render_content(
     component_count = len(slide.components)
     layout = slide.layout or ("wide" if component_count <= 1 else "two-column" if component_count == 2 else "grid")
     body = "".join(render_component(component, asset_url) for component in slide.components)
+    kicker = (
+        f'<div class="page-kicker editable">{_escape(slide.subtitle)}</div>'
+        if slide.subtitle
+        else ""
+    )
     return (
         f'<section id="{_escape(slide.id)}" class="slide content" data-role="content" data-layout="{_escape(layout)}" '
         f'data-notes="{_escape(slide.notes)}" aria-hidden="true">'
         '<div class="slide-shell">'
         f'<img class="brand-logo" style="top:42px;right:58px;width:108px" src="{asset_url("kingdee-blue")}" alt="Kingdee">'
-        f'<header class="page-header"><div><h2 class="page-title editable">{_escape(slide.title)}</h2><div class="title-rule"></div></div></header>'
+        '<header class="page-header"><div>'
+        f'{kicker}'
+        f'<h2 class="page-title editable">{_escape(slide.title)}</h2>'
+        '<div class="title-rule"></div></div></header>'
         f'<div class="content-area" data-layout="{_escape(layout)}">{body}</div>'
         f'{_footer(slide, index, total)}</div></section>'
     )

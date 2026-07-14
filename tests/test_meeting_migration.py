@@ -120,7 +120,7 @@ def test_missing_recommendations_render_as_pending():
 
 def test_rendered_meeting_has_runtime_and_notes():
     deck = build_deck(load_example())
-    validated = validate_deck_or_raise(deck, MEETING_REPORT_SCENARIO.validate(None, deck))
+    validated = validate_deck_or_raise(deck, scenario=MEETING_REPORT_SCENARIO)
     html = render_deck(validated)
 
     assert "class SlidePresentation" in html
@@ -142,18 +142,26 @@ def test_meeting_generates_without_external_validator_path():
     assert "SLIDE_CREATOR_VALIDATE" not in source
 
 
-def test_meeting_output_passes_kingdee_slide_strict_validation():
-    model = normalize_meeting(load_example(), strict_trace=True)
+def test_legacy_example_is_auditable_but_requires_field_coverage_in_strict_mode():
+    model = normalize_meeting(load_example())
     deck = plan_meeting(model)
-    scenario_report = MEETING_REPORT_SCENARIO.validate(model, deck)
-    validated = validate_deck_or_raise(deck, scenario_report)
+    validated = validate_deck_or_raise(
+        deck,
+        scenario=MEETING_REPORT_SCENARIO,
+        model=model,
+    )
     html = render_deck(validated)
     html_report = validate_html_text(html, deck)
 
     assert model.normalization_report.ok
-    assert scenario_report.ok
+    assert "meeting_source_trace_uncovered" in model.normalization_report.codes
     assert validated.report.ok
     assert html_report.ok, html_report.to_dict()
+
+    strict_model = normalize_meeting(load_example(), strict_trace=True)
+    assert not strict_model.normalization_report.ok
+    with pytest.raises(ContractError, match="meeting_source_trace_uncovered"):
+        plan_meeting(strict_model)
 
 
 def test_meeting_default_page_roles_match_legacy_contract():
@@ -284,7 +292,11 @@ def test_meeting_group_survives_normalization_and_shared_cover_rendering():
     model = normalize_meeting(load_example())
     deck = plan_meeting(model)
     html = render_deck(
-        validate_deck_or_raise(deck, MEETING_REPORT_SCENARIO.validate(model, deck))
+        validate_deck_or_raise(
+            deck,
+            scenario=MEETING_REPORT_SCENARIO,
+            model=model,
+        )
     )
     cover = BeautifulSoup(html, "html.parser").select_one('[data-role="cover"]')
 

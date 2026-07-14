@@ -15,6 +15,10 @@ from .policy import validate_standard
 @dataclass(frozen=True)
 class StandardScenario:
     id: str = "standard"
+    policy_version: str = "1"
+    supported_roles: frozenset[str] = frozenset(
+        {"cover", "agenda", "section", "content", "closing"}
+    )
 
     def normalize(
         self,

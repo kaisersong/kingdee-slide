@@ -26,6 +26,13 @@ DETAIL_TERMS = {
     "decisions": ("决策", "decision"),
 }
 PAGE_INTENT_RE = re.compile(r"单独|独立|生成|页面|页|slide|page|separate", re.IGNORECASE)
+POSITIVE_INTENT_RE = re.compile(r"请|需要|要求|增加|添加|生成|create|add|generate|please", re.IGNORECASE)
+NEGATIVE_INTENT_RE = re.compile(
+    r"不要|不需要|无需|禁止|取消|别|not\b|do\s+not|don't|without|cancel",
+    re.IGNORECASE,
+)
+CONDITIONAL_INTENT_RE = re.compile(r"如果|若|除非|视情况|以后再|后续需要|\bif\b|unless|maybe", re.IGNORECASE)
+REPORTED_INTENT_RE = re.compile(r"有人说|他人|转述|据说|quoted?|they\s+said", re.IGNORECASE)
 
 
 def _text(value: Any) -> str:
@@ -143,9 +150,74 @@ def _has_explicit_detail_intent(kind: str, trace: SourceTrace) -> bool:
     field_path = trace.field_path.lower()
     request_origin = any(term in field_path for term in ("request", "prompt", "user"))
     kind_named = any(term in excerpt for term in DETAIL_TERMS[kind])
-    return trace.verified and not trace.missing and request_origin and kind_named and bool(
-        PAGE_INTENT_RE.search(excerpt)
+    mentioned_kinds = sum(
+        any(term in excerpt for term in terms) for terms in DETAIL_TERMS.values()
     )
+    return (
+        trace.verified
+        and not trace.missing
+        and request_origin
+        and kind_named
+        and mentioned_kinds == 1
+        and bool(PAGE_INTENT_RE.search(excerpt))
+        and bool(POSITIVE_INTENT_RE.search(excerpt))
+        and not NEGATIVE_INTENT_RE.search(excerpt)
+        and not CONDITIONAL_INTENT_RE.search(excerpt)
+        and not REPORTED_INTENT_RE.search(excerpt)
+    )
+
+
+def _fact_paths(raw: Mapping[str, Any]) -> tuple[str, ...]:
+    paths: list[str] = []
+    for group in ("meeting", "report", "closing"):
+        value = raw.get(group)
+        if not isinstance(value, Mapping):
+            continue
+        for field, field_value in value.items():
+            values = _list(field_value) if isinstance(field_value, (list, Mapping)) else ()
+            if values:
+                paths.extend(f"{group}.{field}[{index}]" for index in range(len(values)))
+            elif _text(field_value):
+                paths.append(f"{group}.{field}")
+    topics = raw.get("topics")
+    if isinstance(topics, list):
+        for topic_index, topic in enumerate(topics):
+            if not isinstance(topic, Mapping):
+                continue
+            for field, field_value in topic.items():
+                values = _list(field_value) if isinstance(field_value, (list, Mapping)) else ()
+                if values:
+                    paths.extend(
+                        f"topics[{topic_index}].{field}[{item_index}]"
+                        for item_index in range(len(values))
+                    )
+                elif _text(field_value):
+                    paths.append(f"topics[{topic_index}].{field}")
+    return tuple(paths)
+
+
+def _trace_covers(trace: SourceTrace, required_path: str) -> bool:
+    declared = re.sub(r"^topics\.(\d+)\.", r"topics[\1].", trace.field_path)
+    return required_path == declared or required_path.startswith(f"{declared}[")
+
+
+def _append_trace_coverage_issues(
+    raw: Mapping[str, Any],
+    traces: tuple[SourceTrace, ...],
+    issues: list[Issue],
+    strict_trace: bool,
+) -> None:
+    usable = tuple(trace for trace in traces if trace.verified and not trace.missing)
+    for field_path in _fact_paths(raw):
+        if any(_trace_covers(trace, field_path) for trace in usable):
+            continue
+        issues.append(
+            Issue(
+                "meeting_source_trace_uncovered",
+                f"visible field has no verified source trace: {field_path}",
+                "fatal" if strict_trace else "warning",
+            )
+        )
 
 
 def _normalize_detail_requests(
@@ -223,7 +295,7 @@ def normalize_meeting(
     meeting = MeetingInfo(
         title=title or "金蝶会议汇报",
         subtitle=_text(meeting_raw.get("subtitle")) or "会议汇报",
-        group=group or "第X组",
+        group=group,
         edition=_text(meeting_raw.get("edition")),
         date_location=_text(meeting_raw.get("date_location")),
         speaker=_text(meeting_raw.get("speaker")),
@@ -233,8 +305,7 @@ def normalize_meeting(
         purpose=_text(report_raw.get("purpose")) or "小组汇报",
         audience=_text(report_raw.get("audience")) or "经营管理团队",
         tone=_text(report_raw.get("tone")) or "正式、聚焦、可执行",
-        desired_action=_text(report_raw.get("desired_action"))
-        or "形成共识并明确下一步行动",
+        desired_action=_text(report_raw.get("desired_action")) or "待明确：期望行动",
         summary=_text(report_raw.get("summary")),
     )
 
@@ -281,6 +352,7 @@ def normalize_meeting(
         )
 
     traces = _normalize_traces(raw.get("source_trace"), issues, strict_trace)
+    _append_trace_coverage_issues(raw, traces, issues, strict_trace)
     topic_tuple = tuple(topics)
     detail_requests = _normalize_detail_requests(
         raw.get("requested_detail_pages"), topic_tuple, traces, issues
@@ -298,4 +370,3 @@ def normalize_meeting(
         requested_detail_pages=detail_requests,
         normalization_report=ValidationReport(tuple(issues)),
     )
-

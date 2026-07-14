@@ -5,6 +5,8 @@ from bs4 import BeautifulSoup
 
 from kingdee_slide.ir import Component, KingdeeDeck, Slide
 from kingdee_slide.renderer.html import render_deck
+from kingdee_slide.scenarios.meeting_report import MEETING_REPORT_SCENARIO
+from kingdee_slide.scenarios.standard import STANDARD_SCENARIO
 from kingdee_slide.validation.ir import validate_deck_or_raise
 
 
@@ -45,13 +47,22 @@ def sample_deck(scenario="standard"):
     )
 
 
+def validated(deck):
+    scenario = (
+        MEETING_REPORT_SCENARIO
+        if deck.scenario == "meeting-report"
+        else STANDARD_SCENARIO
+    )
+    return validate_deck_or_raise(deck, scenario=scenario)
+
+
 def test_renderer_rejects_unvalidated_deck():
     with pytest.raises(TypeError, match="ValidatedDeck"):
         render_deck(sample_deck())
 
 
 def test_renderer_emits_one_self_contained_document():
-    html = render_deck(validate_deck_or_raise(sample_deck()))
+    html = render_deck(validated(sample_deck()))
     soup = BeautifulSoup(html, "html.parser")
 
     assert len(soup.select("html")) == 1
@@ -64,7 +75,7 @@ def test_renderer_emits_one_self_contained_document():
 
 
 def test_renderer_declares_yahei_before_fallback_fonts():
-    html = render_deck(validate_deck_or_raise(sample_deck()))
+    html = render_deck(validated(sample_deck()))
     compact = html.replace(" ", "").replace("\n", "")
     assert 'font-family:"MicrosoftYaHei","微软雅黑"' in compact
     css = BeautifulSoup(html, "html.parser").style.get_text()
@@ -76,14 +87,19 @@ def test_renderer_escapes_component_text_and_marks_roles():
     unsafe = Component(kind="statement", data={"text": "<b>不是 HTML</b>"})
     content = deck.slides[1]
     slides = (deck.slides[0], Slide(**{**content.__dict__, "components": (unsafe,)}), deck.slides[2])
-    html = render_deck(validate_deck_or_raise(KingdeeDeck(**{**deck.__dict__, "slides": slides})))
+    html = render_deck(validated(KingdeeDeck(**{**deck.__dict__, "slides": slides})))
 
     assert "&lt;b&gt;不是 HTML&lt;/b&gt;" in html
-    assert '<div class="component statement" data-component-role="statement">' in html
+    component = BeautifulSoup(html, "html.parser").select_one(
+        '[data-component-role="statement"]'
+    )
+    assert component is not None
+    assert {"component", "statement"}.issubset(component.get("class", []))
+    assert component.has_attr("data-density-box")
 
 
 def test_meeting_group_uses_shared_cover_identity_slot():
-    html = render_deck(validate_deck_or_raise(sample_deck("meeting-report")))
+    html = render_deck(validated(sample_deck("meeting-report")))
     soup = BeautifulSoup(html, "html.parser")
     cover = soup.select_one('[data-role="cover"]')
 
@@ -93,7 +109,7 @@ def test_meeting_group_uses_shared_cover_identity_slot():
 
 
 def test_content_components_render_without_empty_grid_slots():
-    html = render_deck(validate_deck_or_raise(sample_deck()))
+    html = render_deck(validated(sample_deck()))
     soup = BeautifulSoup(html, "html.parser")
     content = soup.select_one('[data-role="content"]')
 

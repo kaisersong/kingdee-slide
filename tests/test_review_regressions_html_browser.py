@@ -1,0 +1,375 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import yaml
+from bs4 import BeautifulSoup
+
+from kingdee_slide.brand.assets import (
+    AssetIssue,
+    AssetManifestError,
+    AssetValidationReport,
+)
+from kingdee_slide.ir import KingdeeDeck, Slide
+from kingdee_slide.pipeline import generate_file
+from kingdee_slide.renderer.html import render_deck
+from kingdee_slide.scenarios.standard import STANDARD_SCENARIO
+from kingdee_slide.validation.brand import validate_brand_html
+from kingdee_slide.validation.browser import run_browser_qa
+from kingdee_slide.validation.html import validate_html_text
+from kingdee_slide.validation.ir import validate_deck_or_raise
+from kingdee_slide.validation.issues import Issue, ValidationReport
+
+
+def standard_input(*, layout: str = "wide", components: list[dict] | None = None) -> dict:
+    return {
+        "metadata": {"title": "年度汇报", "subtitle": "经营复盘"},
+        "sections": [
+            {
+                "title": "经营结果",
+                "slides": [
+                    {
+                        "title": "聚焦客户价值",
+                        "layout": layout,
+                        "components": components
+                        or [{"kind": "statement", "data": {"text": "持续形成价值"}}],
+                    }
+                ],
+            }
+        ],
+        "closing": {"title": "谢谢"},
+    }
+
+
+def write_input(path: Path, raw: dict) -> None:
+    path.write_text(yaml.safe_dump(raw, allow_unicode=True), encoding="utf-8")
+
+
+def minimum_html() -> str:
+    deck = KingdeeDeck(
+        deck_id="review-html",
+        scenario="standard",
+        metadata={"title": "年度汇报", "subtitle": "经营复盘"},
+        slides=(
+            Slide(id="slide-cover", role="cover", title="年度汇报"),
+            Slide(id="slide-closing", role="closing", title="谢谢"),
+        ),
+    )
+    return render_deck(validate_deck_or_raise(deck, scenario=STANDARD_SCENARIO))
+
+
+def test_browser_report_cannot_alias_the_artifact(tmp_path: Path, monkeypatch):
+    artifact = tmp_path / "deck.html"
+    original = minimum_html()
+    artifact.write_text(original, encoding="utf-8")
+    monkeypatch.setattr(
+        "kingdee_slide.validation.browser.browser_available",
+        lambda: (False, "browser unavailable for test"),
+    )
+
+    result = run_browser_qa(artifact, report_path=artifact)
+
+    assert not result.ok
+    assert "path_alias" in result.report.codes
+    assert artifact.read_text(encoding="utf-8") == original
+
+
+def test_brand_font_gate_uses_body_cascade_not_first_unrelated_rule():
+    html = """<!doctype html><html><head><style>
+    .probe { font-family: "Microsoft YaHei", "微软雅黑"; }
+    body { font-family: Arial, sans-serif !important; }
+    </style></head><body data-preset="Kingdee">
+    <section class="slide" data-role="cover"><h1 data-cover-field="title">年度汇报</h1></section>
+    </body></html>"""
+
+    assert "font_stack_order" in validate_brand_html(html).codes
+
+
+def test_first_slide_role_and_structure_digest_cannot_be_renamed_silently():
+    html = minimum_html()
+    assert "data-structure-sha256=" in html
+    mutated = html.replace('data-role="cover"', 'data-role="hero"', 1)
+
+    static = validate_html_text(mutated)
+    brand = validate_brand_html(mutated)
+
+    assert "cover_role_identity" in static.codes
+    assert "structure_digest_mismatch" in static.codes
+    assert "cover_role_identity" in brand.codes
+
+
+def test_expected_ir_compares_role_layout_and_component_roles():
+    deck = KingdeeDeck(
+        deck_id="expected-structure",
+        scenario="standard",
+        metadata={"title": "年度汇报"},
+        slides=(
+            Slide(id="slide-cover", role="cover", title="年度汇报"),
+            Slide(id="slide-closing", role="closing", title="谢谢"),
+        ),
+    )
+    html = render_deck(validate_deck_or_raise(deck, scenario=STANDARD_SCENARIO))
+    mutated = html.replace('data-layout="closing"', 'data-layout="content"', 1)
+
+    report = validate_html_text(mutated, expected_deck=deck)
+
+    assert "slide_layout_mismatch" in report.codes
+
+
+def test_static_gate_rejects_css_import_url_iframe_and_local_style_paths():
+    html = """<!doctype html><html><head><style>
+    @import url('https://example.com/theme.css');
+    body { background-image: url('file:///Users/demo/private.png'); }
+    </style></head><body><iframe src="https://example.com/embed"></iframe></body></html>"""
+
+    report = validate_html_text(html)
+
+    assert "external_dependency" in report.codes
+    assert "absolute_local_path" in report.codes
+
+
+def test_cover_policy_rejects_chinese_number_kpi_and_list_disguise():
+    html = """<!doctype html><html><head><style>
+    body { font-family: "Microsoft YaHei", "微软雅黑"; }
+    </style></head><body data-preset="Kingdee">
+    <section class="slide" data-role="cover">
+      <h1 data-cover-field="title">四个 KPI</h1>
+      <p data-cover-field="subtitle">客户规模突破一万家\n• 收入持续增长</p>
+    </section></body></html>"""
+
+    assert "cover_kpi_text" in validate_brand_html(html).codes
+
+
+def test_identity_field_allows_separator_without_being_treated_as_kpi():
+    html = """<!doctype html><html><head><style>
+    body { font-family: "Microsoft YaHei", "微软雅黑"; }
+    </style></head><body data-preset="Kingdee">
+    <section class="slide" data-role="cover">
+      <h1 data-cover-field="title">年度经营大会</h1>
+      <p data-cover-field="date_location">深圳 | 2026.07</p>
+    </section></body></html>"""
+
+    assert validate_brand_html(html).ok
+
+
+def test_renderer_verifies_asset_digests_before_embedding(monkeypatch):
+    class TamperedManifest:
+        assets = {"homepage": object()}
+
+        def verify_all(self):
+            return AssetValidationReport(
+                (AssetIssue("asset_digest_mismatch", "tampered", "homepage"),)
+            )
+
+        def data_url(self, key: str) -> str:
+            return "data:image/png;base64,AA=="
+
+    monkeypatch.setattr(
+        "kingdee_slide.renderer.html.load_asset_manifest",
+        lambda _: TamperedManifest(),
+    )
+
+    deck = KingdeeDeck(
+        deck_id="asset-digest",
+        scenario="standard",
+        metadata={"title": "年度汇报"},
+        slides=(
+            Slide(id="slide-cover", role="cover", title="年度汇报"),
+            Slide(id="slide-closing", role="closing", title="谢谢"),
+        ),
+    )
+
+    try:
+        render_deck(validate_deck_or_raise(deck, scenario=STANDARD_SCENARIO))
+    except AssetManifestError as exc:
+        assert "asset_digest_mismatch" in str(exc)
+    else:
+        raise AssertionError("tampered asset manifest was rendered")
+
+
+def test_generated_sparse_two_column_page_triggers_meaningful_occupancy_gate(tmp_path: Path):
+    source = tmp_path / "input.yaml"
+    output = tmp_path / "deck.html"
+    write_input(
+        source,
+        standard_input(
+            layout="two-column",
+            components=[
+                {
+                    "kind": "bullet-list",
+                    "data": {"items": [{"text": "一项很短的内容"}]},
+                }
+            ],
+        ),
+    )
+    generated = generate_file(
+        "standard",
+        source,
+        output,
+        browser_runner=lambda _: ValidationReport(),
+    )
+    assert generated.ok
+
+    result = run_browser_qa(output, viewports=[(1280, 720)])
+
+    assert not result.ok
+    assert "occupancy_underuse" in result.report.codes
+    assert "empty_grid_slot" in result.report.codes
+
+
+def test_browser_checks_title_floor_computed_font_and_first_slide_role(tmp_path: Path):
+    source = tmp_path / "input.yaml"
+    output = tmp_path / "deck.html"
+    write_input(source, standard_input())
+    assert generate_file(
+        "standard", source, output, browser_runner=lambda _: ValidationReport()
+    ).ok
+    output.write_text(
+        output.read_text(encoding="utf-8")
+        .replace('data-role="cover"', 'data-role="hero"', 1)
+        .replace(
+            "</style>",
+            ".page-title{font-size:20px!important} body{font-family:Arial!important}</style>",
+            1,
+        ),
+        encoding="utf-8",
+    )
+
+    result = run_browser_qa(output, viewports=[(1280, 720)])
+
+    assert not result.ok
+    assert "cover_role_identity" in result.report.codes
+    assert "title_type_floor" in result.report.codes
+    assert "font_stack_order" in result.report.codes
+
+
+def test_browser_runtime_save_is_verified_at_every_requested_viewport(tmp_path: Path):
+    source = tmp_path / "input.yaml"
+    output = tmp_path / "deck.html"
+    validation_path = tmp_path / "validation.json"
+    write_input(source, standard_input())
+    assert generate_file(
+        "standard",
+        source,
+        output,
+        report_path=validation_path,
+        browser_runner=lambda _: ValidationReport(),
+    ).ok
+
+    result = run_browser_qa(
+        output,
+        viewports=[(1280, 720), (390, 844)],
+        work_dir=tmp_path / "browser",
+    )
+
+    assert result.ok, result.report.to_dict()
+    artifact_sha = hashlib.sha256(output.read_bytes()).hexdigest()
+    validation_payload = json.loads(validation_path.read_text(encoding="utf-8"))
+    browser_payload = json.loads(
+        (tmp_path / "browser/browser-qa.json").read_text(encoding="utf-8")
+    )
+    for payload in (validation_payload, browser_payload):
+        assert payload["evidence"]["artifact_sha256"] == artifact_sha
+        assert payload["evidence"]["scenario"] == "standard"
+        assert payload["evidence"]["deck_id"]
+        assert len(payload["evidence"]["git_commit"]) == 40
+    assert len(result.viewports) == 2
+    for viewport in result.viewports:
+        runtime = viewport.runtime
+        assert all(runtime.to_dict().values())
+        assert runtime.save_button
+        assert runtime.save_shortcut
+        assert runtime.saved_file_reopens
+        assert runtime.saved_file_clean
+
+
+def test_visible_controls_overlapping_footer_are_fatal(tmp_path: Path):
+    source = tmp_path / "input.yaml"
+    output = tmp_path / "deck.html"
+    write_input(source, standard_input())
+    assert generate_file(
+        "standard", source, output, browser_runner=lambda _: ValidationReport()
+    ).ok
+    output.write_text(
+        output.read_text(encoding="utf-8").replace(
+            "</style>",
+            ".controls{left:68px!important;right:auto!important;bottom:18px!important;opacity:1!important}</style>",
+            1,
+        ),
+        encoding="utf-8",
+    )
+
+    result = run_browser_qa(output, viewports=[(1280, 720)])
+
+    assert not result.ok
+    assert "element_overlap" in result.report.codes
+
+
+def test_pipeline_retries_declared_layout_without_changing_fact_text(tmp_path: Path):
+    source = tmp_path / "input.yaml"
+    output = tmp_path / "deck.html"
+    write_input(
+        source,
+        standard_input(
+            layout="wide",
+            components=[
+                {"kind": "statement", "data": {"text": "事实甲"}},
+                {"kind": "statement", "data": {"text": "事实乙"}},
+            ],
+        ),
+    )
+    attempts: list[str] = []
+
+    def retry_once(path: Path) -> ValidationReport:
+        html = path.read_text(encoding="utf-8")
+        attempts.append(html)
+        if len(attempts) == 1:
+            return ValidationReport(
+                (Issue("browser_overflow", "force retry", slide_id="slide-03"),)
+            )
+        return ValidationReport()
+
+    result = generate_file("standard", source, output, browser_runner=retry_once)
+
+    assert result.ok, result.report.to_dict()
+    assert len(attempts) == 2
+    assert 'data-layout="wide"' in attempts[0]
+    assert 'data-layout="two-column"' in attempts[1]
+    for fact in ("事实甲", "事实乙"):
+        assert BeautifulSoup(attempts[0], "html.parser").get_text().count(fact) == 1
+        assert BeautifulSoup(attempts[1], "html.parser").get_text().count(fact) == 1
+    assert "layout_retry_applied" in result.report.codes
+
+
+def test_pipeline_geometry_retry_is_bounded_to_two_rounds(tmp_path: Path):
+    source = tmp_path / "input.yaml"
+    output = tmp_path / "deck.html"
+    output.write_text("LAST SUCCESSFUL HTML", encoding="utf-8")
+    write_input(
+        source,
+        standard_input(
+            layout="wide",
+            components=[
+                {"kind": "statement", "data": {"text": "事实甲"}},
+                {"kind": "statement", "data": {"text": "事实乙"}},
+            ],
+        ),
+    )
+    attempts = 0
+
+    def always_fail(_: Path) -> ValidationReport:
+        nonlocal attempts
+        attempts += 1
+        return ValidationReport(
+            (Issue("browser_overflow", "force retry", slide_id="slide-03"),)
+        )
+
+    result = generate_file("standard", source, output, browser_runner=always_fail)
+
+    assert not result.ok
+    assert attempts == 3
+    assert output.read_text(encoding="utf-8") == "LAST SUCCESSFUL HTML"
+    assert result.deck is not None
+    assert json.dumps(result.deck.to_dict(), ensure_ascii=False).count("事实甲") == 1

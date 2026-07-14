@@ -1,15 +1,12 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Iterable
+from typing import Any, Iterable
 
 from kingdee_slide.ir import Component, KingdeeDeck, Slide
+from kingdee_slide.validation.density import load_density_policy, split_items_by_density
 
 from .model import StandardModel, StandardSlideSpec
-
-
-MAX_LIST_ITEMS = 6
-MAX_COMPONENTS = 4
 
 
 def _chunked(values: list[object], size: int) -> Iterable[list[object]]:
@@ -22,7 +19,11 @@ def _split_spec(spec: StandardSlideSpec) -> tuple[StandardSlideSpec, ...]:
         component = spec.components[0]
         if component.kind in {"bullet-list", "info-cards", "metrics", "timeline", "matrix"}:
             items = component.data.get("items")
-            if isinstance(items, list) and len(items) > MAX_LIST_ITEMS:
+            if isinstance(items, list):
+                chunks = split_items_by_density(items, _item_text)
+            else:
+                chunks = ()
+            if len(chunks) > 1:
                 return tuple(
                     replace(
                         spec,
@@ -30,23 +31,30 @@ def _split_spec(spec: StandardSlideSpec) -> tuple[StandardSlideSpec, ...]:
                         components=(
                             Component(
                                 kind=component.kind,
-                                data={**component.data, "items": chunk},
+                                data={**component.data, "items": list(chunk)},
                                 source_refs=component.source_refs,
                             ),
                         ),
                     )
-                    for index, chunk in enumerate(_chunked(items, MAX_LIST_ITEMS))
+                    for index, chunk in enumerate(chunks)
                 )
-    if len(spec.components) > MAX_COMPONENTS:
+    component_limit = int(load_density_policy()["bands"]["regular_max_items"])
+    if len(spec.components) > component_limit:
         return tuple(
             replace(
                 spec,
                 title=spec.title if index == 0 else f"{spec.title}（续）",
                 components=tuple(chunk),
             )
-            for index, chunk in enumerate(_chunked(list(spec.components), MAX_COMPONENTS))
+            for index, chunk in enumerate(_chunked(list(spec.components), component_limit))
         )
     return (spec,)
+
+
+def _item_text(value: Any) -> str:
+    if isinstance(value, dict):
+        return " ".join(str(item) for item in value.values())
+    return str(value)
 
 
 def _layout(spec: StandardSlideSpec) -> str:

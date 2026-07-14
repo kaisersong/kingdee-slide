@@ -1,5 +1,6 @@
 from kingdee_slide.ir import KingdeeDeck, Slide
 from kingdee_slide.renderer.html import render_deck
+from kingdee_slide.scenarios.standard import STANDARD_SCENARIO
 from kingdee_slide.validation.html import validate_html_text
 from kingdee_slide.validation.ir import validate_deck_or_raise
 
@@ -14,7 +15,7 @@ def rendered_minimum_html():
             Slide(id="slide-02", role="closing", title="谢谢"),
         ),
     )
-    return render_deck(validate_deck_or_raise(deck))
+    return render_deck(validate_deck_or_raise(deck, scenario=STANDARD_SCENARIO))
 
 
 def test_generated_html_passes_static_validation():

@@ -1,15 +1,13 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterable
-
 from kingdee_slide.errors import ContractError
 from kingdee_slide.ir import Component, KingdeeDeck, Slide, SourceTrace
+from kingdee_slide.validation.density import split_items_by_density
 
 from .model import DetailPageRequest, MeetingModel, MeetingTopic
 
 
-MAX_RECOMMENDATIONS_PER_SLIDE = 6
 DETAIL_LABELS = {
     "actions": ("行动项", "待补充：行动项"),
     "metrics": ("指标", "待补充：指标"),
@@ -17,11 +15,6 @@ DETAIL_LABELS = {
     "owners": ("责任人", "待明确：责任人"),
     "decisions": ("决策事项", "待明确：决策事项"),
 }
-
-
-def _chunks(values: tuple[str, ...], size: int) -> Iterable[tuple[str, ...]]:
-    for index in range(0, len(values), size):
-        yield values[index : index + size]
 
 
 def _trace_refs(traces: tuple[SourceTrace, ...], *field_paths: str) -> tuple[str, ...]:
@@ -52,9 +45,15 @@ def _topic_recommendations(topic: MeetingTopic) -> tuple[str, ...]:
 
 def _topic_slides(model: MeetingModel, topic: MeetingTopic, topic_index: int) -> list[Slide]:
     recommendation_values = _topic_recommendations(topic)
-    recommendation_chunks = tuple(
-        _chunks(recommendation_values, MAX_RECOMMENDATIONS_PER_SLIDE)
+    recommendation_chunks = split_items_by_density(
+        recommendation_values,
+        str,
     ) or ((),)
+    title_refs = _trace_refs(
+        model.source_trace,
+        f"topics[{topic_index - 1}].title",
+        f"topics.{topic_index - 1}.title",
+    )
     question_refs = _trace_refs(
         model.source_trace,
         f"topics[{topic_index - 1}].question",
@@ -101,8 +100,8 @@ def _topic_slides(model: MeetingModel, topic: MeetingTopic, topic_index: int) ->
                 subtitle=topic.title,
                 layout="two-column" if len(components) == 2 else "wide",
                 components=tuple(components),
-                notes=f"说明{topic.title}的核心判断和来源支持建议。",
-                source_refs=question_refs,
+                notes=f"说明{topic.title}的议题、判断和材料支持建议。",
+                source_refs=tuple(dict.fromkeys((*title_refs, *question_refs))),
             )
         )
     return result
@@ -155,7 +154,17 @@ def plan_meeting(
             role="cover",
             title=model.meeting.title,
             subtitle=model.meeting.subtitle,
-            notes=f"{model.meeting.group}进行{model.report.purpose}。",
+            notes=f"会议场景：{model.report.purpose}。",
+            source_refs=_trace_refs(
+                model.source_trace,
+                "meeting.title",
+                "meeting.subtitle",
+                "meeting.group",
+                "meeting.edition",
+                "meeting.date_location",
+                "meeting.speaker",
+                "meeting.department",
+            ),
         )
     ]
     if len(model.topics) >= 2:
@@ -163,9 +172,13 @@ def plan_meeting(
             Slide(
                 id="slide-agenda",
                 role="agenda",
-                title="本次汇报围绕关键议题形成会议结论",
+                title="会议议题",
                 subtitle="\n".join(topic.title for topic in model.topics),
                 notes="说明本次汇报的议题范围。",
+                source_refs=_trace_refs(
+                    model.source_trace,
+                    *(f"topics[{index}].title" for index in range(len(model.topics))),
+                ),
             )
         )
     for topic_index, topic in enumerate(model.topics, start=1):
@@ -179,15 +192,21 @@ def plan_meeting(
     closing_summary = (
         model.closing.summary
         or model.report.summary
-        or "围绕关键议题形成共识，并明确下一步。"
+        or "待补充：会议总结"
+    )
+    closing_refs = _trace_refs(
+        model.source_trace,
+        "closing.summary",
+        "report.summary",
     )
     slides.append(
         Slide(
             id="slide-closing",
             role="closing",
-            title="形成共识，明确方向",
+            title="会议小结",
             subtitle=closing_summary,
-            notes="结束汇报，提醒听众关注共识和下一步。",
+            notes="结束汇报，回顾材料中已明确的结论与待补充项。",
+            source_refs=closing_refs,
         )
     )
     metadata = {
@@ -208,4 +227,3 @@ def plan_meeting(
         slides=tuple(slides),
         source_trace=model.source_trace,
     )
-

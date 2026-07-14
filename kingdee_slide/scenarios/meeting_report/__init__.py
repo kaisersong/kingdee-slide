@@ -15,6 +15,10 @@ from .policy import validate_meeting
 @dataclass(frozen=True)
 class MeetingReportScenario:
     id: str = "meeting-report"
+    policy_version: str = "1"
+    supported_roles: frozenset[str] = frozenset(
+        {"cover", "agenda", "content", "closing"}
+    )
 
     def normalize(
         self,
@@ -55,4 +59,3 @@ __all__ = [
     "normalize_meeting",
     "plan_meeting",
 ]
-

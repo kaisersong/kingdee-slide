@@ -59,6 +59,145 @@ def _reject_nested_injection(value: Any, *, root: bool = False) -> None:
             _reject_nested_injection(nested)
 
 
+def _require_text(value: Any, path: str, *, allow_empty: bool = False) -> None:
+    if not isinstance(value, str) or (not allow_empty and not value.strip()):
+        raise ContractError(f"{path} must be a non-empty string")
+
+
+def _validate_object(
+    value: Any,
+    path: str,
+    *,
+    allowed: frozenset[str],
+    required: frozenset[str] = frozenset(),
+) -> Mapping[str, Any]:
+    if not isinstance(value, Mapping):
+        raise ContractError(f"{path} must be an object")
+    unknown = set(value) - allowed
+    if unknown:
+        raise ContractError(f"unknown nested field for {path}: {sorted(unknown)[0]}")
+    missing = required - set(value)
+    if missing:
+        raise ContractError(f"missing nested field for {path}: {sorted(missing)[0]}")
+    return value
+
+
+def _validate_text_item(
+    value: Any,
+    path: str,
+    *,
+    required_title: bool = False,
+    required_value: bool = False,
+) -> None:
+    if required_value:
+        item = _validate_object(
+            value,
+            path,
+            allowed=frozenset({"label", "value"}),
+            required=frozenset({"label", "value"}),
+        )
+        _require_text(item["label"], f"{path}.label")
+        _require_text(item["value"], f"{path}.value")
+        return
+    item = _validate_object(
+        value,
+        path,
+        allowed=frozenset({"title", "text", "description"}),
+        required=frozenset({"title"}) if required_title else frozenset(),
+    )
+    if required_title:
+        _require_text(item["title"], f"{path}.title")
+    text_keys = [key for key in ("text", "description") if key in item]
+    if not text_keys and not (not required_title and "title" in item):
+        raise ContractError(f"{path} requires text or description")
+    for key in text_keys:
+        _require_text(item[key], f"{path}.{key}")
+    if "title" in item:
+        _require_text(item["title"], f"{path}.title")
+
+
+def _validate_item_array(
+    value: Any,
+    path: str,
+    *,
+    required_title: bool = False,
+    required_value: bool = False,
+) -> None:
+    if not isinstance(value, list) or not value:
+        raise ContractError(f"{path} must be a non-empty array")
+    for index, item in enumerate(value):
+        _validate_text_item(
+            item,
+            f"{path}[{index}]",
+            required_title=required_title,
+            required_value=required_value,
+        )
+
+
+def _validate_component_payload(kind: str, payload: Mapping[str, Any]) -> None:
+    if kind == "statement":
+        _require_text(payload.get("text"), "statement.text")
+        emphasis = payload.get("emphasis")
+        if emphasis is not None and not isinstance(emphasis, (str, bool)):
+            if isinstance(emphasis, Mapping) and emphasis:
+                raise ContractError(
+                    f"unknown nested field for statement.emphasis: {sorted(emphasis)[0]}"
+                )
+            raise ContractError("statement.emphasis must be text or boolean")
+        return
+    if kind == "bullet-list":
+        _validate_item_array(payload.get("items"), "bullet-list.items")
+        return
+    if kind in {"info-cards", "comparison", "matrix"}:
+        if kind == "comparison" and "items" not in payload:
+            for side in ("left", "right"):
+                _validate_text_item(payload.get(side), f"comparison.{side}", required_title=True)
+            return
+        _validate_item_array(payload.get("items"), f"{kind}.items", required_title=True)
+        return
+    if kind == "metrics":
+        _validate_item_array(payload.get("items"), "metrics.items", required_value=True)
+        return
+    if kind in {"process", "timeline"}:
+        key = "steps" if kind == "process" else "items"
+        _validate_item_array(payload.get(key), f"{kind}.{key}", required_title=True)
+        return
+    if kind == "quote":
+        _require_text(payload.get("text"), "quote.text")
+        if "attribution" in payload:
+            _require_text(payload["attribution"], "quote.attribution", allow_empty=True)
+        return
+    if kind == "image":
+        has_asset = bool(str(payload.get("asset", "")).strip())
+        has_src = bool(str(payload.get("src", "")).strip())
+        if has_asset == has_src:
+            raise ContractError("image requires exactly one of asset or src")
+        for key in ("asset", "src", "alt", "caption"):
+            if key in payload:
+                _require_text(payload[key], f"image.{key}", allow_empty=key in {"alt", "caption"})
+        return
+    if kind == "simple-table":
+        columns = payload.get("columns")
+        rows = payload.get("rows")
+        if not isinstance(columns, list) or not columns:
+            raise ContractError("simple-table.columns must be a non-empty array")
+        for index, column in enumerate(columns):
+            _require_text(column, f"simple-table.columns[{index}]")
+        if not isinstance(rows, list) or not rows:
+            raise ContractError("simple-table.rows must be a non-empty array")
+        for row_index, row in enumerate(rows):
+            if not isinstance(row, list) or len(row) != len(columns):
+                raise ContractError(
+                    f"simple-table.rows[{row_index}] must match the column count"
+                )
+            for cell_index, cell in enumerate(row):
+                _require_text(
+                    cell,
+                    f"simple-table.rows[{row_index}][{cell_index}]",
+                    allow_empty=True,
+                )
+
+
 @dataclass(frozen=True)
 class SourceTrace:
     id: str
@@ -91,15 +230,21 @@ class SourceTrace:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "SourceTrace":
+        verified = data.get("verified", True)
+        missing = data.get("missing", False)
+        if not isinstance(verified, bool):
+            raise ContractError("verified must be a boolean")
+        if not isinstance(missing, bool):
+            raise ContractError("missing must be a boolean")
         return cls(
             id=str(data["id"]),
             field_path=str(data.get("field_path", "")),
             source_excerpt=str(data.get("source_excerpt", "")),
             transform=str(data.get("transform", "copy")),
             legacy_transform=data.get("legacy_transform"),
-            verified=bool(data.get("verified", True)),
+            verified=verified,
             qualifiers=tuple(str(item) for item in data.get("qualifiers", ())),
-            missing=bool(data.get("missing", False)),
+            missing=missing,
         )
 
 
@@ -117,6 +262,7 @@ class Component:
         if unknown:
             raise ContractError(f"unknown field for {self.kind}: {sorted(unknown)[0]}")
         _reject_nested_injection(payload, root=True)
+        _validate_component_payload(self.kind, payload)
         if self.kind == "image" and "src" in payload:
             src = str(payload["src"]).strip().lower()
             if not src.startswith("data:image/"):

@@ -59,20 +59,20 @@ button, input, textarea {{ font: inherit; }}
 .agenda .brand-logo {{ top: 42px; right: 58px; left: auto; width: 108px; }}
 .page-header {{ display: flex; align-items: flex-start; justify-content: space-between; gap: 28px; }}
 .page-title {{ margin: 0; max-width: 980px; font-size: 36px; line-height: 1.25; font-weight: 700; text-wrap: balance; }}
-.page-kicker {{ margin-bottom: 10px; color: var(--kd-blue); font-size: 16px; font-weight: 700; }}
+.page-kicker {{ margin-bottom: 8px; color: var(--kd-blue); font-size: 18px; font-weight: 700; }}
 .title-rule {{ width: 52px; height: 4px; margin-top: 18px; background: var(--kd-blue); }}
 .content-area {{ position: absolute; left: 68px; right: 68px; top: 164px; bottom: 62px; display: grid; gap: 24px; align-items: stretch; }}
 .content-area[data-layout="wide"] {{ grid-template-columns: 1fr; }}
 .content-area[data-layout="two-column"] {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
 .content-area[data-layout="grid"] {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
 .content-area[data-layout="stacked"] {{ grid-template-columns: 1fr; }}
-.component {{ min-width: 0; min-height: 0; display: flex; align-items: stretch; }}
+.component {{ min-width: 0; min-height: 0; display: flex; align-items: flex-start; }}
 .statement {{ padding: 42px 48px; align-items: center; border-left: 6px solid var(--kd-blue); background: var(--kd-card); }}
 .statement-text {{ margin: 0; font-size: 30px; line-height: 1.5; font-weight: 600; }}
-.bullet-list {{ width: 100%; margin: 0; padding: 30px 40px 30px 62px; background: var(--kd-card); font-size: 24px; line-height: 1.55; }}
+.bullet-list {{ width: 100%; min-height: 240px; margin: 0; padding: 30px 40px 30px 62px; background: var(--kd-card); font-size: 24px; line-height: 1.55; }}
 .bullet-list li + li {{ margin-top: 16px; }}
 .card-grid, .metric-grid, .comparison-grid, .matrix-grid {{ width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 18px; }}
-.info-card, .metric, .comparison-column, .matrix-cell {{ padding: 26px 28px; border: 1px solid var(--kd-border); background: var(--kd-card); border-radius: 6px; }}
+.info-card, .metric, .comparison-column, .matrix-cell {{ min-height: 240px; padding: 26px 28px; border: 1px solid var(--kd-border); background: var(--kd-card); border-radius: 6px; }}
 .info-card h3, .comparison-column h3, .matrix-cell h3 {{ margin: 0 0 12px; font-size: 22px; }}
 .info-card p, .comparison-column p, .matrix-cell p {{ margin: 0; font-size: 20px; line-height: 1.5; }}
 .metric {{ display: flex; flex-direction: column; justify-content: center; min-height: 150px; }}
@@ -83,7 +83,7 @@ button, input, textarea {{ font: inherit; }}
 .sequence-index {{ color: var(--kd-blue); font-size: 22px; font-weight: 700; }}
 .sequence-step h3 {{ margin: 0 0 4px; font-size: 21px; }}
 .sequence-step p {{ margin: 0; font-size: 18px; line-height: 1.45; }}
-.quote {{ width: 100%; margin: 0; padding: 42px 50px; border-left: 6px solid var(--kd-gold); background: var(--kd-card); }}
+.quote {{ width: 100%; min-height: 240px; margin: 0; padding: 42px 50px; border-left: 6px solid var(--kd-gold); background: var(--kd-card); }}
 .quote blockquote {{ margin: 0; font-size: 30px; line-height: 1.5; }}
 .quote figcaption {{ margin-top: 20px; color: var(--kd-muted); font-size: 18px; }}
 .image-block {{ width: 100%; height: 100%; margin: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 10px; }}
@@ -110,7 +110,7 @@ button, input, textarea {{ font: inherit; }}
 .section-title, .closing-title {{ margin: 0; max-width: 940px; font-size: 62px; line-height: 1.2; text-wrap: balance; }}
 .section-subtitle, .closing-subtitle {{ margin: 20px 0 0; max-width: 820px; font-size: 24px; line-height: 1.5; }}
 .page-footer {{ position: absolute; left: 68px; right: 68px; bottom: 24px; display: flex; justify-content: space-between; color: var(--kd-muted); font-size: 12px; }}
-.controls {{ position: fixed; z-index: 20; right: 18px; bottom: 18px; display: flex; gap: 8px; opacity: 0; transition: opacity .2s, visibility .2s; }}
+.controls {{ position: fixed; z-index: 20; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 8px; opacity: 0; transition: opacity .2s, visibility .2s; }}
 .controls:hover, .controls:focus-within {{ opacity: 1; }}
 .controls button {{ width: 38px; height: 38px; border: 0; border-radius: 50%; color: white; background: rgba(16,34,63,.82); cursor: pointer; font-size: 20px; }}
 .presenting .controls {{ visibility: hidden; }}

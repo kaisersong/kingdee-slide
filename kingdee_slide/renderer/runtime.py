@@ -57,7 +57,18 @@ function toggleEdit() {
 
 function saveFile() {
   const clone = document.documentElement.cloneNode(true);
-  clone.querySelectorAll('[contenteditable]').forEach((node) => node.setAttribute('contenteditable', 'false'));
+  clone.querySelector('body').classList.remove('editing', 'presenting');
+  clone.querySelector('.deck-stage').style.removeProperty('transform');
+  clone.style.removeProperty('--deck-scale');
+  clone.querySelectorAll('[contenteditable]').forEach((node) => node.removeAttribute('contenteditable'));
+  clone.querySelectorAll('.slide').forEach((slide, index) => {
+    slide.classList.toggle('active', index === 0);
+    slide.setAttribute('aria-hidden', index === 0 ? 'false' : 'true');
+  });
+  const counter = clone.querySelector('[data-counter]');
+  if (counter) counter.textContent = `1 / ${clone.querySelectorAll('.slide').length}`;
+  const progress = clone.querySelector('[data-progress]');
+  if (progress) progress.style.width = `${100 / clone.querySelectorAll('.slide').length}%`;
   const blob = new Blob(['<!doctype html>\n' + clone.outerHTML], {type: 'text/html;charset=utf-8'});
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);

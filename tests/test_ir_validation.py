@@ -20,7 +20,10 @@ def minimum_deck(*, title="年度汇报", subtitle="", metadata=None, component=
 
 def test_cover_rejects_metric_even_when_css_class_cannot_help():
     deck = minimum_deck(
-        component=Component(kind="metrics", data={"items": [{"value": "100"}]})
+        component=Component(
+            kind="metrics",
+            data={"items": [{"label": "达成率", "value": "100"}]},
+        )
     )
     assert "cover_forbidden_component:metrics" in validate_deck(deck).codes
 

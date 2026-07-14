@@ -16,9 +16,19 @@
         "speaker": {"type": "string"},
         "department": {"type": "string"}
       },
-      "additionalProperties": true
+      "additionalProperties": false
     },
-    "report": {"type": "object"},
+    "report": {
+      "type": "object",
+      "properties": {
+        "purpose": {"type": "string"},
+        "audience": {"type": "string"},
+        "tone": {"type": "string"},
+        "desired_action": {"type": "string"},
+        "summary": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
     "topics": {
       "type": "array",
       "minItems": 1,
@@ -28,27 +38,35 @@
           "title": {"type": "string"},
           "question": {"type": "string"},
           "stance": {"type": "string"},
-          "recommendations": {"type": ["array", "string", "object"]},
-          "actions": {"type": ["array", "string", "object"]},
-          "metrics": {"type": ["array", "string", "object"]},
-          "risks": {"type": ["array", "string", "object"]},
-          "owners": {"type": ["array", "string", "object"]},
-          "decisions": {"type": ["array", "string", "object"]}
+          "recommendations": {"$ref": "#/$defs/flexibleList"},
+          "actions": {"$ref": "#/$defs/flexibleList"},
+          "metrics": {"$ref": "#/$defs/flexibleList"},
+          "risks": {"$ref": "#/$defs/flexibleList"},
+          "owners": {"$ref": "#/$defs/flexibleList"},
+          "decisions": {"$ref": "#/$defs/flexibleList"}
         },
-        "additionalProperties": true
+        "additionalProperties": false
       }
     },
-    "closing": {"type": "object"},
-    "source_trace": {"type": "array"},
+    "closing": {
+      "type": "object",
+      "properties": {
+        "summary": {"type": "string"},
+        "next_steps": {"$ref": "#/$defs/flexibleList"}
+      },
+      "additionalProperties": false
+    },
+    "source_trace": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/sourceTrace"}
+    },
     "requested_detail_pages": {
       "type": "array",
       "items": {
         "type": "object",
         "required": ["type", "topic", "source_ref"],
         "properties": {
-          "type": {
-            "enum": ["actions", "metrics", "risks", "owners", "decisions"]
-          },
+          "type": {"enum": ["actions", "metrics", "risks", "owners", "decisions"]},
           "topic": {"type": "integer", "minimum": 1},
           "source_ref": {"type": "string", "minLength": 1}
         },
@@ -56,5 +74,31 @@
       }
     }
   },
-  "additionalProperties": true
+  "$defs": {
+    "flexibleList": {
+      "type": ["array", "string", "object"],
+      "items": {
+        "type": ["string", "object"]
+      }
+    },
+    "sourceTrace": {
+      "type": "object",
+      "required": ["field_path", "source_excerpt"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "field_path": {"type": "string", "minLength": 1},
+        "source_excerpt": {"type": "string"},
+        "transform": {"enum": ["copy", "dedupe", "merge", "summarize", "condense"]},
+        "legacy_transform": {"type": ["string", "null"]},
+        "verified": {"type": "boolean"},
+        "qualifiers": {
+          "type": ["array", "string"],
+          "items": {"type": "string"}
+        },
+        "missing": {"type": "boolean"}
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
 }

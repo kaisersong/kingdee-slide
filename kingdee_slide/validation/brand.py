@@ -10,14 +10,20 @@ from .cover_text import validate_cover_text
 from .issues import Issue, ValidationReport
 
 
-FONT_RE = re.compile(r"font-family\s*:\s*([^;}]+)", re.IGNORECASE)
+RULE_RE = re.compile(r"([^{}]+)\{([^{}]*)\}", re.DOTALL)
+FONT_RE = re.compile(r"font-family\s*:\s*([^;}!]+)(?:\s*!important)?", re.IGNORECASE)
 
 
-def _first_font(css: str) -> str:
-    match = FONT_RE.search(css)
-    if not match:
-        return ""
-    return match.group(1).split(",", 1)[0].strip().strip("'\"")
+def _body_first_font(css: str) -> str:
+    value = ""
+    for rule in RULE_RE.finditer(css):
+        selectors = {selector.strip() for selector in rule.group(1).split(",")}
+        if "body" not in selectors:
+            continue
+        declarations = tuple(FONT_RE.finditer(rule.group(2)))
+        if declarations:
+            value = declarations[-1].group(1)
+    return value.split(",", 1)[0].strip().strip("'\"")
 
 
 def validate_brand_html(html_text: str) -> ValidationReport:
@@ -28,10 +34,16 @@ def validate_brand_html(html_text: str) -> ValidationReport:
         issues.append(Issue("preset_identity", 'body[data-preset] must equal "Kingdee"'))
 
     css = "\n".join(style.get_text() for style in soup.find_all("style"))
-    if _first_font(css) != KINGDEE_BRAND.font_stack[0]:
+    if _body_first_font(css) != KINGDEE_BRAND.font_stack[0]:
         issues.append(Issue("font_stack_order", "Microsoft YaHei must be the first font"))
 
-    for cover in soup.select('[data-role="cover"]'):
+    slides = soup.select("section.slide, section[data-role]")
+    covers = []
+    if slides:
+        if str(slides[0].get("data-role", "")) != "cover":
+            issues.append(Issue("cover_role_identity", "first slide must retain cover role"))
+        covers.append(slides[0])
+    for cover in covers:
         for component in cover.select("[data-component-role]"):
             role = str(component.get("data-component-role", ""))
             if role not in KINGDEE_BRAND.allowed_components["cover"]:

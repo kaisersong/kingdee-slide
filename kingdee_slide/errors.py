@@ -6,6 +6,10 @@ class ContractError(KingdeeSlideError, ValueError):
     """Raised when structured data violates the shared contract."""
 
 
+class InputSchemaError(ContractError):
+    """Raised when raw scenario input violates its declared JSON schema."""
+
+
 class ScenarioNotFoundError(KingdeeSlideError, LookupError):
     """Raised when a requested scenario is not registered."""
 

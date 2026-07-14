@@ -3,13 +3,16 @@ import re
 from bs4 import BeautifulSoup
 
 from kingdee_slide.renderer.html import render_deck
+from kingdee_slide.scenarios.standard import STANDARD_SCENARIO
 from kingdee_slide.validation.ir import validate_deck_or_raise
 
 from test_renderer import sample_deck
 
 
 def rendered_html():
-    return render_deck(validate_deck_or_raise(sample_deck()))
+    return render_deck(
+        validate_deck_or_raise(sample_deck(), scenario=STANDARD_SCENARIO)
+    )
 
 
 def test_runtime_supports_present_edit_save_notes_and_navigation():

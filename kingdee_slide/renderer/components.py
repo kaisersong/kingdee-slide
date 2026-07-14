@@ -27,12 +27,12 @@ def _render_bullet_list(component: Component, _: Callable[[str], str]) -> str:
         f'<li class="editable">{_text(item.get("text", item.get("title", "")))}</li>'
         for item in _items(component)
     )
-    return f'<ul class="bullet-list">{items}</ul>'
+    return f'<ul class="bullet-list" data-density-box>{items}</ul>'
 
 
 def _render_cards(component: Component, _: Callable[[str], str]) -> str:
     cards = "".join(
-        '<article class="info-card">'
+        '<article class="info-card" data-density-box>'
         f'<h3 class="editable">{_text(item.get("title", ""))}</h3>'
         f'<p class="editable">{_text(item.get("text", item.get("description", "")))}</p>'
         "</article>"
@@ -43,7 +43,7 @@ def _render_cards(component: Component, _: Callable[[str], str]) -> str:
 
 def _render_metrics(component: Component, _: Callable[[str], str]) -> str:
     metrics = "".join(
-        '<article class="metric">'
+        '<article class="metric" data-density-box>'
         f'<strong class="metric-value editable">{_text(item.get("value", ""))}</strong>'
         f'<span class="metric-label editable">{_text(item.get("label", ""))}</span>'
         "</article>"
@@ -57,7 +57,7 @@ def _render_comparison(component: Component, _: Callable[[str], str]) -> str:
     if not items:
         items = [dict(component.data.get("left", {})), dict(component.data.get("right", {}))]
     columns = "".join(
-        '<article class="comparison-column">'
+        '<article class="comparison-column" data-density-box>'
         f'<h3 class="editable">{_text(item.get("title", ""))}</h3>'
         f'<p class="editable">{_text(item.get("text", item.get("description", "")))}</p>'
         "</article>"
@@ -71,7 +71,7 @@ def _render_sequence(component: Component, _: Callable[[str], str]) -> str:
     key = "steps" if component.kind == "process" else "items"
     values = component.data.get(key, [])
     steps = "".join(
-        '<article class="sequence-step">'
+        '<article class="sequence-step" data-density-box>'
         f'<span class="sequence-index">{index:02d}</span>'
         f'<div><h3 class="editable">{_text(item.get("title", ""))}</h3>'
         f'<p class="editable">{_text(item.get("text", item.get("description", "")))}</p></div>'
@@ -84,7 +84,7 @@ def _render_sequence(component: Component, _: Callable[[str], str]) -> str:
 
 def _render_matrix(component: Component, _: Callable[[str], str]) -> str:
     cells = "".join(
-        '<article class="matrix-cell">'
+        '<article class="matrix-cell" data-density-box>'
         f'<h3 class="editable">{_text(item.get("title", ""))}</h3>'
         f'<p class="editable">{_text(item.get("text", item.get("description", "")))}</p>'
         "</article>"
@@ -95,7 +95,7 @@ def _render_matrix(component: Component, _: Callable[[str], str]) -> str:
 
 def _render_quote(component: Component, _: Callable[[str], str]) -> str:
     return (
-        '<figure class="quote">'
+        '<figure class="quote" data-density-box>'
         f'<blockquote class="editable">{_text(component.data.get("text", ""))}</blockquote>'
         f'<figcaption class="editable">{_text(component.data.get("attribution", ""))}</figcaption>'
         "</figure>"
@@ -107,7 +107,7 @@ def _render_image(component: Component, asset_url: Callable[[str], str]) -> str:
     if not src:
         src = asset_url(str(component.data.get("asset", "")))
     return (
-        '<figure class="image-block">'
+        '<figure class="image-block" data-density-box>'
         f'<img src="{_text(src)}" alt="{_text(component.data.get("alt", ""))}">'
         f'<figcaption class="editable">{_text(component.data.get("caption", ""))}</figcaption>'
         "</figure>"
@@ -122,7 +122,7 @@ def _render_table(component: Component, _: Callable[[str], str]) -> str:
         "<tr>" + "".join(f'<td class="editable">{_text(cell)}</td>' for cell in row) + "</tr>"
         for row in rows
     )
-    return f'<table class="simple-table"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>'
+    return f'<table class="simple-table" data-density-box><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>'
 
 
 RENDERERS = {
@@ -145,4 +145,5 @@ def render_component(component: Component, asset_url: Callable[[str], str]) -> s
         body = RENDERERS[component.kind](component, asset_url)
     except KeyError as exc:
         raise RenderError(f"unknown component renderer: {component.kind}") from exc
-    return f'<div class="component {component.kind}" data-component-role="{component.kind}">{body}</div>'
+    density = " data-density-box" if component.kind == "statement" else ""
+    return f'<div class="component {component.kind}" data-component-role="{component.kind}"{density}>{body}</div>'
