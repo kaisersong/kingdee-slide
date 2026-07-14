@@ -119,8 +119,9 @@ def render_content(
         if slide.subtitle
         else ""
     )
+    section_classes = "slide content content-with-kicker" if kicker else "slide content"
     return (
-        f'<section id="{_escape(slide.id)}" class="slide content" data-role="content" data-layout="{_escape(layout)}" '
+        f'<section id="{_escape(slide.id)}" class="{section_classes}" data-role="content" data-layout="{_escape(layout)}" '
         f'data-notes="{_escape(slide.notes)}" aria-hidden="true">'
         '<div class="slide-shell">'
         f'<img class="brand-logo" style="top:42px;right:58px;width:108px" src="{asset_url("kingdee-blue")}" alt="Kingdee">'

@@ -2,7 +2,7 @@
   "version": 1,
   "calibration_status": "frozen",
   "occupancy_threshold": 0.45,
-  "occupancy_measure": "union of rendered component boxes divided by content-area box",
+  "occupancy_measure": "union of rendered data-density-box elements divided by content-area box",
   "bands": {
     "sparse_max_items": 2,
     "regular_max_items": 6,

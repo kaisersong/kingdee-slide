@@ -382,13 +382,27 @@ def generate_file(
                 report = _write_report(report_path, report)
                 return PipelineResult(report, None, deck)
             deck = retried
-            validated = validate_deck_or_raise(
-                deck,
-                scenario=scenario,
-                model=model,
-                escalate_codes=STRICT_ESCALATION_CODES if strict else None,
-            )
-            html_text = render_deck(validated)
+            try:
+                validated = validate_deck_or_raise(
+                    deck,
+                    scenario=scenario,
+                    model=model,
+                    escalate_codes=STRICT_ESCALATION_CODES if strict else None,
+                )
+                html_text = render_deck(validated)
+            except (KingdeeSlideError, KeyError, TypeError, ValueError) as exc:
+                return _failure(
+                    ValidationReport(
+                        (
+                            Issue(
+                                "generation_contract_error",
+                                f"generation failed after layout retry: {exc}",
+                            ),
+                        )
+                    ),
+                    report_path,
+                    deck,
+                )
             retry_issues.append(
                 Issue(
                     "layout_retry_applied",

@@ -23,6 +23,9 @@ from kingdee_slide.validation.ir import validate_deck_or_raise
 from kingdee_slide.validation.issues import Issue, ValidationReport
 
 
+ROOT = Path(__file__).resolve().parents[1]
+
+
 def standard_input(*, layout: str = "wide", components: list[dict] | None = None) -> dict:
     return {
         "metadata": {"title": "年度汇报", "subtitle": "经营复盘"},
@@ -58,6 +61,69 @@ def minimum_html() -> str:
         ),
     )
     return render_deck(validate_deck_or_raise(deck, scenario=STANDARD_SCENARIO))
+
+
+class CapturedBrowserRunner:
+    def __init__(self) -> None:
+        self.calls = 0
+        self.browser_report = None
+
+    def __call__(self, path: Path):
+        self.calls += 1
+        if self.browser_report is None:
+            self.browser_report = run_browser_qa(path, viewports=[(1280, 720)])
+        return self.browser_report
+
+
+def assert_live_calibration(runner: CapturedBrowserRunner, fixture_name: str) -> None:
+    fixture = json.loads(
+        (
+            ROOT
+            / "tests/fixtures/density-calibration"
+            / f"{fixture_name}.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert runner.browser_report is not None
+    actual = [
+        slide.occupancy
+        for slide in runner.browser_report.viewports[0].slides
+        if slide.role == "content"
+    ]
+    assert actual == fixture["measurements"]["1280x720"]
+
+
+def test_shipped_standard_example_passes_live_browser_gate(tmp_path: Path):
+    output = tmp_path / "standard.html"
+    runner = CapturedBrowserRunner()
+
+    result = generate_file(
+        "standard",
+        ROOT / "examples/standard-midyear-report.yaml",
+        output,
+        browser_runner=runner,
+    )
+
+    assert result.ok, result.report.to_dict()
+    assert output.is_file()
+    assert runner.calls == 1
+    assert_live_calibration(runner, "standard-sample")
+
+
+def test_shipped_meeting_example_passes_live_browser_gate(tmp_path: Path):
+    output = tmp_path / "meeting.html"
+    runner = CapturedBrowserRunner()
+
+    result = generate_file(
+        "meeting-report",
+        ROOT / "examples/midyear-group-report.yaml",
+        output,
+        browser_runner=runner,
+    )
+
+    assert result.ok, result.report.to_dict()
+    assert output.is_file()
+    assert runner.calls == 1
+    assert_live_calibration(runner, "meeting-sample")
 
 
 def test_browser_report_cannot_alias_the_artifact(tmp_path: Path, monkeypatch):
@@ -341,6 +407,51 @@ def test_pipeline_retries_declared_layout_without_changing_fact_text(tmp_path: P
         assert BeautifulSoup(attempts[0], "html.parser").get_text().count(fact) == 1
         assert BeautifulSoup(attempts[1], "html.parser").get_text().count(fact) == 1
     assert "layout_retry_applied" in result.report.codes
+
+
+def test_retry_validation_failure_returns_a_report_instead_of_raising(
+    tmp_path: Path,
+    monkeypatch,
+):
+    source = tmp_path / "input.yaml"
+    output = tmp_path / "deck.html"
+    write_input(
+        source,
+        standard_input(
+            layout="wide",
+            components=[
+                {"kind": "statement", "data": {"text": "事实甲"}},
+                {"kind": "statement", "data": {"text": "事实乙"}},
+            ],
+        ),
+    )
+    original_validate = validate_deck_or_raise
+    calls = 0
+
+    def fail_retry_validation(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise ValueError("retry policy rejected the mutated layout")
+        return original_validate(*args, **kwargs)
+
+    monkeypatch.setattr(
+        "kingdee_slide.pipeline.validate_deck_or_raise",
+        fail_retry_validation,
+    )
+
+    result = generate_file(
+        "standard",
+        source,
+        output,
+        browser_runner=lambda _: ValidationReport(
+            (Issue("browser_overflow", "force retry", slide_id="slide-03"),)
+        ),
+    )
+
+    assert not result.ok
+    assert "generation_contract_error" in result.report.codes
+    assert not output.exists()
 
 
 def test_pipeline_geometry_retry_is_bounded_to_two_rounds(tmp_path: Path):

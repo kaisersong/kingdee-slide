@@ -61,7 +61,8 @@ button, input, textarea {{ font: inherit; }}
 .page-title {{ margin: 0; max-width: 980px; font-size: 36px; line-height: 1.25; font-weight: 700; text-wrap: balance; }}
 .page-kicker {{ margin-bottom: 8px; color: var(--kd-blue); font-size: 18px; font-weight: 700; }}
 .title-rule {{ width: 52px; height: 4px; margin-top: 18px; background: var(--kd-blue); }}
-.content-area {{ position: absolute; left: 68px; right: 68px; top: 164px; bottom: 62px; display: grid; gap: 24px; align-items: stretch; }}
+.content-area {{ position: absolute; left: 68px; right: 68px; top: 178px; bottom: 62px; display: grid; gap: 24px; align-items: stretch; }}
+.content-with-kicker .content-area {{ top: 208px; }}
 .content-area[data-layout="wide"] {{ grid-template-columns: 1fr; }}
 .content-area[data-layout="two-column"] {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
 .content-area[data-layout="grid"] {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
@@ -75,7 +76,7 @@ button, input, textarea {{ font: inherit; }}
 .info-card, .metric, .comparison-column, .matrix-cell {{ min-height: 240px; padding: 26px 28px; border: 1px solid var(--kd-border); background: var(--kd-card); border-radius: 6px; }}
 .info-card h3, .comparison-column h3, .matrix-cell h3 {{ margin: 0 0 12px; font-size: 22px; }}
 .info-card p, .comparison-column p, .matrix-cell p {{ margin: 0; font-size: 20px; line-height: 1.5; }}
-.metric {{ display: flex; flex-direction: column; justify-content: center; min-height: 150px; }}
+.metric {{ display: flex; flex-direction: column; justify-content: center; min-height: 240px; }}
 .metric-value {{ color: var(--kd-blue); font-size: 46px; line-height: 1; }}
 .metric-label {{ margin-top: 16px; color: var(--kd-muted); font-size: 18px; }}
 .sequence {{ width: 100%; display: grid; gap: 14px; }}
