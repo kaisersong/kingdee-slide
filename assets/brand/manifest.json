@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "asset_pack": "kingdee-brand-v1",
+  "assets": {
+    "homepage": {
+      "file": "media/homepage.png",
+      "sha256": "4924cb25328198c3240f350f954468a405e26274c2d3c7019c7548d918cecde2",
+      "source": "slide-creator/themes/kingdee/assets/homepage.png",
+      "roles": ["cover"],
+      "usage": "standard cover background",
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "source_evidence": "existing internal Kingdee theme asset; public license evidence not present"
+    },
+    "kingdee-blue": {
+      "file": "media/kingdee-blue.png",
+      "sha256": "824084d654a9e4a004c99ace41f4a158af8e96982408491e89dd9beb3943c997",
+      "source": "slide-creator/themes/kingdee/assets/kingdee-blue.png",
+      "roles": ["agenda", "content"],
+      "usage": "logo on light backgrounds",
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "source_evidence": "existing internal Kingdee theme asset; public license evidence not present"
+    },
+    "kingdee-catalogue": {
+      "file": "media/kingdee_catalogue.png",
+      "sha256": "37e5dfdd7de5952ec9ae661a6c69fd1c137e817baee86c1d5ba5a92da3444176",
+      "source": "slide-creator/themes/kingdee/assets/kingdee_catalogue.png",
+      "roles": ["agenda"],
+      "usage": "agenda background",
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "source_evidence": "existing internal Kingdee theme asset; public license evidence not present"
+    },
+    "kingdee-chapter": {
+      "file": "media/kingdee_chapter.png",
+      "sha256": "048a1d61892023051e0f7f890229041cfb6a93298a91262f8a7ec2e0842d8e28",
+      "source": "slide-creator/themes/kingdee/assets/kingdee_chapter.png",
+      "roles": ["section"],
+      "usage": "section background",
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "source_evidence": "existing internal Kingdee theme asset; public license evidence not present"
+    },
+    "kingdee-dynamic-white": {
+      "file": "media/kingdee_ColorWhitedynamic.gif",
+      "sha256": "644ad57f690015a87d6fc9fff97547aca9ad376b67484dcdcae30fbd358608e5",
+      "source": "slide-creator/themes/kingdee/assets/kingdee_ColorWhitedynamic.gif",
+      "roles": ["cover", "closing"],
+      "usage": "optional animated white brand background",
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "source_evidence": "existing internal Kingdee theme asset; public license evidence not present"
+    },
+    "kingdee-endpage": {
+      "file": "media/kingdee_endpage.png",
+      "sha256": "e82d81aa70a106d758839f811663fd1b1410e6c3ad960a1613c0e1624e8c83c2",
+      "source": "slide-creator/themes/kingdee/assets/kingdee_endpage.png",
+      "roles": ["closing"],
+      "usage": "standard closing background",
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "source_evidence": "existing internal Kingdee theme asset; public license evidence not present"
+    },
+    "kingdee-thanks": {
+      "file": "media/kingdee-thanks.png",
+      "sha256": "66912481aab85bbaab6ba3e8292c41c0ecc3413c8943f67a955b05eeaf7e63c3",
+      "source": "slide-creator/themes/kingdee/assets/kingdee-thanks.png",
+      "roles": ["closing"],
+      "usage": "closing wordmark treatment",
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "source_evidence": "existing internal Kingdee theme asset; public license evidence not present"
+    },
+    "kingdee-white": {
+      "file": "media/kingdee-white.png",
+      "sha256": "87a2accd4145624c6341362fd71ab12f25938415cbd3304184b5401663a9a44c",
+      "source": "slide-creator/themes/kingdee/assets/kingdee-white.png",
+      "roles": ["cover", "section", "closing"],
+      "usage": "logo on dark backgrounds",
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "source_evidence": "existing internal Kingdee theme asset; public license evidence not present"
+    }
+  }
+}

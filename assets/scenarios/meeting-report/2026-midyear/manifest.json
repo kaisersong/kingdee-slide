@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "asset_pack": "kingdee-meeting-report-2026-midyear",
+  "assets": {
+    "meeting-closing": {
+      "file": "media/closing-bg.png",
+      "sha256": "7226728b5f338fc55f6a8f3062654131d750d5ce623ecc9f2cc2af03f1919ada",
+      "source": "kingdee-meeting-slide/assets/kingdee-meeting-2026/media/closing-bg.png",
+      "roles": ["closing"],
+      "usage": "2026 midyear meeting closing background",
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "source_evidence": "existing internal meeting asset; public license evidence not present"
+    },
+    "meeting-cover": {
+      "file": "media/cover-bg.png",
+      "sha256": "30942f4d75caf47c58ee5f08339931d2859119b8fde944bb09c682fa839099ad",
+      "source": "kingdee-meeting-slide/assets/kingdee-meeting-2026/media/cover-bg.png",
+      "roles": ["cover"],
+      "usage": "2026 midyear meeting cover background",
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "source_evidence": "existing internal meeting asset; public license evidence not present"
+    },
+    "meeting-wordmark": {
+      "file": "media/kingdee-wordmark.png",
+      "sha256": "58d957d87768ba7f5574738e6840f95a312f38c8215c77eebee09cb328dea9fc",
+      "source": "kingdee-meeting-slide/assets/kingdee-meeting-2026/media/kingdee-wordmark.png",
+      "roles": ["cover", "closing"],
+      "usage": "meeting wordmark",
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "source_evidence": "existing internal meeting asset; public license evidence not present"
+    }
+  }
+}
