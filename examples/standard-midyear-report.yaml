@@ -10,8 +10,12 @@ sections:
   - title: 上半年结果
     slides:
       - title: 示例指标用于验证信息层级，不代表真实经营数据
+        source_refs:
+          - std-results
         components:
           - kind: metrics
+            source_refs:
+              - std-results
             data:
               items:
                 - label: 示例达成率
@@ -21,15 +25,23 @@ sections:
   - title: 关键判断
     slides:
       - title: 聚焦客户价值是规模复制的前提
+        source_refs:
+          - std-judgement
         components:
           - kind: statement
+            source_refs:
+              - std-judgement
             data:
               text: 围绕客户场景沉淀可复用能力，再扩大覆盖范围。
   - title: 推进路径
     slides:
       - title: 从验证到复制分三步推进
+        source_refs:
+          - std-process
         components:
           - kind: process
+            source_refs:
+              - std-process
             data:
               steps:
                 - title: 验证
@@ -41,8 +53,12 @@ sections:
   - title: 组织保障
     slides:
       - title: 用清晰责任保障跨团队协同
+        source_refs:
+          - std-organization
         components:
           - kind: info-cards
+            source_refs:
+              - std-organization
             data:
               items:
                 - title: 产品
@@ -52,3 +68,26 @@ sections:
 closing:
   title: 谢谢
   subtitle: 共创 AI 原生管理新世界
+source_trace:
+  - id: std-results
+    field_path: sections[0].slides[0]
+    source_excerpt: 示例指标用于验证信息层级，不代表真实经营数据；示例达成率 100%，示例增长率 35%。
+    transform: copy
+    verified: true
+    qualifiers:
+      - 示例数据，不代表真实经营结果
+  - id: std-judgement
+    field_path: sections[1].slides[0]
+    source_excerpt: 聚焦客户价值是规模复制的前提；围绕客户场景沉淀可复用能力，再扩大覆盖范围。
+    transform: copy
+    verified: true
+  - id: std-process
+    field_path: sections[2].slides[0]
+    source_excerpt: 从验证到复制分三步推进：验证核心客户价值、沉淀产品与交付标准、扩大有效场景覆盖。
+    transform: summarize
+    verified: true
+  - id: std-organization
+    field_path: sections[3].slides[0]
+    source_excerpt: 用清晰责任保障跨团队协同；产品聚焦标准能力，交付复用验证方法。
+    transform: summarize
+    verified: true
