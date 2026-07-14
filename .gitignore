@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.DS_Store
+.worktrees/
+.governance-log/
+.governance-claims/
+docs
+evals/work/
+*.eval.json
