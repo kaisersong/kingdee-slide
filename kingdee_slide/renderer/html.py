@@ -47,6 +47,12 @@ def render_deck(validated: ValidatedDeck) -> str:
         for index, slide in enumerate(deck.slides, start=1)
     )
     title = html.escape(str(deck.metadata.get("title", deck.deck_id)))
+    if not deck.source_trace:
+        trace_status = "missing"
+    elif any(not trace.verified or trace.missing for trace in deck.source_trace):
+        trace_status = "unverified"
+    else:
+        trace_status = "verified"
     return f"""<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -57,7 +63,7 @@ def render_deck(validated: ValidatedDeck) -> str:
 {render_styles(KINGDEE_BRAND)}
 </style>
 </head>
-<body data-preset="Kingdee" data-scenario="{html.escape(deck.scenario)}" data-deck-id="{html.escape(deck.deck_id)}">
+<body data-preset="Kingdee" data-scenario="{html.escape(deck.scenario)}" data-deck-id="{html.escape(deck.deck_id)}" data-policy-version="1" data-brand-contract="{html.escape(KINGDEE_BRAND.id)}" data-source-trace-status="{trace_status}">
 <main class="deck-viewport" aria-label="Kingdee presentation">
   <div class="deck-stage">{slides}</div>
 </main>

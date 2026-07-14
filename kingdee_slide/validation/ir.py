@@ -92,10 +92,13 @@ def validate_deck(deck: KingdeeDeck) -> ValidationReport:
 def validate_deck_or_raise(
     deck: KingdeeDeck,
     scenario_report: ValidationReport | None = None,
+    escalate_codes: set[str] | None = None,
 ) -> ValidatedDeck:
     report = validate_deck(deck)
     if scenario_report is not None:
         report = scenario_report.merge(report)
+    if escalate_codes:
+        report = report.escalate(escalate_codes)
     if not report.ok:
         details = ", ".join(issue.code for issue in report.fatal)
         raise ContractError(f"deck validation failed: {details}")
