@@ -46,4 +46,3 @@ def write_json_atomic(path: str | Path, payload: dict[str, Any]) -> None:
         os.replace(temporary, target)
     finally:
         temporary.unlink(missing_ok=True)
-

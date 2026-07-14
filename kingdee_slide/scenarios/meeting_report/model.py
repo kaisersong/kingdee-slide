@@ -85,4 +85,3 @@ class MeetingModel:
     source_trace: tuple[SourceTrace, ...]
     requested_detail_pages: tuple[DetailPageRequest, ...]
     normalization_report: ValidationReport
-
