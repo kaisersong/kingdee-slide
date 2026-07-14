@@ -7,6 +7,7 @@ from kingdee_slide.errors import ContractError
 from kingdee_slide.ir import KingdeeDeck
 
 from .issues import Issue, ValidationReport
+from .cover_text import validate_cover_text
 
 
 @dataclass(frozen=True, init=False)
@@ -50,6 +51,41 @@ def validate_deck(deck: KingdeeDeck) -> ValidationReport:
                         slide_id=slide.id,
                     )
                 )
+        if slide.role == "cover":
+            fields = {
+                "title": slide.title,
+                "subtitle": slide.subtitle or deck.metadata.get("subtitle", ""),
+                **{
+                    field: deck.metadata.get(field, "")
+                    for field in KINGDEE_BRAND.cover_identity_fields
+                    if field not in {"title", "subtitle"}
+                },
+            }
+            for field, message in validate_cover_text(fields):
+                issues.append(
+                    Issue(
+                        "cover_kpi_text",
+                        f"cover field {field} contains KPI or list text: {message}",
+                        slide_id=slide.id,
+                    )
+                )
+    for trace in deck.source_trace:
+        if not trace.verified:
+            issues.append(
+                Issue(
+                    "source_unverified",
+                    f"source trace is not verified: {trace.id}",
+                    "warning",
+                )
+            )
+        if trace.missing:
+            issues.append(
+                Issue(
+                    "source_missing",
+                    f"source field is explicitly missing: {trace.id}",
+                    "warning",
+                )
+            )
     return ValidationReport(tuple(issues))
 
 

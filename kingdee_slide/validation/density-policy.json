@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "calibration_status": "pending",
+  "occupancy_threshold": null,
+  "bands": {
+    "sparse_max_items": 2,
+    "regular_max_items": 6,
+    "dense_text_chars": 600
+  },
+  "exemptions": ["single-statement-wide"]
+}

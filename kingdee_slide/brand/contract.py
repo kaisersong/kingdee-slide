@@ -23,6 +23,8 @@ _COLORS = {
     "text": "#10223F",
     "muted": "#5B6B82",
     "card": "#F4F8FF",
+    "canvas": "#E8EEF7",
+    "border": "#DCE7F7",
     "white": "#FFFFFF",
 }
 _TYPE_SCALE = {

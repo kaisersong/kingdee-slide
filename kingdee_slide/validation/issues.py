@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 from typing import Literal
 
 
@@ -39,3 +40,27 @@ class ValidationReport:
         return ValidationReport(
             self.issues + tuple(issue for other in others for issue in other.issues)
         )
+
+    def escalate(self, codes: set[str]) -> "ValidationReport":
+        return ValidationReport(
+            tuple(
+                Issue(issue.code, issue.message, "fatal", issue.slide_id)
+                if issue.code in codes
+                else issue
+                for issue in self.issues
+            )
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "ok": self.ok,
+            "issues": [
+                {
+                    "code": issue.code,
+                    "message": issue.message,
+                    "severity": issue.severity,
+                    "slide_id": issue.slide_id,
+                }
+                for issue in self.issues
+            ],
+        }

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "kpi_patterns": [
+    "[+-]?\\d(?:[\\d,.]*\\d)?\\s*%",
+    "(?:¥|￥|\\$|USD|CNY)\\s*[+-]?\\d",
+    "(?:达成率|增长率|收入|营收|利润|用户数|客户数|ARR|MRR)\\s*[:：]?\\s*[+-]?\\d",
+    "[|｜；;]"
+  ],
+  "numeric_identity_patterns": {
+    "meeting_group": "^第?\\s*\\d+\\s*组$",
+    "edition": "^第?\\s*\\d+\\s*届$"
+  }
+}
