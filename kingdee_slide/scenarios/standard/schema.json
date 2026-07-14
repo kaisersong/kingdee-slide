@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Kingdee Standard Presentation Input",
+  "type": "object",
+  "required": ["metadata", "sections"],
+  "properties": {
+    "metadata": {
+      "type": "object",
+      "required": ["title"],
+      "properties": {"title": {"type": "string", "minLength": 1}}
+    },
+    "sections": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["title", "slides"]
+      }
+    },
+    "closing": {"type": "object"},
+    "source_trace": {"type": "array"}
+  },
+  "additionalProperties": false
+}

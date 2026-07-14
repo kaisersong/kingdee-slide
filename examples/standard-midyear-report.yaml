@@ -1,0 +1,54 @@
+metadata:
+  deck_id: standard-midyear-example
+  title: 增长来自三大战役
+  subtitle: 2026 中期述职示例
+  speaker: 示例汇报人
+  department: AI 原生业务与赋能部
+  date_location: 2026.07 · 深圳
+  confidentiality: 内部资料
+sections:
+  - title: 上半年结果
+    slides:
+      - title: 示例指标用于验证信息层级，不代表真实经营数据
+        components:
+          - kind: metrics
+            data:
+              items:
+                - label: 示例达成率
+                  value: 100%
+                - label: 示例增长率
+                  value: 35%
+  - title: 关键判断
+    slides:
+      - title: 聚焦客户价值是规模复制的前提
+        components:
+          - kind: statement
+            data:
+              text: 围绕客户场景沉淀可复用能力，再扩大覆盖范围。
+  - title: 推进路径
+    slides:
+      - title: 从验证到复制分三步推进
+        components:
+          - kind: process
+            data:
+              steps:
+                - title: 验证
+                  text: 验证核心客户价值
+                - title: 标准化
+                  text: 沉淀产品与交付标准
+                - title: 复制
+                  text: 扩大有效场景覆盖
+  - title: 组织保障
+    slides:
+      - title: 用清晰责任保障跨团队协同
+        components:
+          - kind: info-cards
+            data:
+              items:
+                - title: 产品
+                  text: 聚焦标准能力
+                - title: 交付
+                  text: 复用验证方法
+closing:
+  title: 谢谢
+  subtitle: 共创 AI 原生管理新世界
