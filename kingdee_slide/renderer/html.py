@@ -1,0 +1,76 @@
+from __future__ import annotations
+
+import html
+from pathlib import Path
+
+from kingdee_slide.brand.assets import AssetManifest, load_asset_manifest
+from kingdee_slide.brand.contract import KINGDEE_BRAND
+from kingdee_slide.validation.ir import ValidatedDeck
+
+from .layouts import RENDERERS
+from .runtime import RUNTIME_JS
+from .styles import render_styles
+
+
+class AssetCatalog:
+    def __init__(self, brand: AssetManifest, scenario: AssetManifest | None = None) -> None:
+        self.brand = brand
+        self.scenario = scenario
+
+    def data_url(self, key: str) -> str:
+        if key in self.brand.assets:
+            return self.brand.data_url(key)
+        if self.scenario and key in self.scenario.assets:
+            return self.scenario.data_url(key)
+        raise KeyError(f"unknown render asset: {key}")
+
+
+def _catalog(scenario: str) -> AssetCatalog:
+    root = Path(__file__).resolve().parents[2]
+    brand = load_asset_manifest(root / "assets/brand/manifest.json")
+    scenario_manifest = None
+    if scenario == "meeting-report":
+        scenario_manifest = load_asset_manifest(
+            root / "assets/scenarios/meeting-report/2026-midyear/manifest.json"
+        )
+    return AssetCatalog(brand, scenario_manifest)
+
+
+def render_deck(validated: ValidatedDeck) -> str:
+    if not isinstance(validated, ValidatedDeck):
+        raise TypeError("render_deck requires ValidatedDeck")
+    deck = validated.deck
+    assets = _catalog(deck.scenario)
+    total = len(deck.slides)
+    slides = "".join(
+        RENDERERS[slide.role](slide, deck, assets.data_url, index, total)
+        for index, slide in enumerate(deck.slides, start=1)
+    )
+    title = html.escape(str(deck.metadata.get("title", deck.deck_id)))
+    return f"""<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>{title}</title>
+<style>
+{render_styles(KINGDEE_BRAND)}
+</style>
+</head>
+<body data-preset="Kingdee" data-scenario="{html.escape(deck.scenario)}" data-deck-id="{html.escape(deck.deck_id)}">
+<main class="deck-viewport" aria-label="Kingdee presentation">
+  <div class="deck-stage">{slides}</div>
+</main>
+<div class="slide-counter" data-counter aria-live="polite">1 / {total}</div>
+<nav class="controls" aria-label="Presentation controls">
+  <button type="button" data-action="previous" aria-label="Previous slide">&#8249;</button>
+  <button type="button" data-action="next" aria-label="Next slide">&#8250;</button>
+  <button type="button" data-action="edit" aria-label="Toggle edit mode">&#9998;</button>
+  <button type="button" data-action="save" aria-label="Save HTML">&#8595;</button>
+</nav>
+<div class="progress" aria-hidden="true"><span data-progress></span></div>
+<script>
+{RUNTIME_JS}
+</script>
+</body>
+</html>"""

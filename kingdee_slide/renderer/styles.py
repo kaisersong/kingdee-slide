@@ -1,0 +1,116 @@
+from __future__ import annotations
+
+from kingdee_slide.brand.contract import BrandContract
+
+
+def render_styles(brand: BrandContract) -> str:
+    fonts = ", ".join(f'"{font}"' if " " in font or font == "微软雅黑" else font for font in brand.font_stack)
+    return f"""
+:root {{
+  --kd-blue: {brand.colors['blue']};
+  --kd-cyan: {brand.colors['cyan']};
+  --kd-gold: {brand.colors['gold']};
+  --kd-navy: {brand.colors['navy']};
+  --kd-text: {brand.colors['text']};
+  --kd-muted: {brand.colors['muted']};
+  --kd-card: {brand.colors['card']};
+  --kd-white: {brand.colors['white']};
+  --deck-scale: 1;
+}}
+* {{ box-sizing: border-box; }}
+html, body {{ width: 100%; height: 100%; margin: 0; overflow: hidden; }}
+body {{
+  font-family: {fonts};
+  color: var(--kd-text);
+  background: #E8EEF7;
+  letter-spacing: 0;
+}}
+button, input, textarea {{ font: inherit; }}
+.deck-viewport {{ position: fixed; inset: 0; display: grid; place-items: center; overflow: hidden; }}
+.deck-stage {{
+  position: relative;
+  width: 1280px;
+  height: 720px;
+  transform: scale(var(--deck-scale));
+  transform-origin: center;
+  background: white;
+  box-shadow: 0 24px 80px rgba(16, 34, 63, .18);
+}}
+.slide {{
+  position: absolute;
+  inset: 0;
+  width: 1280px;
+  height: 720px;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  background: white;
+}}
+.slide.active {{ visibility: visible; pointer-events: auto; z-index: 2; }}
+.slide-shell {{ position: relative; width: 100%; height: 100%; padding: 54px 68px 50px; }}
+.slide.active .slide-shell {{ animation: slideEnter .52s cubic-bezier(.2,.8,.2,1) both; }}
+@keyframes slideEnter {{ from {{ transform: translateY(12px); }} to {{ transform: translateY(0); }} }}
+@media (prefers-reduced-motion: reduce) {{ .slide.active .slide-shell {{ animation: none; }} }}
+.brand-logo {{ position: absolute; z-index: 3; width: 126px; height: auto; object-fit: contain; }}
+.page-header {{ display: flex; align-items: flex-start; justify-content: space-between; gap: 28px; }}
+.page-title {{ margin: 0; max-width: 1050px; font-size: 36px; line-height: 1.25; font-weight: 700; text-wrap: balance; }}
+.page-kicker {{ margin-bottom: 10px; color: var(--kd-blue); font-size: 16px; font-weight: 700; }}
+.title-rule {{ width: 52px; height: 4px; margin-top: 18px; background: var(--kd-blue); }}
+.content-area {{ position: absolute; left: 68px; right: 68px; top: 164px; bottom: 62px; display: grid; gap: 24px; align-items: stretch; }}
+.content-area[data-layout="wide"] {{ grid-template-columns: 1fr; }}
+.content-area[data-layout="two-column"] {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+.content-area[data-layout="grid"] {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+.content-area[data-layout="stacked"] {{ grid-template-columns: 1fr; }}
+.component {{ min-width: 0; min-height: 0; display: flex; align-items: stretch; }}
+.statement {{ padding: 42px 48px; align-items: center; border-left: 6px solid var(--kd-blue); background: var(--kd-card); }}
+.statement-text {{ margin: 0; font-size: 30px; line-height: 1.5; font-weight: 600; }}
+.bullet-list {{ width: 100%; margin: 0; padding: 30px 40px 30px 62px; background: var(--kd-card); font-size: 24px; line-height: 1.55; }}
+.bullet-list li + li {{ margin-top: 16px; }}
+.card-grid, .metric-grid, .comparison-grid, .matrix-grid {{ width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 18px; }}
+.info-card, .metric, .comparison-column, .matrix-cell {{ padding: 26px 28px; border: 1px solid #DCE7F7; background: var(--kd-card); border-radius: 6px; }}
+.info-card h3, .comparison-column h3, .matrix-cell h3 {{ margin: 0 0 12px; font-size: 22px; }}
+.info-card p, .comparison-column p, .matrix-cell p {{ margin: 0; font-size: 20px; line-height: 1.5; }}
+.metric {{ display: flex; flex-direction: column; justify-content: center; min-height: 150px; }}
+.metric-value {{ color: var(--kd-blue); font-size: 46px; line-height: 1; }}
+.metric-label {{ margin-top: 16px; color: var(--kd-muted); font-size: 18px; }}
+.sequence {{ width: 100%; display: grid; gap: 14px; }}
+.sequence-step {{ display: grid; grid-template-columns: 54px 1fr; gap: 20px; align-items: center; padding: 18px 24px; background: var(--kd-card); border-radius: 6px; }}
+.sequence-index {{ color: var(--kd-blue); font-size: 22px; font-weight: 700; }}
+.sequence-step h3 {{ margin: 0 0 4px; font-size: 21px; }}
+.sequence-step p {{ margin: 0; font-size: 18px; line-height: 1.45; }}
+.quote {{ width: 100%; margin: 0; padding: 42px 50px; border-left: 6px solid var(--kd-gold); background: var(--kd-card); }}
+.quote blockquote {{ margin: 0; font-size: 30px; line-height: 1.5; }}
+.quote figcaption {{ margin-top: 20px; color: var(--kd-muted); font-size: 18px; }}
+.image-block {{ width: 100%; height: 100%; margin: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 10px; }}
+.image-block img {{ width: 100%; height: 100%; object-fit: contain; }}
+.image-block figcaption {{ color: var(--kd-muted); font-size: 16px; text-align: center; }}
+.simple-table {{ width: 100%; border-collapse: collapse; align-self: stretch; font-size: 18px; }}
+.simple-table th, .simple-table td {{ padding: 14px 16px; border: 1px solid #DCE7F7; text-align: left; }}
+.simple-table th {{ color: white; background: var(--kd-blue); }}
+.cover .slide-shell, .closing .slide-shell, .section .slide-shell {{ color: white; background-size: cover; background-position: center; }}
+.cover .brand-logo, .closing .brand-logo, .section .brand-logo {{ top: 48px; left: 66px; }}
+.cover-content {{ position: absolute; z-index: 2; left: 72px; right: 72px; top: 178px; bottom: 76px; display: flex; flex-direction: column; justify-content: center; max-width: 980px; }}
+.cover-title {{ margin: 0; max-width: 1000px; font-size: 68px; line-height: 1.17; font-weight: 700; text-wrap: balance; }}
+.cover-subtitle {{ margin: 24px 0 0; font-size: 25px; line-height: 1.4; }}
+.cover-identities {{ display: flex; flex-wrap: wrap; gap: 12px 28px; margin-top: 36px; font-size: 18px; }}
+.cover-identity {{ padding-right: 28px; border-right: 1px solid rgba(255,255,255,.45); }}
+.cover-identity:last-child {{ border-right: 0; }}
+.cover-confidentiality {{ position: absolute; right: 58px; bottom: 34px; z-index: 2; font-size: 12px; }}
+.brand-motion {{ position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; mix-blend-mode: screen; pointer-events: none; }}
+.agenda-list {{ position: absolute; left: 92px; right: 92px; top: 186px; bottom: 72px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 44px; align-content: start; }}
+.agenda-item {{ display: grid; grid-template-columns: 52px 1fr; gap: 18px; align-items: center; padding: 18px 0; border-bottom: 1px solid rgba(42,113,236,.2); font-size: 23px; }}
+.agenda-index {{ color: var(--kd-blue); font-weight: 700; }}
+.section-content, .closing-content {{ position: absolute; z-index: 2; left: 76px; right: 76px; top: 190px; bottom: 86px; display: flex; flex-direction: column; justify-content: center; }}
+.section-number {{ margin-bottom: 18px; color: var(--kd-cyan); font-size: 24px; font-weight: 700; }}
+.section-title, .closing-title {{ margin: 0; max-width: 940px; font-size: 62px; line-height: 1.2; text-wrap: balance; }}
+.section-subtitle, .closing-subtitle {{ margin: 20px 0 0; max-width: 820px; font-size: 24px; line-height: 1.5; }}
+.page-footer {{ position: absolute; left: 68px; right: 68px; bottom: 24px; display: flex; justify-content: space-between; color: var(--kd-muted); font-size: 12px; }}
+.controls {{ position: fixed; z-index: 20; right: 18px; bottom: 18px; display: flex; gap: 8px; transition: visibility .2s; }}
+.controls button {{ width: 38px; height: 38px; border: 0; border-radius: 50%; color: white; background: rgba(16,34,63,.82); cursor: pointer; font-size: 20px; }}
+.presenting .controls {{ visibility: hidden; }}
+.slide-counter {{ position: fixed; z-index: 20; left: 18px; bottom: 18px; padding: 8px 12px; color: white; background: rgba(16,34,63,.76); border-radius: 4px; font-size: 13px; }}
+.presenting .slide-counter {{ visibility: hidden; }}
+.progress {{ position: fixed; z-index: 21; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(42,113,236,.18); }}
+.progress > span {{ display: block; height: 100%; width: 0; background: var(--kd-blue); transition: width .2s ease; }}
+body.editing .editable {{ outline: 1px dashed rgba(42,113,236,.7); outline-offset: 3px; }}
+""".strip()
