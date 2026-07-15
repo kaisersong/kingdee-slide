@@ -28,6 +28,11 @@ def test_browser_runtime_navigation_present_edit_and_no_js_fallback(tmp_path):
     assert runtime.escape_exit
     assert runtime.edit_toggle
     assert runtime.javascript_disabled_visible
+    assert runtime.wheel_navigation
+    assert runtime.touch_navigation
+    assert runtime.controls_discoverable
+    assert runtime.cover_motion_contained
+    assert runtime.editing_input_guard
 
 
 def test_pipeline_uses_real_browser_gate_by_default_after_adapter_install(tmp_path):

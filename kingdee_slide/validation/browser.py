@@ -84,6 +84,11 @@ class BrowserRuntimeResult:
     save_shortcut: bool = False
     saved_file_reopens: bool = False
     saved_file_clean: bool = False
+    wheel_navigation: bool = False
+    touch_navigation: bool = False
+    controls_discoverable: bool = False
+    cover_motion_contained: bool = False
+    editing_input_guard: bool = False
 
     def to_dict(self) -> dict[str, bool]:
         return {
@@ -101,6 +106,11 @@ class BrowserRuntimeResult:
             "save_shortcut": self.save_shortcut,
             "saved_file_reopens": self.saved_file_reopens,
             "saved_file_clean": self.saved_file_clean,
+            "wheel_navigation": self.wheel_navigation,
+            "touch_navigation": self.touch_navigation,
+            "controls_discoverable": self.controls_discoverable,
+            "cover_motion_contained": self.cover_motion_contained,
+            "editing_input_guard": self.editing_input_guard,
         }
 
 
@@ -239,8 +249,14 @@ MEASURE_SLIDE_JS = r"""
       ) overflow = true;
     }
   }
+  const meetingCoverContent = slide.querySelector('.meeting-cover-content');
+  if (meetingCoverContent) {
+    const meetingRect = meetingCoverContent.getBoundingClientRect();
+    const safeBottom = slideRect.top + slideRect.height * (460 / 720);
+    if (meetingRect.bottom > safeBottom + 1) safeAreaViolation = true;
+  }
   const regions = [
-    ...slide.querySelectorAll('.brand-logo, .page-title, .content-area, .page-footer span, .cover-content, .cover-confidentiality, .section-content, .closing-content, [data-component-role]'),
+    ...slide.querySelectorAll('.brand-logo, .brand-motion, .page-title, .content-area, .page-footer span, .cover-content, .cover-identities, .meeting-cover-content, .cover-confidentiality, .section-content, .closing-content, [data-component-role]'),
     ...document.querySelectorAll('.controls, .slide-counter, .progress')
   ].filter((node) => {
     const style = getComputedStyle(node);
@@ -344,6 +360,22 @@ def _wait_for_stable_page(page: Any) -> None:
     page.wait_for_load_state("load")
     page.evaluate("() => document.fonts ? document.fonts.ready : Promise.resolve()")
     page.evaluate(
+        """async () => {
+          const images = [...document.querySelectorAll('.slide.active img')];
+          await Promise.all(images.map(async (image) => {
+            if (!image.complete) {
+              await new Promise((resolve) => {
+                image.addEventListener('load', resolve, {once: true});
+                image.addEventListener('error', resolve, {once: true});
+              });
+            }
+            if (image.decode) {
+              try { await image.decode(); } catch (error) { /* naturalWidth is checked by QA */ }
+            }
+          }));
+        }"""
+    )
+    page.evaluate(
         "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
     )
     page.wait_for_timeout(50)
@@ -403,10 +435,15 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
     context = browser.new_context(
         viewport={"width": width, "height": height},
         accept_downloads=True,
+        has_touch=True,
     )
     page = context.new_page()
-    page.goto(origin)
-    _wait_for_stable_page(page)
+
+    def reload_page() -> None:
+        page.goto(origin)
+        _wait_for_stable_page(page)
+
+    reload_page()
     first_visible = bool(
         page.evaluate(
             "() => { const s=document.querySelector('.slide.active'); if(!s) return false; const r=s.getBoundingClientRect(); return getComputedStyle(s).visibility !== 'hidden' && r.width > 0 && r.height > 0 && s.innerText.trim().length > 0; }"
@@ -440,6 +477,127 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
     page.keyboard.press("Home")
     at_home = page.evaluate("() => window.kingdee.slides.index === 0")
 
+    reload_page()
+    page.mouse.move(width / 2, height / 2)
+    page.mouse.wheel(0, 100)
+    page.wait_for_timeout(60)
+    wheel_forward = page.evaluate("() => window.kingdee.slides.index === 1")
+    page.evaluate(
+        """async () => {
+          const viewport = document.querySelector('.deck-viewport');
+          for (let index = 0; index < 18; index += 1) {
+            viewport.dispatchEvent(new WheelEvent('wheel', {deltaY: 15, bubbles: true, cancelable: true}));
+            await new Promise((resolve) => setTimeout(resolve, 50));
+          }
+        }"""
+    )
+    wheel_single_step = page.evaluate("() => window.kingdee.slides.index === 1")
+    page.wait_for_timeout(220)
+    page.evaluate(
+        "() => document.querySelector('.deck-viewport').dispatchEvent(new WheelEvent('wheel', {deltaY: -100, bubbles: true, cancelable: true}))"
+    )
+    page.wait_for_timeout(60)
+    wheel_reverse = page.evaluate("() => window.kingdee.slides.index === 0")
+    reload_page()
+    page.evaluate(
+        "() => document.querySelector('.deck-viewport').dispatchEvent(new WheelEvent('wheel', {deltaY: 3, deltaMode: 1, bubbles: true, cancelable: true}))"
+    )
+    page.wait_for_timeout(60)
+    wheel_line_mode = page.evaluate("() => window.kingdee.slides.index === 1")
+    reload_page()
+    ctrl_wheel = page.evaluate(
+        """() => {
+          const viewport = document.querySelector('.deck-viewport');
+          const event = new WheelEvent('wheel', {deltaY: 120, ctrlKey: true, bubbles: true, cancelable: true});
+          const dispatched = viewport.dispatchEvent(event);
+          return {
+            stayed: window.kingdee.slides.index === 0,
+            nativeAllowed: dispatched && !event.defaultPrevented
+          };
+        }"""
+    )
+
+    reload_page()
+    touch_result = page.evaluate(
+        """() => {
+          const target = document.querySelector('.deck-viewport');
+          const point = (identifier, x, y) => new Touch({identifier, target, clientX: x, clientY: y});
+          const dispatch = (type, touches, changedTouches) => target.dispatchEvent(new TouchEvent(type, {
+            touches, targetTouches: touches, changedTouches, bubbles: true, cancelable: true
+          }));
+          const x = innerWidth / 2;
+          let start = point(1, x, 500); let end = point(1, x, 480);
+          dispatch('touchstart', [start], [start]); dispatch('touchend', [], [end]);
+          const tapStayed = window.kingdee.slides.index === 0;
+          start = point(2, x, 500); end = point(2, x, 300);
+          dispatch('touchstart', [start], [start]); dispatch('touchmove', [end], [end]); dispatch('touchend', [], [end]);
+          const forward = window.kingdee.slides.index === 1;
+          start = point(3, x, 300); end = point(3, x, 500);
+          dispatch('touchstart', [start], [start]); dispatch('touchmove', [end], [end]); dispatch('touchend', [], [end]);
+          const reverse = window.kingdee.slides.index === 0;
+          const first = point(4, x, 500); const second = point(5, x + 40, 500); const moved = point(4, x, 260);
+          dispatch('touchstart', [first], [first]);
+          dispatch('touchstart', [first, second], [second]);
+          const secondEndSuppressed = !dispatch('touchend', [first], [second]);
+          const continuedMoveSuppressed = !dispatch('touchmove', [moved], [moved]);
+          const firstEndSuppressed = !dispatch('touchend', [], [moved]);
+          const multiTouchStayed = window.kingdee.slides.index === 0;
+          return {
+            tapStayed, forward, reverse, multiTouchStayed,
+            secondEndSuppressed, continuedMoveSuppressed, firstEndSuppressed
+          };
+        }"""
+    )
+
+    reload_page()
+    visual_runtime = page.evaluate(
+        """() => {
+          const controls = document.querySelector('.controls');
+          const controlStyle = getComputedStyle(controls);
+          const controlRect = controls.getBoundingClientRect();
+          const active = document.querySelector('.slide.active');
+          const regions = [...active.querySelectorAll(
+            '.brand-logo, .brand-motion, .page-title, .content-area, .page-footer span, .cover-content, .cover-identities, .meeting-cover-content, .cover-confidentiality, .section-content, .closing-content, [data-component-role]'
+          )].filter((node) => {
+            const style = getComputedStyle(node);
+            return style.visibility !== 'hidden' && style.display !== 'none' && parseFloat(style.opacity || '1') > .01;
+          });
+          const intersects = (left, right) => {
+            const a = left.getBoundingClientRect(); const b = right.getBoundingClientRect();
+            return Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 &&
+              Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2;
+          };
+          const controlsClear = !regions.some((node) => intersects(controls, node));
+          const buttonsUsable = [...controls.querySelectorAll('button')].every((button) => {
+            const rect = button.getBoundingClientRect(); const style = getComputedStyle(button);
+            return rect.width > 0 && rect.height > 0 && style.pointerEvents !== 'none';
+          });
+          const cover = document.querySelector('[data-role="cover"]');
+          const motion = cover ? cover.querySelector('.brand-motion') : null;
+          const logos = cover ? cover.querySelectorAll('.brand-motion, .brand-logo') : [];
+          const scenario = document.body.dataset.scenario;
+          let motionContained = !motion;
+          if (scenario === 'standard' && motion) {
+            const slideRect = cover.getBoundingClientRect(); const motionRect = motion.getBoundingClientRect();
+            const ratio = (motionRect.width * motionRect.height) / Math.max(1, slideRect.width * slideRect.height);
+            motionContained = logos.length === 1 && ratio <= .05 &&
+              motionRect.left >= slideRect.left - 1 && motionRect.top >= slideRect.top - 1 &&
+              motionRect.right <= slideRect.right + 1 && motionRect.bottom <= slideRect.bottom + 1 &&
+              getComputedStyle(motion).mixBlendMode === 'normal';
+          } else if (scenario === 'standard') {
+            motionContained = false;
+          } else {
+            motionContained = !motion;
+          }
+          return {
+            controlsDiscoverable: parseFloat(controlStyle.opacity) > .2 &&
+              controlStyle.visibility !== 'hidden' && controlStyle.display !== 'none' &&
+              controlRect.width > 0 && controlRect.height > 0 && buttonsUsable && controlsClear,
+            motionContained
+          };
+        }"""
+    )
+
     page.evaluate("() => window.kingdee.present.enter()")
     api_enter = page.evaluate("() => document.body.classList.contains('presenting')")
     page.evaluate("() => window.kingdee.present.exit()")
@@ -452,13 +610,66 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
     page.keyboard.press("Escape")
     escape_exit = not page.evaluate("() => document.body.classList.contains('presenting')")
 
+    reload_page()
     page.evaluate("() => document.querySelector('[data-action=edit]').click()")
     edit_on = page.evaluate(
         "() => document.body.classList.contains('editing') && [...document.querySelectorAll('.editable')].every(node => node.getAttribute('contenteditable') === 'true')"
     )
+    page.evaluate("() => document.querySelector('.slide.active .editable').focus()")
+    page.keyboard.press("ArrowRight")
+    focused_key_guard = page.evaluate("() => window.kingdee.slides.index === 0")
+    page.evaluate("() => document.activeElement.blur()")
+    page.keyboard.press("ArrowRight")
+    body_key_guard = page.evaluate("() => window.kingdee.slides.index === 0")
+    page.mouse.move(width / 2, height / 2)
+    page.mouse.wheel(0, 120)
+    page.wait_for_timeout(60)
+    wheel_edit_guard = page.evaluate("() => window.kingdee.slides.index === 0")
+    touch_edit_guard = page.evaluate(
+        """() => {
+          const target = document.querySelector('.deck-viewport'); const x = innerWidth / 2;
+          const start = new Touch({identifier: 9, target, clientX: x, clientY: 500});
+          const end = new Touch({identifier: 9, target, clientX: x, clientY: 250});
+          target.dispatchEvent(new TouchEvent('touchstart', {touches:[start], changedTouches:[start], bubbles:true, cancelable:true}));
+          target.dispatchEvent(new TouchEvent('touchend', {touches:[], changedTouches:[end], bubbles:true, cancelable:true}));
+          return window.kingdee.slides.index === 0;
+        }"""
+    )
     page.evaluate("() => document.querySelector('[data-action=edit]').click()")
     edit_off = not page.evaluate("() => document.body.classList.contains('editing')")
+    page.evaluate(
+        """() => {
+          const target = document.querySelector('.slide.active .editable');
+          target.setAttribute('contenteditable', 'true');
+          target.focus();
+        }"""
+    )
+    page.keyboard.press("ArrowRight")
+    target_key_guard = page.evaluate("() => window.kingdee.slides.index === 0")
+    page.evaluate(
+        """() => {
+          window.kingdee.slides.show(0);
+          const target = document.querySelector('.slide.active .editable');
+          target.dispatchEvent(new WheelEvent('wheel', {deltaY: 120, bubbles: true, cancelable: true}));
+        }"""
+    )
+    target_wheel_guard = page.evaluate("() => window.kingdee.slides.index === 0")
+    target_touch_guard = page.evaluate(
+        """() => {
+          window.kingdee.slides.show(0);
+          const target = document.querySelector('.slide.active .editable');
+          const x = innerWidth / 2;
+          const start = new Touch({identifier: 10, target, clientX: x, clientY: 500});
+          const end = new Touch({identifier: 10, target, clientX: x, clientY: 250});
+          target.dispatchEvent(new TouchEvent('touchstart', {touches:[start], changedTouches:[start], bubbles:true, cancelable:true}));
+          target.dispatchEvent(new TouchEvent('touchend', {touches:[], changedTouches:[end], bubbles:true, cancelable:true}));
+          target.removeAttribute('contenteditable');
+          target.blur();
+          return window.kingdee.slides.index === 0;
+        }"""
+    )
 
+    reload_page()
     page.evaluate(
         "() => { document.body.classList.add('editing', 'presenting'); document.querySelectorAll('.editable').forEach(node => node.setAttribute('contenteditable', 'true')); }"
     )
@@ -467,8 +678,7 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
         context,
         lambda: page.locator('[data-action="save"]').click(),
     )
-    page.goto(origin)
-    _wait_for_stable_page(page)
+    reload_page()
     shortcut_saved, shortcut_reopens, shortcut_clean = _saved_download_evidence(
         page,
         context,
@@ -504,6 +714,26 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
         save_shortcut=shortcut_saved,
         saved_file_reopens=button_reopens and shortcut_reopens,
         saved_file_clean=button_clean and shortcut_clean,
+        wheel_navigation=bool(
+            wheel_forward
+            and wheel_single_step
+            and wheel_reverse
+            and wheel_line_mode
+            and ctrl_wheel["stayed"]
+            and ctrl_wheel["nativeAllowed"]
+        ),
+        touch_navigation=bool(all(touch_result.values())),
+        controls_discoverable=bool(visual_runtime["controlsDiscoverable"]),
+        cover_motion_contained=bool(visual_runtime["motionContained"]),
+        editing_input_guard=bool(
+            focused_key_guard
+            and body_key_guard
+            and wheel_edit_guard
+            and touch_edit_guard
+            and target_key_guard
+            and target_wheel_guard
+            and target_touch_guard
+        ),
     )
 
 

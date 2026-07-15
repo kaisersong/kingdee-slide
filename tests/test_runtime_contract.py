@@ -27,8 +27,30 @@ def test_runtime_supports_present_edit_save_notes_and_navigation():
         "PageDown",
         "Escape",
         "F5",
+        "addEventListener('wheel'",
+        "touchstart",
+        "touchmove",
+        "touchend",
+        "deltaMode",
+        "isContentEditable",
     ):
         assert marker in html
+
+
+def test_controls_are_discoverable_and_touch_surface_blocks_page_bounce():
+    css = BeautifulSoup(rendered_html(), "html.parser").style.get_text()
+
+    assert ".deck-viewport { position: fixed; inset: 0; overflow: hidden; touch-action: none;" in css
+    assert "opacity: .42" in css
+    assert "right: 14px" in css
+    assert "flex-direction: column" in css
+    assert "@media (orientation: portrait)" in css
+
+
+def test_wheel_navigation_preserves_native_pinch_zoom():
+    script = BeautifulSoup(rendered_html(), "html.parser").script.get_text()
+
+    assert re.search(r"onWheel\(event\)\s*\{\s*if \(event\.ctrlKey\) return;", script)
 
 
 def test_first_slide_is_visible_without_observer_callback():

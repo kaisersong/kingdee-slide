@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import html
+import re
 from collections.abc import Callable
 
 from kingdee_slide.ir import KingdeeDeck, Slide
@@ -24,6 +25,36 @@ def _footer(slide: Slide, index: int, total: int) -> str:
     )
 
 
+_LEADING_YEAR = re.compile(r"^\s*((?:19|20)\d{2})(?!\d)\s*(?:年(?:度)?)?\s*")
+_ANY_YEAR = re.compile(r"(?<!\d)((?:19|20)\d{2})(?!\d)")
+
+
+def _meeting_title_parts(title: str, metadata: dict[str, object]) -> tuple[str, str]:
+    prefix = _LEADING_YEAR.match(title)
+    prefix_year = prefix.group(1) if prefix else ""
+    explicit = str(metadata.get("year") or "").strip()
+    explicit_year = explicit if re.fullmatch(r"(?:19|20)\d{2}", explicit) else ""
+    date_match = _ANY_YEAR.search(str(metadata.get("date_location") or ""))
+    year = explicit_year or prefix_year or (date_match.group(1) if date_match else "")
+
+    if explicit_year and prefix_year and explicit_year != prefix_year:
+        return "", title
+    if prefix and prefix_year == year:
+        remaining = title[prefix.end() :].strip()
+        if remaining:
+            return year, remaining
+        return "", title
+    return year, title
+
+
+def _cover_identities(metadata: dict[str, object], fields: tuple[str, ...]) -> str:
+    return "".join(
+        f'<span class="cover-identity" data-cover-field="{field}">{_escape(metadata.get(field))}</span>'
+        for field in fields
+        if metadata.get(field)
+    )
+
+
 def render_cover(
     slide: Slide,
     deck: KingdeeDeck,
@@ -33,29 +64,51 @@ def render_cover(
 ) -> str:
     meeting = deck.scenario == "meeting-report"
     background = "meeting-cover" if meeting else "homepage"
-    logo = "meeting-wordmark" if meeting else "kingdee-white"
     metadata = deck.metadata
-    identities = "".join(
-        f'<span class="cover-identity" data-cover-field="{field}">{_escape(metadata.get(field))}</span>'
-        for field in ("speaker", "department", "meeting_group", "edition", "date_location")
-        if metadata.get(field)
-    )
-    motion = ""
-    if not meeting:
-        motion = f'<img class="brand-motion" src="{asset_url("kingdee-dynamic-white")}" alt="">'
-    classes = "slide cover meeting-cover" if meeting else "slide cover"
+    title = slide.title or str(metadata.get("title") or "")
+    subtitle = slide.subtitle or str(metadata.get("subtitle") or "")
+    confidentiality = _escape(metadata.get("confidentiality"))
+    if meeting:
+        year, display_title = _meeting_title_parts(title, metadata)
+        year_html = (
+            f'<div class="meeting-cover-year" data-cover-field="year">{_escape(year)}</div>'
+            if year
+            else ""
+        )
+        no_year = " meeting-cover-no-year" if not year else ""
+        badges = _cover_identities(metadata, ("meeting_group", "edition"))
+        byline = _cover_identities(metadata, ("speaker", "department"))
+        content = (
+            f'<div class="meeting-cover-content{no_year}">'
+            f'<p class="meeting-cover-date" data-cover-field="date_location">{_escape(metadata.get("date_location"))}</p>'
+            f'{year_html}<h1 class="cover-title editable" data-cover-field="title">{_escape(display_title)}</h1>'
+            f'<p class="cover-subtitle editable" data-cover-field="subtitle">{_escape(subtitle)}</p>'
+            f'<div class="meeting-cover-badges">{badges}</div>'
+            f'<div class="meeting-cover-byline">{byline}</div>'
+            "</div>"
+        )
+        classes = "slide cover meeting-cover active"
+    else:
+        identities = _cover_identities(
+            metadata, ("speaker", "department", "edition", "date_location")
+        )
+        content = (
+            f'<img class="brand-motion" width="192" height="108" '
+            f'src="{asset_url("kingdee-dynamic-white")}" alt="Kingdee">'
+            '<div class="cover-content">'
+            f'<h1 class="cover-title editable" data-cover-field="title">{_escape(title)}</h1>'
+            f'<p class="cover-subtitle editable" data-cover-field="subtitle">{_escape(subtitle)}</p>'
+            "</div>"
+            f'<div class="cover-identities">{identities}</div>'
+        )
+        classes = "slide cover standard-cover active"
     return (
-        f'<section id="{_escape(slide.id)}" class="{classes} active" data-role="cover" '
+        f'<section id="{_escape(slide.id)}" class="{classes}" data-role="cover" '
         f'data-layout="cover" data-notes="{_escape(slide.notes)}" aria-hidden="false"'
         f'{_style_background(asset_url, background)}>'
         '<div class="slide-shell">'
-        f'{motion}<img class="brand-logo" src="{asset_url(logo)}" alt="Kingdee">'
-        '<div class="cover-content">'
-        f'<h1 class="cover-title editable" data-cover-field="title">{_escape(slide.title or metadata.get("title"))}</h1>'
-        f'<p class="cover-subtitle editable" data-cover-field="subtitle">{_escape(slide.subtitle or metadata.get("subtitle"))}</p>'
-        f'<div class="cover-identities">{identities}</div>'
-        "</div>"
-        f'<span class="cover-confidentiality" data-cover-field="confidentiality">{_escape(metadata.get("confidentiality"))}</span>'
+        f'{content}'
+        f'<span class="cover-confidentiality" data-cover-field="confidentiality">{confidentiality}</span>'
         "</div></section>"
     )
 

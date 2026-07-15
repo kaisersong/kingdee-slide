@@ -126,6 +126,41 @@ def test_shipped_meeting_example_passes_live_browser_gate(tmp_path: Path):
     assert_live_calibration(runner, "meeting-sample")
 
 
+def test_meeting_cover_two_line_title_stays_in_safe_area(tmp_path: Path):
+    source = tmp_path / "meeting.yaml"
+    output = tmp_path / "meeting.html"
+    raw = yaml.safe_load(
+        (ROOT / "examples/midyear-group-report-acceptance.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    title = "2026年金蝶集团中期经营分析与未来战略部署大会"
+    raw["meeting"]["title"] = title
+    raw["meeting"]["edition"] = "第12届"
+    raw["source_trace"][0]["source_excerpt"] = title
+    raw["source_trace"].append(
+        {
+            "id": "meeting-edition",
+            "field_path": "meeting.edition",
+            "source_excerpt": "第12届",
+            "transform": "copy",
+            "verified": True,
+        }
+    )
+    write_input(source, raw)
+    generated = generate_file(
+        "meeting-report", source, output, browser_runner=lambda _: ValidationReport()
+    )
+    assert generated.ok, generated.report.to_dict()
+
+    result = run_browser_qa(output, viewports=[(1280, 720)])
+    cover = result.viewports[0].slides[0]
+
+    assert result.ok, result.report.to_dict()
+    assert cover.title_line_count == 2
+    assert not cover.safe_area_violation
+
+
 def test_browser_report_cannot_alias_the_artifact(tmp_path: Path, monkeypatch):
     artifact = tmp_path / "deck.html"
     original = minimum_html()

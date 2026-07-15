@@ -108,6 +108,80 @@ def test_meeting_group_uses_shared_cover_identity_slot():
     assert "meeting-cover" in cover.get("class", [])
 
 
+def test_standard_cover_uses_one_contained_animated_logo():
+    html = render_deck(validated(sample_deck()))
+    soup = BeautifulSoup(html, "html.parser")
+    cover = soup.select_one('[data-role="cover"]')
+
+    assert len(cover.select(".brand-motion")) == 1
+    assert not cover.select(".brand-logo")
+    assert "standard-cover" in cover.get("class", [])
+    css = soup.style.get_text()
+    motion_rule = re.search(r"\.brand-motion\s*\{([^}]*)\}", css)
+    assert motion_rule
+    assert "width: 192px" in motion_rule.group(1)
+    assert "height: 108px" in motion_rule.group(1)
+    assert "object-fit: contain" in motion_rule.group(1)
+    assert "mix-blend-mode: screen" not in motion_rule.group(1)
+    assert "inset: 0" not in motion_rule.group(1)
+    assert ".cover, .closing, .section { color: white; background-size: cover;" in css
+
+
+def test_meeting_cover_uses_scenario_composition_and_splits_leading_year():
+    deck = sample_deck("meeting-report")
+    title = "2026年金蝶中期经营大会"
+    slides = (
+        Slide(id="slide-01", role="cover", title=title),
+        *deck.slides[1:],
+    )
+    metadata = {**deck.metadata, "title": title}
+    rendered = render_deck(
+        validated(KingdeeDeck(**{**deck.__dict__, "metadata": metadata, "slides": slides}))
+    )
+    cover = BeautifulSoup(rendered, "html.parser").select_one('[data-role="cover"]')
+
+    assert cover.select_one(".meeting-cover-content")
+    assert cover.select_one('[data-cover-field="year"]').get_text(strip=True) == "2026"
+    assert cover.select_one('[data-cover-field="title"]').get_text(strip=True) == "金蝶中期经营大会"
+    assert cover.select_one("h1.cover-title")
+    assert not cover.select(".brand-motion, .brand-logo")
+    assert not cover.select("[data-component-role]")
+    assert ".meeting-cover-content { position: absolute; z-index: 2; top: 56px;" in rendered
+
+
+@pytest.mark.parametrize(
+    ("title", "metadata_update", "expected_year", "expected_title"),
+    (
+        ("2025年大会", {"year": "2026"}, "", "2025年大会"),
+        ("2026年", {"year": "2026"}, "", "2026年"),
+        ("20260周年大会", {}, "2026", "20260周年大会"),
+    ),
+)
+def test_meeting_cover_year_split_uses_conservative_fallbacks(
+    title, metadata_update, expected_year, expected_title
+):
+    deck = sample_deck("meeting-report")
+    slides = (Slide(id="slide-01", role="cover", title=title), *deck.slides[1:])
+    metadata = {**deck.metadata, **metadata_update, "title": title}
+    rendered = render_deck(
+        validated(KingdeeDeck(**{**deck.__dict__, "metadata": metadata, "slides": slides}))
+    )
+    cover = BeautifulSoup(rendered, "html.parser").select_one('[data-role="cover"]')
+    year = cover.select_one('[data-cover-field="year"]')
+
+    assert (year.get_text(strip=True) if year else "") == expected_year
+    assert cover.select_one('[data-cover-field="title"]').get_text(strip=True) == expected_title
+
+
+def test_meeting_cover_without_year_keeps_the_standard_meeting_title_size():
+    rendered = render_deck(validated(sample_deck("meeting-report")))
+    css = BeautifulSoup(rendered, "html.parser").style.get_text()
+    no_year_rule = re.search(r"\.meeting-cover-no-year \.cover-title\s*\{([^}]*)\}", css)
+
+    assert no_year_rule
+    assert "font-size" not in no_year_rule.group(1)
+
+
 def test_content_components_render_without_empty_grid_slots():
     html = render_deck(validated(sample_deck()))
     soup = BeautifulSoup(html, "html.parser")

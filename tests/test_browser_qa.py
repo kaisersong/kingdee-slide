@@ -65,6 +65,11 @@ def test_browser_qa_saves_nonblank_screenshots_and_json(browser_result):
     assert payload["ok"] is True
     assert payload["origin"].startswith("file://")
     assert len(payload["viewports"]) == 2
+    assert payload["runtime"]["wheel_navigation"] is True
+    assert payload["runtime"]["touch_navigation"] is True
+    assert payload["runtime"]["controls_discoverable"] is True
+    assert payload["runtime"]["cover_motion_contained"] is True
+    assert payload["runtime"]["editing_input_guard"] is True
 
 
 def test_intentionally_underused_content_is_rejected(tmp_path):
@@ -90,6 +95,29 @@ def test_intentionally_underused_content_is_rejected(tmp_path):
     assert not result.ok
     assert "occupancy_underuse" in result.report.codes
     assert "element_overlap" in result.report.codes
+
+
+def test_browser_qa_checks_interactive_target_guard_without_global_editing(tmp_path):
+    source = tmp_path / "standard.yaml"
+    output = tmp_path / "unguarded.html"
+    write_standard_input(source)
+    generated = generate_file(
+        "standard", source, output, browser_runner=passing_browser_runner
+    )
+    assert generated.ok
+    output.write_text(
+        output.read_text(encoding="utf-8").replace(
+            "document.body.classList.contains('editing') || isInteractiveTarget(event.target)",
+            "document.body.classList.contains('editing')",
+            1,
+        ),
+        encoding="utf-8",
+    )
+
+    result = run_browser_qa(output, viewports=[(1280, 720)])
+
+    assert not result.ok
+    assert "runtime_editing_input_guard" in result.report.codes
 
 
 def test_browser_qa_reports_missing_artifact_without_throwing(tmp_path):

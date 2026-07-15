@@ -1,13 +1,35 @@
 RUNTIME_JS = r"""
+function isInteractiveTarget(target) {
+  const element = target instanceof Element ? target : null;
+  if (!element) return false;
+  return Boolean(
+    element.closest('input, textarea, select, button') ||
+    element.isContentEditable ||
+    element.closest('[contenteditable]:not([contenteditable="false"])')
+  );
+}
+
 class SlidePresentation {
   constructor() {
     this.slides = [...document.querySelectorAll('.slide')];
     this.index = 0;
     this.counter = document.querySelector('[data-counter]');
     this.progress = document.querySelector('[data-progress]');
+    this.viewport = document.querySelector('.deck-viewport');
+    this.wheelTotal = 0;
+    this.wheelDirection = 0;
+    this.wheelArmed = true;
+    this.wheelLastNavigation = -Infinity;
+    this.wheelRearmTimer = 0;
+    this.touchGesture = null;
     this.fit = this.fit.bind(this);
     window.addEventListener('resize', this.fit);
     document.addEventListener('keydown', (event) => this.onKey(event));
+    this.viewport.addEventListener('wheel', (event) => this.onWheel(event), {passive: false});
+    this.viewport.addEventListener('touchstart', (event) => this.onTouchStart(event), {passive: true});
+    this.viewport.addEventListener('touchmove', (event) => this.onTouchMove(event), {passive: false});
+    this.viewport.addEventListener('touchend', (event) => this.onTouchEnd(event), {passive: false});
+    this.viewport.addEventListener('touchcancel', () => { this.touchGesture = null; });
     document.querySelector('[data-action="previous"]').addEventListener('click', () => this.show(this.index - 1));
     document.querySelector('[data-action="next"]').addEventListener('click', () => this.show(this.index + 1));
     this.fit();
@@ -27,14 +49,96 @@ class SlidePresentation {
     this.counter.textContent = `${this.index + 1} / ${this.slides.length}`;
     this.progress.style.width = `${((this.index + 1) / this.slides.length) * 100}%`;
   }
+  navigationBlocked(event) {
+    return document.body.classList.contains('editing') || isInteractiveTarget(event.target);
+  }
+  normalizeWheelDelta(event) {
+    if (event.deltaMode === 1) return event.deltaY * 40;
+    if (event.deltaMode === 2) return event.deltaY * window.innerHeight;
+    return event.deltaY;
+  }
+  scheduleWheelRearm() {
+    clearTimeout(this.wheelRearmTimer);
+    this.wheelRearmTimer = setTimeout(() => {
+      const remaining = 500 - (performance.now() - this.wheelLastNavigation);
+      if (remaining > 0) {
+        this.wheelRearmTimer = setTimeout(() => this.rearmWheel(), remaining);
+      } else {
+        this.rearmWheel();
+      }
+    }, 180);
+  }
+  rearmWheel() {
+    this.wheelArmed = true;
+    this.wheelTotal = 0;
+    this.wheelDirection = 0;
+  }
+  onWheel(event) {
+    if (event.ctrlKey) return;
+    if (this.navigationBlocked(event)) return;
+    event.preventDefault();
+    this.scheduleWheelRearm();
+    if (!this.wheelArmed) return;
+    const delta = this.normalizeWheelDelta(event);
+    if (!delta) return;
+    const direction = Math.sign(delta);
+    if (this.wheelDirection && direction !== this.wheelDirection) this.wheelTotal = 0;
+    this.wheelDirection = direction;
+    this.wheelTotal += delta;
+    if (Math.abs(this.wheelTotal) < 80) return;
+    this.show(this.index + direction);
+    this.wheelArmed = false;
+    this.wheelLastNavigation = performance.now();
+    this.wheelTotal = 0;
+    this.wheelDirection = 0;
+  }
+  onTouchStart(event) {
+    if (this.navigationBlocked(event)) { this.touchGesture = null; return; }
+    if (event.touches.length !== 1) {
+      if (this.touchGesture) this.touchGesture.cancelled = true;
+      return;
+    }
+    const touch = event.touches[0];
+    this.touchGesture = {
+      identifier: touch.identifier,
+      x: touch.clientX,
+      y: touch.clientY,
+      cancelled: false
+    };
+  }
+  onTouchMove(event) {
+    if (!this.touchGesture || this.navigationBlocked(event)) return;
+    event.preventDefault();
+    if (event.touches.length !== 1) this.touchGesture.cancelled = true;
+  }
+  onTouchEnd(event) {
+    const gesture = this.touchGesture;
+    if (!gesture || this.navigationBlocked(event)) return;
+    if (gesture.cancelled) {
+      event.preventDefault();
+      if (event.touches.length === 0) this.touchGesture = null;
+      return;
+    }
+    this.touchGesture = null;
+    const touch = [...event.changedTouches].find((item) => item.identifier === gesture.identifier);
+    if (!touch) return;
+    event.preventDefault();
+    const deltaX = touch.clientX - gesture.x;
+    const deltaY = touch.clientY - gesture.y;
+    const horizontal = Math.abs(deltaX) > Math.abs(deltaY);
+    const primary = horizontal ? deltaX : deltaY;
+    if (Math.abs(primary) < 56) return;
+    this.show(this.index + (primary < 0 ? 1 : -1));
+  }
   onKey(event) {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); saveFile(); return; }
     if (event.key === 'F5') { event.preventDefault(); window.kingdee.present.enter(); return; }
     if (event.key === 'Escape') { window.kingdee.present.exit(); return; }
+    if (this.navigationBlocked(event)) return;
     if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(event.key)) { event.preventDefault(); this.show(this.index + 1); }
     if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(event.key)) { event.preventDefault(); this.show(this.index - 1); }
     if (event.key === 'Home') { event.preventDefault(); this.show(0); }
     if (event.key === 'End') { event.preventDefault(); this.show(this.slides.length - 1); }
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); saveFile(); }
   }
 }
 
