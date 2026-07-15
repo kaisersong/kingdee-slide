@@ -122,17 +122,32 @@ button, input, textarea {{ font: inherit; }}
 .section-title, .closing-title {{ margin: 0; max-width: 940px; font-size: 62px; line-height: 1.2; text-wrap: balance; }}
 .section-subtitle, .closing-subtitle {{ margin: 20px 0 0; max-width: 820px; font-size: 24px; line-height: 1.5; }}
 .page-footer {{ position: absolute; left: 68px; right: 68px; bottom: 24px; display: flex; justify-content: space-between; color: var(--kd-muted); font-size: 12px; }}
-.controls {{ position: fixed; z-index: 20; top: 50%; right: 14px; display: flex; flex-direction: column; gap: 8px; opacity: .42; transform: translateY(-50%); transition: opacity .2s, visibility .2s; }}
-.controls:hover, .controls:focus-within {{ opacity: 1; }}
-.controls button {{ width: 38px; height: 38px; border: 0; border-radius: 50%; color: white; background: rgba(16,34,63,.82); cursor: pointer; font-size: 20px; }}
-.presenting .controls {{ visibility: hidden; }}
-.slide-counter {{ position: fixed; z-index: 20; left: 18px; bottom: 18px; padding: 8px 12px; color: white; background: rgba(16,34,63,.76); border-radius: 4px; font-size: 13px; opacity: 0; transition: opacity .2s; }}
-.slide-counter:hover, body.editing .slide-counter {{ opacity: 1; }}
-.presenting .slide-counter {{ visibility: hidden; }}
-.progress {{ position: fixed; z-index: 21; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(42,113,236,.18); }}
-.progress > span {{ display: block; height: 100%; width: 0; background: var(--kd-blue); transition: width .2s ease; }}
+.sr-only {{ position: fixed; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }}
+.progress-bar {{ position: fixed; z-index: 21; top: 0; left: 0; width: 0; height: 3px; background: var(--kd-blue); opacity: .72; transition: width .2s ease; }}
+.nav-dots {{ position: fixed; z-index: 22; left: 50%; bottom: 10px; display: flex; max-width: calc(100% - 112px); overflow-x: auto; align-items: center; transform: translateX(-50%); scrollbar-width: none; }}
+.nav-dots::-webkit-scrollbar {{ display: none; }}
+.nav-dot {{ position: relative; flex: 0 0 28px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 14px; background: transparent; cursor: pointer; }}
+.nav-dot::before {{ position: absolute; top: 50%; left: 50%; width: 6px; height: 6px; border-radius: 999px; background: rgba(147,197,253,.62); content: ""; transform: translate(-50%,-50%); transition: width .2s ease, background .2s ease; }}
+.nav-dot[aria-current="step"]::before {{ width: 28px; background: var(--kd-blue); }}
+.nav-dot:focus-visible {{ outline: 2px solid white; outline-offset: 1px; box-shadow: 0 0 0 4px rgba(42,113,236,.62); }}
+.edit-hotzone {{ position: fixed; z-index: 24; top: 0; left: 0; width: 80px; height: 80px; cursor: pointer; }}
+.edit-actions {{ position: fixed; z-index: 25; top: 16px; left: 16px; display: flex; gap: 6px; pointer-events: none; }}
+.edit-toggle, .edit-save {{ min-height: 34px; padding: 6px 14px; border: 1px solid rgba(42,113,236,.24); border-radius: 17px; color: var(--kd-muted); background: rgba(255,255,255,.92); box-shadow: 0 2px 12px rgba(16,34,63,.12); cursor: pointer; font: 600 12px/1.2 var(--kd-font); opacity: 0; pointer-events: none; transition: opacity .2s ease, background .2s ease, color .2s ease; }}
+.edit-toggle.show, body.editing .edit-toggle, body.editing .edit-save {{ opacity: 1; pointer-events: auto; }}
+body.editing .edit-toggle {{ color: white; border-color: var(--kd-blue); background: var(--kd-blue); }}
+#present-btn, #present-exit {{ position: fixed; z-index: 25; display: grid; width: 44px; height: 44px; padding: 0; place-items: center; border: 1.5px solid rgba(42,113,236,.22); border-radius: 50%; color: rgba(16,34,63,.72); background: rgba(255,255,255,.86); box-shadow: 0 3px 16px rgba(16,34,63,.14); cursor: pointer; font-size: 16px; opacity: 0; pointer-events: none; transition: opacity .2s ease, background .2s ease; }}
+#present-btn {{ right: 12px; bottom: 18px; }}
+body:hover #present-btn, #present-btn:focus-visible {{ opacity: 1; pointer-events: auto; }}
+#present-btn:hover {{ background: white; }}
+#present-exit {{ top: 16px; right: 16px; color: white; border-color: rgba(255,255,255,.3); background: rgba(16,34,63,.72); }}
+#present-counter {{ display: none; position: fixed; z-index: 25; left: 50%; bottom: 20px; color: rgba(255,255,255,.55); transform: translateX(-50%); font: 600 11px/1 var(--kd-font); }}
+body[data-export-progress="false"] .nav-dots, body[data-export-progress="false"] .progress-bar, body[data-export-progress="false"] .edit-hotzone, body[data-export-progress="false"] .edit-actions, body[data-export-progress="false"] #present-btn, body[data-export-progress="false"] #present-exit, body[data-export-progress="false"] #present-counter {{ display: none !important; }}
+body.presenting .nav-dots, body.presenting .progress-bar, body.presenting .edit-hotzone, body.presenting .edit-actions, body.presenting #present-btn {{ display: none !important; }}
+body.presenting #present-counter {{ display: block; }}
+body.presenting.present-controls-visible #present-exit {{ opacity: 1; pointer-events: auto; }}
 body.editing .editable {{ outline: 1px dashed rgba(42,113,236,.7); outline-offset: 3px; }}
-@media (orientation: portrait) {{
-  .controls {{ top: auto; right: auto; bottom: 18px; left: 50%; flex-direction: row; transform: translateX(-50%); }}
+@media (pointer: coarse), (hover: none) {{
+  #present-btn {{ opacity: .68; pointer-events: auto; }}
+  .edit-toggle {{ opacity: .68; pointer-events: auto; }}
 }}
 """.strip()

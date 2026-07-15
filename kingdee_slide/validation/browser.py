@@ -257,7 +257,7 @@ MEASURE_SLIDE_JS = r"""
   }
   const regions = [
     ...slide.querySelectorAll('.brand-logo, .brand-motion, .page-title, .content-area, .page-footer span, .cover-content, .cover-identities, .meeting-cover-content, .cover-confidentiality, .section-content, .closing-content, [data-component-role]'),
-    ...document.querySelectorAll('.controls, .slide-counter, .progress')
+    ...document.querySelectorAll('.nav-dots, #present-btn, .progress-bar')
   ].filter((node) => {
     const style = getComputedStyle(node);
     return style.visibility !== 'hidden' && style.display !== 'none' && parseFloat(style.opacity || '1') > 0.01;
@@ -421,7 +421,7 @@ def _saved_download_evidence(
             _wait_for_stable_page(reopened)
             reopens = bool(
                 reopened.evaluate(
-                    "() => Boolean(window.kingdee?.slides && document.querySelector('.slide.active') && document.querySelector('.controls'))"
+                    "() => Boolean(window.kingdee?.slides && document.querySelector('.slide.active') && document.querySelector('.nav-dots') && !document.querySelector('.controls'))"
                 )
             )
             reopened.close()
@@ -476,6 +476,19 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
     )
     page.keyboard.press("Home")
     at_home = page.evaluate("() => window.kingdee.slides.index === 0")
+
+    reload_page()
+    dot_count = page.locator(".nav-dot").count()
+    if dot_count > 1:
+        second_dot = page.locator(".nav-dot").nth(1)
+        second_dot.click()
+        dot_navigation = bool(
+            page.evaluate("() => window.kingdee.slides.index === 1")
+            and second_dot.get_attribute("aria-current") == "step"
+            and second_dot.evaluate("(node) => document.activeElement === node")
+        )
+    else:
+        dot_navigation = dot_count == 1
 
     reload_page()
     page.mouse.move(width / 2, height / 2)
@@ -542,9 +555,16 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
           const continuedMoveSuppressed = !dispatch('touchmove', [moved], [moved]);
           const firstEndSuppressed = !dispatch('touchend', [], [moved]);
           const multiTouchStayed = window.kingdee.slides.index === 0;
+          const nav = document.querySelector('.nav-dots');
+          const navStart = new Touch({identifier: 6, target: nav, clientX: x, clientY: 500});
+          const navEnd = new Touch({identifier: 6, target: nav, clientX: x, clientY: 260});
+          nav.dispatchEvent(new TouchEvent('touchstart', {touches:[navStart], changedTouches:[navStart], bubbles:true, cancelable:true}));
+          nav.dispatchEvent(new TouchEvent('touchend', {touches:[], changedTouches:[navEnd], bubbles:true, cancelable:true}));
+          const navSwipeStayed = window.kingdee.slides.index === 0;
           return {
             tapStayed, forward, reverse, multiTouchStayed,
-            secondEndSuppressed, continuedMoveSuppressed, firstEndSuppressed
+            secondEndSuppressed, continuedMoveSuppressed, firstEndSuppressed,
+            navSwipeStayed
           };
         }"""
     )
@@ -552,12 +572,14 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
     reload_page()
     visual_runtime = page.evaluate(
         """() => {
-          const controls = document.querySelector('.controls');
-          const controlStyle = getComputedStyle(controls);
-          const controlRect = controls.getBoundingClientRect();
+          const legacyRailAbsent = !document.querySelector('.controls');
+          const nav = document.querySelector('.nav-dots');
+          const present = document.querySelector('#present-btn');
+          const navStyle = getComputedStyle(nav);
+          const presentStyle = getComputedStyle(present);
           const active = document.querySelector('.slide.active');
           const regions = [...active.querySelectorAll(
-            '.brand-logo, .brand-motion, .page-title, .content-area, .page-footer span, .cover-content, .cover-identities, .meeting-cover-content, .cover-confidentiality, .section-content, .closing-content, [data-component-role]'
+            '.brand-logo, .brand-motion, .page-title, .content-area, .page-footer span, .cover-content, .cover-identities, .meeting-cover-content, .cover-confidentiality, .section-content, .closing-content, [data-component-role], img, svg, canvas, video'
           )].filter((node) => {
             const style = getComputedStyle(node);
             return style.visibility !== 'hidden' && style.display !== 'none' && parseFloat(style.opacity || '1') > .01;
@@ -567,11 +589,14 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
             return Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 &&
               Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2;
           };
-          const controlsClear = !regions.some((node) => intersects(controls, node));
-          const buttonsUsable = [...controls.querySelectorAll('button')].every((button) => {
+          const navClear = !regions.some((node) => intersects(nav, node));
+          const presentClear = !regions.some((node) => intersects(present, node));
+          const dots = [...nav.querySelectorAll('.nav-dot')];
+          const dotsUsable = dots.length === document.querySelectorAll('.slide').length && dots.every((button) => {
             const rect = button.getBoundingClientRect(); const style = getComputedStyle(button);
-            return rect.width > 0 && rect.height > 0 && style.pointerEvents !== 'none';
+            return rect.width >= 28 && rect.height >= 28 && style.pointerEvents !== 'none';
           });
+          const activeDots = dots.filter((dot) => dot.getAttribute('aria-current') === 'step');
           const cover = document.querySelector('[data-role="cover"]');
           const motion = cover ? cover.querySelector('.brand-motion') : null;
           const logos = cover ? cover.querySelectorAll('.brand-motion, .brand-logo') : [];
@@ -590,9 +615,11 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
             motionContained = !motion;
           }
           return {
-            controlsDiscoverable: parseFloat(controlStyle.opacity) > .2 &&
-              controlStyle.visibility !== 'hidden' && controlStyle.display !== 'none' &&
-              controlRect.width > 0 && controlRect.height > 0 && buttonsUsable && controlsClear,
+            controlsDiscoverable: legacyRailAbsent &&
+              navStyle.visibility !== 'hidden' && navStyle.display !== 'none' &&
+              nav.getBoundingClientRect().width > 0 && dotsUsable && activeDots.length === 1 &&
+              parseFloat(presentStyle.opacity) > .2 && presentStyle.pointerEvents !== 'none' &&
+              navClear && presentClear,
             motionContained
           };
         }"""
@@ -607,11 +634,22 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
         "() => document.dispatchEvent(new KeyboardEvent('keydown', {key: 'F5', bubbles: true, cancelable: true}))"
     )
     f5_mapping = page.evaluate("() => document.body.classList.contains('presenting')")
+    page.keyboard.press("e")
+    present_edit_guard = page.evaluate(
+        "() => document.body.classList.contains('presenting') && !document.body.classList.contains('editing')"
+    )
     page.keyboard.press("Escape")
     escape_exit = not page.evaluate("() => document.body.classList.contains('presenting')")
 
     reload_page()
-    page.evaluate("() => document.querySelector('[data-action=edit]').click()")
+    page.locator("[data-edit-hotzone]").hover(position={"x": 5, "y": 70})
+    page.wait_for_timeout(250)
+    edit_revealed = bool(
+        page.locator('[data-action="edit"]').evaluate(
+            "(node) => parseFloat(getComputedStyle(node).opacity) > .2 && getComputedStyle(node).pointerEvents !== 'none'"
+        )
+    )
+    page.locator('[data-action="edit"]').click()
     edit_on = page.evaluate(
         "() => document.body.classList.contains('editing') && [...document.querySelectorAll('.editable')].every(node => node.getAttribute('contenteditable') === 'true')"
     )
@@ -635,7 +673,7 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
           return window.kingdee.slides.index === 0;
         }"""
     )
-    page.evaluate("() => document.querySelector('[data-action=edit]').click()")
+    page.locator('[data-action="edit"]').click()
     edit_off = not page.evaluate("() => document.body.classList.contains('editing')")
     page.evaluate(
         """() => {
@@ -670,8 +708,27 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
     )
 
     reload_page()
+    page.locator("#present-btn").click()
+    present_button_enter = page.evaluate(
+        "() => document.body.classList.contains('presenting')"
+    )
+    page.locator(".deck-viewport").dispatch_event(
+        "pointerdown", {"pointerType": "touch", "bubbles": True}
+    )
+    page.wait_for_timeout(50)
+    touch_exit_revealed = bool(
+        page.locator("#present-exit").evaluate(
+            "(node) => parseFloat(getComputedStyle(node).opacity) > .2 && getComputedStyle(node).pointerEvents !== 'none'"
+        )
+    )
+    page.locator("#present-exit").click()
+    present_touch_exit = not page.evaluate(
+        "() => document.body.classList.contains('presenting')"
+    )
+
+    reload_page()
     page.evaluate(
-        "() => { document.body.classList.add('editing', 'presenting'); document.querySelectorAll('.editable').forEach(node => node.setAttribute('contenteditable', 'true')); }"
+        "() => { document.body.classList.add('editing'); document.querySelectorAll('.editable').forEach(node => node.setAttribute('contenteditable', 'true')); }"
     )
     button_saved, button_reopens, button_clean = _saved_download_evidence(
         page,
@@ -679,6 +736,9 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
         lambda: page.locator('[data-action="save"]').click(),
     )
     reload_page()
+    page.evaluate(
+        "() => { document.body.classList.add('editing', 'presenting', 'present-controls-visible'); document.querySelectorAll('.editable').forEach(node => node.setAttribute('contenteditable', 'true')); }"
+    )
     shortcut_saved, shortcut_reopens, shortcut_clean = _saved_download_evidence(
         page,
         context,
@@ -705,9 +765,9 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
         previous_navigation=bool(previous),
         home_end_navigation=bool(at_end and at_home),
         present_api_enter_exit=bool(api_enter and api_exit),
-        f5_mapping=bool(f5_mapping),
+        f5_mapping=bool(f5_mapping and present_edit_guard),
         escape_exit=bool(escape_exit),
-        edit_toggle=bool(edit_on and edit_off),
+        edit_toggle=bool(edit_revealed and edit_on and edit_off),
         javascript_disabled_visible=no_js_visible,
         animation_enabled_visible=animation_visible,
         save_button=button_saved,
@@ -723,7 +783,13 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
             and ctrl_wheel["nativeAllowed"]
         ),
         touch_navigation=bool(all(touch_result.values())),
-        controls_discoverable=bool(visual_runtime["controlsDiscoverable"]),
+        controls_discoverable=bool(
+            visual_runtime["controlsDiscoverable"]
+            and dot_navigation
+            and present_button_enter
+            and touch_exit_revealed
+            and present_touch_exit
+        ),
         cover_motion_contained=bool(visual_runtime["motionContained"]),
         editing_input_guard=bool(
             focused_key_guard

@@ -386,7 +386,7 @@ def test_browser_runtime_save_is_verified_at_every_requested_viewport(tmp_path: 
         assert runtime.saved_file_clean
 
 
-def test_visible_controls_overlapping_footer_are_fatal(tmp_path: Path):
+def test_visible_shared_shell_overlapping_footer_is_fatal(tmp_path: Path):
     source = tmp_path / "input.yaml"
     output = tmp_path / "deck.html"
     write_input(source, standard_input())
@@ -396,7 +396,7 @@ def test_visible_controls_overlapping_footer_are_fatal(tmp_path: Path):
     output.write_text(
         output.read_text(encoding="utf-8").replace(
             "</style>",
-            ".controls{left:68px!important;right:auto!important;bottom:18px!important;opacity:1!important}</style>",
+            ".nav-dots{left:68px!important;right:auto!important;bottom:18px!important;transform:none!important}</style>",
             1,
         ),
         encoding="utf-8",

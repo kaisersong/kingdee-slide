@@ -4,6 +4,7 @@ function isInteractiveTarget(target) {
   if (!element) return false;
   return Boolean(
     element.closest('input, textarea, select, button') ||
+    element.closest('.nav-dots') ||
     element.isContentEditable ||
     element.closest('[contenteditable]:not([contenteditable="false"])')
   );
@@ -14,7 +15,9 @@ class SlidePresentation {
     this.slides = [...document.querySelectorAll('.slide')];
     this.index = 0;
     this.counter = document.querySelector('[data-counter]');
+    this.presentCounter = document.querySelector('[data-present-counter]');
     this.progress = document.querySelector('[data-progress]');
+    this.navDots = document.querySelector('[data-nav-dots]');
     this.viewport = document.querySelector('.deck-viewport');
     this.wheelTotal = 0;
     this.wheelDirection = 0;
@@ -30,10 +33,21 @@ class SlidePresentation {
     this.viewport.addEventListener('touchmove', (event) => this.onTouchMove(event), {passive: false});
     this.viewport.addEventListener('touchend', (event) => this.onTouchEnd(event), {passive: false});
     this.viewport.addEventListener('touchcancel', () => { this.touchGesture = null; });
-    document.querySelector('[data-action="previous"]').addEventListener('click', () => this.show(this.index - 1));
-    document.querySelector('[data-action="next"]').addEventListener('click', () => this.show(this.index + 1));
+    this.setupNavDots();
     this.fit();
     this.show(0);
+  }
+  setupNavDots() {
+    this.navDots.replaceChildren();
+    this.slides.forEach((_, position) => {
+      const dot = document.createElement('button');
+      dot.type = 'button';
+      dot.className = 'nav-dot';
+      dot.setAttribute('data-slide-index', String(position));
+      dot.setAttribute('aria-label', `Go to slide ${position + 1}`);
+      dot.addEventListener('click', () => this.show(position));
+      this.navDots.appendChild(dot);
+    });
   }
   fit() {
     const scale = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
@@ -47,7 +61,12 @@ class SlidePresentation {
       slide.setAttribute('aria-hidden', active ? 'false' : 'true');
     });
     this.counter.textContent = `${this.index + 1} / ${this.slides.length}`;
+    this.presentCounter.textContent = `${this.index + 1} / ${this.slides.length}`;
     this.progress.style.width = `${((this.index + 1) / this.slides.length) * 100}%`;
+    this.navDots.querySelectorAll('.nav-dot').forEach((dot, position) => {
+      if (position === this.index) dot.setAttribute('aria-current', 'step');
+      else dot.removeAttribute('aria-current');
+    });
   }
   navigationBlocked(event) {
     return document.body.classList.contains('editing') || isInteractiveTarget(event.target);
@@ -134,6 +153,7 @@ class SlidePresentation {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') { event.preventDefault(); saveFile(); return; }
     if (event.key === 'F5') { event.preventDefault(); window.kingdee.present.enter(); return; }
     if (event.key === 'Escape') { window.kingdee.present.exit(); return; }
+    if (event.key.toLowerCase() === 'e' && !document.body.classList.contains('presenting') && !isInteractiveTarget(event.target)) { event.preventDefault(); toggleEdit(); return; }
     if (this.navigationBlocked(event)) return;
     if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(event.key)) { event.preventDefault(); this.show(this.index + 1); }
     if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(event.key)) { event.preventDefault(); this.show(this.index - 1); }
@@ -143,12 +163,24 @@ class SlidePresentation {
 }
 
 class PresentMode {
+  constructor() {
+    this.hideTimer = 0;
+  }
   enter() {
     document.body.classList.add('presenting');
     if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {});
   }
+  revealControls() {
+    if (!document.body.classList.contains('presenting')) return;
+    clearTimeout(this.hideTimer);
+    document.body.classList.add('present-controls-visible');
+    this.hideTimer = setTimeout(() => {
+      document.body.classList.remove('present-controls-visible');
+    }, 2000);
+  }
   exit() {
-    document.body.classList.remove('presenting');
+    clearTimeout(this.hideTimer);
+    document.body.classList.remove('presenting', 'present-controls-visible');
     document.querySelector('.deck-stage').style.removeProperty('transform');
     if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
   }
@@ -157,11 +189,36 @@ class PresentMode {
 function toggleEdit() {
   const editing = document.body.classList.toggle('editing');
   document.querySelectorAll('.editable').forEach((node) => node.setAttribute('contenteditable', editing ? 'true' : 'false'));
+  const toggle = document.querySelector('[data-action="edit"]');
+  toggle.classList.toggle('active', editing);
+  toggle.classList.toggle('show', editing);
+  toggle.setAttribute('aria-pressed', editing ? 'true' : 'false');
+  toggle.textContent = editing ? '✓ Done' : '✎ Edit';
+  if (!editing) document.activeElement?.blur();
+}
+
+function setupEditorChrome() {
+  const hotzone = document.querySelector('[data-edit-hotzone]');
+  const toggle = document.querySelector('[data-action="edit"]');
+  let hideTimer = 0;
+  const show = () => { clearTimeout(hideTimer); toggle.classList.add('show'); };
+  const hide = () => {
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => {
+      if (!document.body.classList.contains('editing')) toggle.classList.remove('show');
+    }, 400);
+  };
+  hotzone.addEventListener('mouseenter', show);
+  hotzone.addEventListener('mouseleave', hide);
+  toggle.addEventListener('mouseenter', show);
+  toggle.addEventListener('mouseleave', hide);
+  hotzone.addEventListener('click', toggleEdit);
+  toggle.addEventListener('click', toggleEdit);
 }
 
 function saveFile() {
   const clone = document.documentElement.cloneNode(true);
-  clone.querySelector('body').classList.remove('editing', 'presenting');
+  clone.querySelector('body').classList.remove('editing', 'presenting', 'present-controls-visible');
   clone.querySelector('.deck-stage').style.removeProperty('transform');
   clone.style.removeProperty('--deck-scale');
   clone.querySelectorAll('[contenteditable]').forEach((node) => node.removeAttribute('contenteditable'));
@@ -171,8 +228,20 @@ function saveFile() {
   });
   const counter = clone.querySelector('[data-counter]');
   if (counter) counter.textContent = `1 / ${clone.querySelectorAll('.slide').length}`;
+  const presentCounter = clone.querySelector('[data-present-counter]');
+  if (presentCounter) presentCounter.textContent = `1 / ${clone.querySelectorAll('.slide').length}`;
   const progress = clone.querySelector('[data-progress]');
   if (progress) progress.style.width = `${100 / clone.querySelectorAll('.slide').length}%`;
+  clone.querySelectorAll('.nav-dot').forEach((dot, index) => {
+    if (index === 0) dot.setAttribute('aria-current', 'step');
+    else dot.removeAttribute('aria-current');
+  });
+  const editToggle = clone.querySelector('[data-action="edit"]');
+  if (editToggle) {
+    editToggle.classList.remove('active', 'show');
+    editToggle.setAttribute('aria-pressed', 'false');
+    editToggle.textContent = '✎ Edit';
+  }
   const blob = new Blob(['<!doctype html>\n' + clone.outerHTML], {type: 'text/html;charset=utf-8'});
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
@@ -183,6 +252,16 @@ function saveFile() {
 
 window.kingdee = { present: new PresentMode() };
 window.kingdee.slides = new SlidePresentation();
-document.querySelector('[data-action="edit"]').addEventListener('click', toggleEdit);
+setupEditorChrome();
 document.querySelector('[data-action="save"]').addEventListener('click', saveFile);
+document.querySelector('[data-action="present"]').addEventListener('click', () => window.kingdee.present.enter());
+document.querySelector('[data-action="present-exit"]').addEventListener('click', (event) => {
+  event.stopPropagation();
+  window.kingdee.present.exit();
+});
+document.addEventListener('pointerdown', (event) => {
+  if (document.body.classList.contains('presenting') && !event.target.closest('#present-exit')) {
+    window.kingdee.present.revealControls();
+  }
+});
 """.strip()

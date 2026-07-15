@@ -37,14 +37,30 @@ def test_runtime_supports_present_edit_save_notes_and_navigation():
         assert marker in html
 
 
-def test_controls_are_discoverable_and_touch_surface_blocks_page_bounce():
+def test_runtime_uses_slide_creator_shared_shell():
+    soup = BeautifulSoup(rendered_html(), "html.parser")
+
+    assert not soup.select_one(".controls")
+    assert soup.select_one(".nav-dots[data-nav-dots]")
+    assert soup.select_one("#present-btn[data-action='present']")
+    assert soup.select_one("#present-exit[data-action='present-exit']")
+    assert soup.select_one(".edit-hotzone")
+    assert soup.select_one(".edit-toggle[data-action='edit']")
+    assert soup.select_one(".edit-save[data-action='save']")
+
+
+def test_shared_shell_is_low_chrome_and_touch_accessible():
     css = BeautifulSoup(rendered_html(), "html.parser").style.get_text()
 
     assert ".deck-viewport { position: fixed; inset: 0; overflow: hidden; touch-action: none;" in css
-    assert "opacity: .42" in css
-    assert "right: 14px" in css
-    assert "flex-direction: column" in css
-    assert "@media (orientation: portrait)" in css
+    assert ".nav-dots" in css
+    assert ".nav-dot::before" in css
+    assert "body:hover #present-btn" in css
+    assert "body.editing .edit-save" in css
+    assert "@media (pointer: coarse)" in css
+    assert 'body[data-export-progress="false"] .nav-dots' in css
+    assert 'body[data-export-progress="false"] #present-btn' in css
+    assert ".controls" not in css
 
 
 def test_wheel_navigation_preserves_native_pinch_zoom():
@@ -71,9 +87,29 @@ def test_runtime_has_accessible_controls_but_no_export_button():
     soup = BeautifulSoup(rendered_html(), "html.parser")
     labels = {button.get("aria-label") for button in soup.select("button")}
 
-    assert {"Previous slide", "Next slide", "Toggle edit mode", "Save HTML"}.issubset(labels)
+    assert {"Present", "Exit presentation", "Toggle edit mode", "Save HTML"}.issubset(labels)
+    assert "Previous slide" not in labels
+    assert "Next slide" not in labels
     assert not soup.select('[data-action="export"]')
-    assert soup.select_one('[aria-live="polite"]')
+    assert soup.select_one('[data-counter][aria-live="polite"]')
+    present_counter = soup.select_one('[data-present-counter]')
+    assert present_counter.get("aria-hidden") == "true"
+    assert not present_counter.has_attr("aria-live")
+
+
+def test_runtime_updates_shared_shell_and_supports_touch_exit():
+    script = BeautifulSoup(rendered_html(), "html.parser").script.get_text()
+
+    for marker in (
+        "setupNavDots",
+        "aria-current",
+        "data-slide-index",
+        "present-controls-visible",
+        "2000",
+        "event.key.toLowerCase() === 'e' && !document.body.classList.contains('presenting')",
+        "closest('.nav-dots')",
+    ):
+        assert marker in script
 
 
 def test_every_slide_has_notes_and_stable_dimensions():

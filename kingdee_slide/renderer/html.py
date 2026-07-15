@@ -82,18 +82,21 @@ def render_deck(validated: ValidatedDeck) -> str:
 {render_styles(KINGDEE_BRAND)}
 </style>
 </head>
-<body data-preset="Kingdee" data-scenario="{html.escape(deck.scenario)}" data-deck-id="{html.escape(deck.deck_id)}" data-policy-version="1" data-brand-contract="{html.escape(KINGDEE_BRAND.id)}" data-source-trace-status="{trace_status}" data-deck-sha256="{validated.digest}" data-structure-sha256="{structure_digest}">
+<body data-export-progress="true" data-preset="Kingdee" data-scenario="{html.escape(deck.scenario)}" data-deck-id="{html.escape(deck.deck_id)}" data-policy-version="1" data-brand-contract="{html.escape(KINGDEE_BRAND.id)}" data-source-trace-status="{trace_status}" data-deck-sha256="{validated.digest}" data-structure-sha256="{structure_digest}">
 <main class="deck-viewport" aria-label="Kingdee presentation">
   <div class="deck-stage">{slides}</div>
 </main>
-<div class="slide-counter" data-counter aria-live="polite">1 / {total}</div>
-<nav class="controls" aria-label="Presentation controls">
-  <button type="button" data-action="previous" aria-label="Previous slide">&#8249;</button>
-  <button type="button" data-action="next" aria-label="Next slide">&#8250;</button>
-  <button type="button" data-action="edit" aria-label="Toggle edit mode">&#9998;</button>
-  <button type="button" data-action="save" aria-label="Save HTML">&#8595;</button>
-</nav>
-<div class="progress" aria-hidden="true"><span data-progress></span></div>
+<div class="slide-counter sr-only" data-counter aria-live="polite">1 / {total}</div>
+<div class="progress-bar" data-progress aria-hidden="true"></div>
+<nav class="nav-dots" data-nav-dots aria-label="Slide navigation"></nav>
+<div class="edit-hotzone" data-edit-hotzone aria-hidden="true"></div>
+<div class="edit-actions">
+  <button class="edit-toggle" type="button" data-action="edit" aria-label="Toggle edit mode" aria-pressed="false">&#9998; Edit</button>
+  <button class="edit-save" type="button" data-action="save" aria-label="Save HTML">&#8595; Save</button>
+</div>
+<button id="present-btn" type="button" data-action="present" aria-label="Present" title="Present (F5)">&#9654;</button>
+<button id="present-exit" type="button" data-action="present-exit" aria-label="Exit presentation" title="Exit presentation">&#10005;</button>
+<div id="present-counter" data-present-counter aria-hidden="true">1 / {total}</div>
 <script>
 {RUNTIME_JS}
 </script>
