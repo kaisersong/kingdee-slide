@@ -715,10 +715,19 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
     page.locator(".deck-viewport").dispatch_event(
         "pointerdown", {"pointerType": "touch", "bubbles": True}
     )
-    page.wait_for_timeout(50)
     touch_exit_revealed = bool(
-        page.locator("#present-exit").evaluate(
-            "(node) => parseFloat(getComputedStyle(node).opacity) > .2 && getComputedStyle(node).pointerEvents !== 'none'"
+        page.evaluate(
+            """() => new Promise((resolve) => {
+              const deadline = performance.now() + 1000;
+              const check = () => {
+                const node = document.querySelector('#present-exit');
+                const style = getComputedStyle(node);
+                if (parseFloat(style.opacity) > .2 && style.pointerEvents !== 'none') return resolve(true);
+                if (performance.now() >= deadline) return resolve(false);
+                requestAnimationFrame(check);
+              };
+              check();
+            })"""
         )
     )
     page.locator("#present-exit").click()
