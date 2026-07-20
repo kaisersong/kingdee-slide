@@ -21,7 +21,8 @@ def validate_meeting(
         issues.append(
             Issue("meeting_cover_components", "meeting cover must have no components")
         )
-    if deck.slides and deck.slides[-1].components:
+    closing = next((slide for slide in reversed(deck.slides) if slide.role == "closing"), None)
+    if closing is not None and closing.components:
         issues.append(
             Issue("meeting_closing_components", "meeting closing must have no components")
         )

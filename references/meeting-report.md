@@ -4,6 +4,8 @@
 
 ```yaml
 meeting:
+  brand_profile: group-standard-2024
+  classification: 04-internal
   title: 会议名称
   subtitle: 汇报主题
   group: 第3组

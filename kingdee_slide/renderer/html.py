@@ -4,7 +4,8 @@ import html
 from pathlib import Path
 
 from kingdee_slide.brand.assets import AssetManifest, AssetManifestError, load_asset_manifest
-from kingdee_slide.brand.contract import KINGDEE_BRAND
+from kingdee_slide.brand.contract import BrandContract, resolve_brand
+from kingdee_slide.brand.icons import IconCatalog, load_icon_catalog
 from kingdee_slide.validation.ir import ValidatedDeck
 from kingdee_slide.validation.structure import deck_structure, structure_sha256
 
@@ -14,45 +15,66 @@ from .styles import render_styles
 
 
 class AssetCatalog:
-    def __init__(self, brand: AssetManifest, scenario: AssetManifest | None = None) -> None:
-        self.brand = brand
-        self.scenario = scenario
+    def __init__(
+        self,
+        manifests: tuple[AssetManifest, ...],
+        icons: IconCatalog | None = None,
+    ) -> None:
+        self.manifests = manifests
+        self.icons = icons
 
     def data_url(self, key: str) -> str:
-        if key in self.brand.assets:
-            return self.brand.data_url(key)
-        if self.scenario and key in self.scenario.assets:
-            return self.scenario.data_url(key)
+        for manifest in self.manifests:
+            if key in manifest.assets:
+                return manifest.data_url(key)
         raise KeyError(f"unknown render asset: {key}")
 
+    def icon_urls(self, icon_id: str, variant: str) -> tuple[str, str]:
+        if self.icons is None:
+            raise KeyError("icon catalog is unavailable for this brand profile")
+        icon = self.icons.resolve(icon_id)
+        return icon.data_url(variant, "svg"), icon.data_url(variant, "png")
 
-def _catalog(scenario: str) -> AssetCatalog:
+
+def _catalog(scenario: str, brand: BrandContract) -> AssetCatalog:
     root = Path(__file__).resolve().parents[2]
-    brand = load_asset_manifest(root / "assets/brand/manifest.json")
+    manifests: list[AssetManifest] = []
     scenario_manifest = None
     if scenario == "meeting-report":
         scenario_manifest = load_asset_manifest(
             root / "assets/scenarios/meeting-report/2026-midyear/manifest.json"
         )
-    for manifest in (brand, scenario_manifest):
-        if manifest is None:
-            continue
+        manifests.append(scenario_manifest)
+    icons = None
+    if brand.id == "group-standard-2024":
+        group_root = root / "assets/brand/group-standard-2024"
+        manifests.append(load_asset_manifest(group_root / "manifest.json"))
+        icons = load_icon_catalog(group_root / "icon-manifest.json")
+    manifests.append(load_asset_manifest(root / "assets/brand/manifest.json"))
+    for manifest in manifests:
         report = manifest.verify_all()
         if not report.ok:
             raise AssetManifestError(
                 "asset validation failed: " + ", ".join(report.codes)
             )
-    return AssetCatalog(brand, scenario_manifest)
+    if icons is not None:
+        icon_report = icons.verify_all()
+        if not icon_report.ok:
+            raise AssetManifestError(
+                "icon validation failed: " + ", ".join(icon_report.codes)
+            )
+    return AssetCatalog(tuple(manifests), icons)
 
 
 def render_deck(validated: ValidatedDeck) -> str:
     if not isinstance(validated, ValidatedDeck):
         raise TypeError("render_deck requires ValidatedDeck")
     deck = validated.deck
-    assets = _catalog(deck.scenario)
+    brand = resolve_brand(str(deck.metadata.get("brand_profile") or "") or None)
+    assets = _catalog(deck.scenario, brand)
     total = len(deck.slides)
     slides = "".join(
-        RENDERERS[slide.role](slide, deck, assets.data_url, index, total)
+        RENDERERS[slide.role](slide, deck, assets, brand, index, total)
         for index, slide in enumerate(deck.slides, start=1)
     )
     title = html.escape(str(deck.metadata.get("title", deck.deck_id)))
@@ -72,6 +94,19 @@ def render_deck(validated: ValidatedDeck) -> str:
         trace_status = "unverified"
     else:
         trace_status = "verified"
+    media_manifest = str(deck.metadata.get("media_manifest", ""))
+    media_attributes = (
+        f' data-media-manifest="{html.escape(media_manifest)}"'
+        f' data-media-bundle-id="{html.escape(str(deck.metadata.get("media_bundle_id", "")))}"'
+        f' data-media-deck-file="{html.escape(str(deck.metadata.get("media_deck_file", "")))}"'
+        if media_manifest
+        else ""
+    )
+    save_attributes = (
+        ' disabled aria-disabled="true" title="此演示包含外置媒体，请从结构化源文件重新生成"'
+        if media_manifest
+        else ""
+    )
     return f"""<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -79,10 +114,10 @@ def render_deck(validated: ValidatedDeck) -> str:
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>{title}</title>
 <style>
-{render_styles(KINGDEE_BRAND)}
+{render_styles(brand)}
 </style>
 </head>
-<body data-export-progress="true" data-preset="Kingdee" data-scenario="{html.escape(deck.scenario)}" data-deck-id="{html.escape(deck.deck_id)}" data-policy-version="1" data-brand-contract="{html.escape(KINGDEE_BRAND.id)}" data-source-trace-status="{trace_status}" data-deck-sha256="{validated.digest}" data-structure-sha256="{structure_digest}">
+<body data-export-progress="true" data-preset="Kingdee" data-scenario="{html.escape(deck.scenario)}" data-deck-id="{html.escape(deck.deck_id)}" data-policy-version="1" data-brand-contract="{html.escape(brand.id)}" data-classification="{html.escape(str(deck.metadata.get('classification', '')))}" data-source-trace-status="{trace_status}" data-deck-sha256="{validated.digest}" data-structure-sha256="{structure_digest}"{media_attributes}>
 <main class="deck-viewport" aria-label="Kingdee presentation">
   <div class="deck-stage">{slides}</div>
 </main>
@@ -92,7 +127,7 @@ def render_deck(validated: ValidatedDeck) -> str:
 <div class="edit-hotzone" data-edit-hotzone aria-hidden="true"></div>
 <div class="edit-actions">
   <button class="edit-toggle" type="button" data-action="edit" aria-label="Toggle edit mode" aria-pressed="false">&#9998; Edit</button>
-  <button class="edit-save" type="button" data-action="save" aria-label="Save HTML">&#8595; Save</button>
+  <button class="edit-save" type="button" data-action="save" aria-label="Save HTML"{save_attributes}>&#8595; Save</button>
 </div>
 <button id="present-btn" type="button" data-action="present" aria-label="Present" title="Present (F5)">&#9654;</button>
 <button id="present-exit" type="button" data-action="present-exit" aria-label="Exit presentation" title="Exit presentation">&#10005;</button>

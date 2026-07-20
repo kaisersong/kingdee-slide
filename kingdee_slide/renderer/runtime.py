@@ -217,6 +217,7 @@ function setupEditorChrome() {
 }
 
 function saveFile() {
+  if (document.body.hasAttribute('data-media-manifest')) return false;
   const clone = document.documentElement.cloneNode(true);
   clone.querySelector('body').classList.remove('editing', 'presenting', 'present-controls-visible');
   clone.querySelector('.deck-stage').style.removeProperty('transform');
@@ -248,6 +249,7 @@ function saveFile() {
   link.download = (document.body.dataset.deckId || 'kingdee-deck') + '.html';
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  return true;
 }
 
 window.kingdee = { present: new PresentMode() };

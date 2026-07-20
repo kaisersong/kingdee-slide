@@ -1,23 +1,24 @@
 import json
 from pathlib import Path
 
-from kingdee_slide.validation.density import calculate_density_budget, load_density_policy
+import kingdee_slide.validation.density as density
+from kingdee_slide.validation.density import load_density_policy, split_items_by_density
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_dense_slide_splits_before_body_font_falls_below_floor():
-    budget = calculate_density_budget(item_count=9, text_chars=720)
-    assert budget.requires_split
-    assert budget.body_font_px >= 18
+def test_density_api_does_not_suggest_font_sizes():
+    assert not hasattr(density, "calculate_density_budget")
+    assert not hasattr(density, "DensityBudget")
 
 
-def test_sparse_two_item_slide_uses_two_columns_without_empty_slots():
-    budget = calculate_density_budget(item_count=2, text_chars=80)
-    assert budget.columns == 2
-    assert budget.empty_slots == 0
-    assert budget.body_font_px >= 24
+def test_dense_slide_splits_without_shrinking_type():
+    values = [f"第 {index} 项" * 80 for index in range(9)]
+    chunks = split_items_by_density(values, str)
+
+    assert len(chunks) > 1
+    assert sum(len(chunk) for chunk in chunks) == len(values)
 
 
 def test_density_policy_is_frozen_from_labeled_browser_calibration():
@@ -31,6 +32,9 @@ def test_density_policy_is_frozen_from_labeled_browser_calibration():
     viewports = {"1280x720", "1440x900", "1920x1080"}
 
     assert policy["calibration_status"] == "frozen"
+    assert policy["brand_profile"] == "group-standard-2024"
+    assert policy["sample_version"]
+    assert policy["measured_at"]
     assert threshold == 0.6
     assert {case["case"] for case in cases} == {
         "standard-sample",

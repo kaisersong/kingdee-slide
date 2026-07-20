@@ -1,11 +1,11 @@
 {
   "id": "meeting-report",
   "display_name": "Kingdee Meeting Report",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "module": "kingdee_slide.scenarios.meeting_report",
   "input_schema": "schema.json",
   "policy_version": "1",
-  "supported_roles": ["cover", "agenda", "content", "closing"],
+  "supported_roles": ["cover", "agenda", "content", "closing", "legal"],
   "trigger_hints": ["金蝶会议汇报", "经营大会", "分组讨论", "会议总结"],
-  "asset_packs": ["kingdee-brand-v1", "meeting-report-2026-midyear"]
+  "asset_packs": ["group-standard-2024", "kingdee-brand-v1", "meeting-report-2026-midyear"]
 }

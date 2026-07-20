@@ -17,8 +17,19 @@ def _chunked(values: list[object], size: int) -> Iterable[list[object]]:
 def _split_spec(spec: StandardSlideSpec) -> tuple[StandardSlideSpec, ...]:
     if len(spec.components) == 1:
         component = spec.components[0]
-        if component.kind in {"bullet-list", "info-cards", "metrics", "timeline", "matrix"}:
-            items = component.data.get("items")
+        item_field = {
+            "bullet-list": "items",
+            "info-cards": "items",
+            "metrics": "items",
+            "process": "steps",
+            "timeline": "items",
+            "matrix": "items",
+            "simple-table": "rows",
+            "icon-grid": "items",
+            "icon-feature-list": "items",
+        }.get(component.kind)
+        if item_field:
+            items = component.data.get(item_field)
             if isinstance(items, list):
                 chunks = split_items_by_density(items, _item_text)
             else:
@@ -31,7 +42,7 @@ def _split_spec(spec: StandardSlideSpec) -> tuple[StandardSlideSpec, ...]:
                         components=(
                             Component(
                                 kind=component.kind,
-                                data={**component.data, "items": list(chunk)},
+                                data={**component.data, item_field: list(chunk)},
                                 source_refs=component.source_refs,
                             ),
                         ),
@@ -58,9 +69,20 @@ def _item_text(value: Any) -> str:
 
 
 def _layout(spec: StandardSlideSpec) -> str:
-    if spec.layout in {"wide", "two-column", "grid", "stacked"}:
-        return spec.layout
     count = len(spec.components)
+    if count <= 1 and spec.layout in {"two-column", "grid"}:
+        return "wide"
+    if spec.layout in {
+        "wide",
+        "two-column",
+        "grid",
+        "stacked",
+        "image-grid",
+        "image-mosaic",
+        "media-left",
+        "media-right",
+    }:
+        return spec.layout
     if count <= 1:
         return "wide"
     if count == 2:
@@ -110,6 +132,8 @@ def plan_standard(model: StandardModel) -> KingdeeDeck:
         str(model.closing.get("title", "谢谢")),
         subtitle=str(model.closing.get("subtitle", "")),
     )
+    if model.legal:
+        add("legal", "法律声明")
     return KingdeeDeck(
         deck_id=str(model.metadata.get("deck_id", "kingdee-standard")),
         scenario="standard",

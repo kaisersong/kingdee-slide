@@ -1,15 +1,20 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import os
+import shutil
 import tempfile
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from bs4 import BeautifulSoup
 
-from kingdee_slide.brand.contract import KINGDEE_BRAND
+from kingdee_slide.brand.contract import resolve_brand
 from kingdee_slide.errors import (
     ContractError,
     InputSchemaError,
@@ -18,6 +23,13 @@ from kingdee_slide.errors import (
 )
 from kingdee_slide.io import load_structured, write_json_atomic
 from kingdee_slide.ir import KingdeeDeck, Slide
+from kingdee_slide.media import (
+    BUNDLE_RE,
+    MediaBundlePlan,
+    media_evidence,
+    prepare_media_input,
+    validate_media_package,
+)
 from kingdee_slide.provenance import artifact_evidence
 from kingdee_slide.registry import ScenarioRegistry
 from kingdee_slide.renderer.html import render_deck
@@ -128,7 +140,9 @@ def _artifact_metadata_report(html_text: str) -> ValidationReport:
             )
         )
     brand_contract = str(body.get("data-brand-contract", ""))
-    if brand_contract != KINGDEE_BRAND.id:
+    try:
+        resolve_brand(brand_contract)
+    except ContractError:
         issues.append(
             Issue(
                 "manifest_mismatch",
@@ -283,6 +297,189 @@ def _write_temporary_html(path: Path, html_text: str) -> None:
         os.fsync(handle.fileno())
 
 
+def _fsync_directory(path: Path) -> None:
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+@contextmanager
+def _output_lock(output: Path):
+    import fcntl
+
+    lock_root = Path(tempfile.gettempdir()) / f"kingdee-slide-locks-{os.getuid()}"
+    lock_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if lock_root.is_symlink() or not lock_root.is_dir() or lock_root.stat().st_uid != os.getuid():
+        raise OSError("media lock directory is unsafe")
+    lock_key = hashlib.sha256(
+        os.fsencode(str(output.expanduser().resolve(strict=False)))
+    ).hexdigest()
+    lock_path = lock_root / f"{lock_key}.lock"
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(lock_path, flags, 0o600)
+    with os.fdopen(descriptor, "a+b") as handle:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def _conservative_media_cleanup(
+    output: Path,
+    sidecar: Path,
+    current_bundle_id: str | None,
+) -> ValidationReport:
+    if not sidecar.exists():
+        return ValidationReport()
+    if sidecar.is_symlink() or not sidecar.is_dir():
+        return ValidationReport(
+            (Issue("media_cleanup_skipped", "media sidecar is not a normal directory", "warning"),)
+        )
+    issues: list[Issue] = []
+    for child in tuple(sidecar.iterdir()):
+        if child.name == current_bundle_id:
+            continue
+        if not BUNDLE_RE.fullmatch(child.name) or child.is_symlink() or not child.is_dir():
+            issues.append(
+                Issue(
+                    "media_cleanup_skipped",
+                    f"unknown sidecar entry was preserved: {child.name}",
+                    "warning",
+                )
+            )
+            continue
+        manifest = child / "media-manifest.json"
+        try:
+            payload = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, ValueError):
+            issues.append(
+                Issue(
+                    "media_cleanup_skipped",
+                    f"unverified media bundle was preserved: {child.name}",
+                    "warning",
+                )
+            )
+            continue
+        assets = payload.get("assets") if isinstance(payload, dict) else None
+        if not isinstance(assets, list):
+            assets = []
+        sidecar_url = quote(sidecar.name, safe=".-_")
+        references = "".join(
+            f'<img src="./{sidecar_url}/{child.name}/{asset.get("path", "")}">'
+            for asset in assets
+            if isinstance(asset, dict)
+        )
+        synthetic_html = (
+            f'<html><body data-media-manifest="./{sidecar_url}/{child.name}/media-manifest.json">'
+            f"{references}</body></html>"
+        )
+        if payload.get("deck_file") != output.name or not validate_media_package(
+            output, synthetic_html
+        ).ok:
+            issues.append(
+                Issue(
+                    "media_cleanup_skipped",
+                    f"unverified media bundle was preserved: {child.name}",
+                    "warning",
+                )
+            )
+            continue
+        shutil.rmtree(child)
+    try:
+        sidecar.rmdir()
+    except OSError:
+        pass
+    return ValidationReport(tuple(issues))
+
+
+def _publish_staged_package(
+    output: Path,
+    stage_html: Path,
+    stage_root: Path,
+    html_text: str,
+    bundle: MediaBundlePlan | None,
+) -> ValidationReport:
+    backup: Path | None = None
+    installed_bundle: Path | None = None
+    installed_new = False
+    sidecar = output.parent / f"{output.stem}.assets"
+    try:
+        if output.is_symlink() or (output.exists() and not output.is_file()):
+            return ValidationReport(
+                (Issue("output_not_regular", "output HTML must be a regular file"),)
+            )
+        if sidecar.is_symlink() or (sidecar.exists() and not sidecar.is_dir()):
+            return ValidationReport(
+                (Issue("media_sidecar_invalid", "target sidecar is not a normal directory"),)
+            )
+        if bundle is not None:
+            sidecar.mkdir(parents=True, exist_ok=True)
+            staged_bundle = stage_root / bundle.sidecar_name / bundle.bundle_id
+            installed_bundle = sidecar / bundle.bundle_id
+            if installed_bundle.exists() or installed_bundle.is_symlink():
+                if installed_bundle.is_symlink() or not installed_bundle.is_dir():
+                    return ValidationReport(
+                        (Issue("media_bundle_collision", "media bundle target is unsafe"),)
+                    )
+                staged_manifest = (staged_bundle / "media-manifest.json").read_bytes()
+                installed_manifest = (installed_bundle / "media-manifest.json").read_bytes()
+                if staged_manifest != installed_manifest:
+                    return ValidationReport(
+                        (Issue("media_bundle_collision", "media bundle id collision"),)
+                    )
+            else:
+                os.replace(staged_bundle, installed_bundle)
+                installed_new = True
+                _fsync_directory(sidecar)
+            installed_report = validate_media_package(output, html_text)
+            if not installed_report.ok:
+                if installed_new and installed_bundle.exists():
+                    shutil.rmtree(installed_bundle)
+                return installed_report
+
+        if output.exists():
+            descriptor, backup_name = tempfile.mkstemp(
+                prefix=f".{output.name}.", suffix=".backup", dir=output.parent
+            )
+            os.close(descriptor)
+            backup = Path(backup_name)
+            shutil.copy2(output, backup)
+        os.replace(stage_html, output)
+        _fsync_directory(output.parent)
+        final_report = validate_media_package(output, html_text)
+        if not final_report.ok:
+            if backup is not None:
+                os.replace(backup, output)
+                backup = None
+            else:
+                output.unlink(missing_ok=True)
+            if installed_new and installed_bundle is not None and installed_bundle.exists():
+                shutil.rmtree(installed_bundle)
+            _fsync_directory(output.parent)
+            return final_report
+        cleanup = _conservative_media_cleanup(
+            output,
+            sidecar,
+            bundle.bundle_id if bundle is not None else None,
+        )
+        return cleanup
+    except (OSError, ValueError) as exc:
+        if backup is not None and backup.exists():
+            os.replace(backup, output)
+            backup = None
+        if installed_new and installed_bundle is not None and installed_bundle.exists():
+            shutil.rmtree(installed_bundle)
+        return ValidationReport(
+            (Issue("media_publish_error", f"cannot publish media package: {exc}"),)
+        )
+    finally:
+        if backup is not None:
+            backup.unlink(missing_ok=True)
+
+
 def generate_file(
     scenario_id: str,
     input_path: str | Path,
@@ -293,7 +490,8 @@ def generate_file(
     browser_runner: BrowserRunner = production_browser_runner,
 ) -> PipelineResult:
     output = Path(output_path)
-    temporary: Path | None = None
+    stage_root: Path | None = None
+    media_bundle: MediaBundlePlan | None = None
     path_report = _path_contract_report(input_path, output_path, report_path)
     if not path_report.ok:
         return PipelineResult(path_report)
@@ -310,6 +508,14 @@ def generate_file(
         try:
             raw = load_structured(input_path)
             scenario.validate_input(raw)
+            prepared_media = prepare_media_input(
+                raw,
+                source_root=Path(input_path).expanduser().parent,
+                output_root=output.expanduser().parent,
+                output_name=output.name,
+            )
+            raw = prepared_media.payload
+            media_bundle = prepared_media.bundle
             if scenario_id == "meeting-report":
                 model = scenario.normalize(raw, strict_trace=strict)
             else:
@@ -354,20 +560,25 @@ def generate_file(
             )
 
         output.parent.mkdir(parents=True, exist_ok=True)
-        descriptor, temporary_name = tempfile.mkstemp(
-            prefix=f"{output.name}.", suffix=".tmp.html", dir=output.parent
+        stage_root = Path(
+            tempfile.mkdtemp(
+                prefix=f".{output.stem}.stage-",
+                dir=output.parent,
+            )
         )
-        temporary = Path(temporary_name)
-        os.close(descriptor)
+        stage_html = stage_root / output.name
+        if media_bundle is not None:
+            media_bundle.materialize(stage_root)
         retry_issues: list[Issue] = []
         for attempt in range(MAX_LAYOUT_RETRY_ROUNDS + 1):
-            _write_temporary_html(temporary, html_text)
+            _write_temporary_html(stage_html, html_text)
             report = validated.report.merge(
                 ValidationReport(tuple(retry_issues)),
                 validate_html_text(html_text, deck),
+                validate_media_package(stage_html, html_text),
                 validate_brand_html(html_text),
                 _artifact_metadata_report(html_text),
-                _browser_report(temporary, browser_runner),
+                _browser_report(stage_html, browser_runner),
             )
             if strict:
                 report = report.escalate(STRICT_ESCALATION_CODES)
@@ -410,13 +621,22 @@ def generate_file(
                     "warning",
                 )
             )
-        report = _write_report(
-            report_path,
-            report,
-            artifact_evidence(output, html_text, origin="generate"),
-        )
-        os.replace(temporary, output)
-        temporary = None
+        with _output_lock(output):
+            publish_report = _publish_staged_package(
+                output,
+                stage_html,
+                stage_root,
+                html_text,
+                media_bundle,
+            )
+        report = report.merge(publish_report)
+        if not report.ok:
+            return PipelineResult(_write_report(report_path, report), None, deck)
+        evidence = artifact_evidence(output, html_text, origin="generate")
+        media = media_evidence(output, html_text)
+        if media is not None:
+            evidence["media"] = media
+        report = _write_report(report_path, report, evidence)
         return PipelineResult(report, output, deck)
     except OSError as exc:
         return _failure(
@@ -424,8 +644,8 @@ def generate_file(
             report_path,
         )
     finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
+        if stage_root is not None and stage_root.exists():
+            shutil.rmtree(stage_root)
 
 
 def validate_artifact_file(
@@ -459,15 +679,16 @@ def validate_artifact_file(
             report_path,
         )
     report = validate_html_text(html_text).merge(
+        validate_media_package(artifact, html_text),
         validate_brand_html(html_text),
         _artifact_metadata_report(html_text),
         _browser_report(artifact, browser_runner),
     )
     if strict:
         report = report.escalate(STRICT_ESCALATION_CODES)
-    report = _write_report(
-        report_path,
-        report,
-        artifact_evidence(artifact, html_text, origin="validate"),
-    )
+    evidence = artifact_evidence(artifact, html_text, origin="validate")
+    media = media_evidence(artifact, html_text)
+    if media is not None:
+        evidence["media"] = media
+    report = _write_report(report_path, report, evidence)
     return PipelineResult(report, artifact if report.ok else None)

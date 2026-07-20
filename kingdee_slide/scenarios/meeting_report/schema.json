@@ -14,7 +14,20 @@
         "edition": {"type": "string"},
         "date_location": {"type": "string"},
         "speaker": {"type": "string"},
-        "department": {"type": "string"}
+        "department": {"type": "string"},
+        "confidentiality": {"type": "string"},
+        "classification": {
+          "enum": [
+            "01-top-secret",
+            "02-confidential",
+            "03-secret",
+            "04-internal",
+            "public"
+          ]
+        },
+        "brand_profile": {
+          "enum": ["group-standard-2024", "kingdee-standard-v1"]
+        }
       },
       "additionalProperties": false
     },

@@ -9,8 +9,10 @@ from typing import Any, Callable, Sequence
 from PIL import Image, ImageStat
 from bs4 import BeautifulSoup
 
-from kingdee_slide.brand.contract import KINGDEE_BRAND
+from kingdee_slide.brand.contract import BrandContract, resolve_brand
+from kingdee_slide.errors import ContractError
 from kingdee_slide.io import write_json_atomic
+from kingdee_slide.media import media_evidence
 from kingdee_slide.provenance import artifact_evidence
 
 from .density import load_density_policy
@@ -43,6 +45,9 @@ class BrowserSlideResult:
     occupancy: float
     empty_grid_slots: int
     nonblank_pixels: bool = False
+    type_role_sizes: tuple[tuple[str, tuple[float, ...]], ...] = ()
+    dark_surface_violations: tuple[str, ...] = ()
+    media_failures: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -65,6 +70,11 @@ class BrowserSlideResult:
             "occupancy": self.occupancy,
             "empty_grid_slots": self.empty_grid_slots,
             "nonblank_pixels": self.nonblank_pixels,
+            "type_role_sizes": {
+                role: list(sizes) for role, sizes in self.type_role_sizes
+            },
+            "dark_surface_violations": list(self.dark_surface_violations),
+            "media_failures": list(self.media_failures),
         }
 
 
@@ -183,7 +193,7 @@ MEASURE_SLIDE_JS = r"""
       node.innerText.trim()
     ])
   );
-  const title = slide.querySelector('.cover-title, .page-title, .section-title, .closing-title');
+  const title = slide.querySelector('.cover-title, .page-title, .section-title, .closing-title, .legal-title');
   let titleLines = 0;
   let titleFont = 0;
   let titleBalanced = true;
@@ -224,12 +234,43 @@ MEASURE_SLIDE_JS = r"""
     (node) => node.textContent.trim() && getComputedStyle(node).display !== 'none'
   );
   const bodyFontSizes = bodyNodes.map((node) => parseFloat(getComputedStyle(node).fontSize) || 0);
+  const typeRoleSizes = {};
+  for (const node of slide.querySelectorAll('[data-type-role]')) {
+    const style = getComputedStyle(node);
+    if (!node.textContent.trim() || style.display === 'none' || style.visibility === 'hidden') continue;
+    const role = node.dataset.typeRole || '';
+    if (!typeRoleSizes[role]) typeRoleSizes[role] = [];
+    typeRoleSizes[role].push(parseFloat(style.fontSize) || 0);
+  }
   const sizesFor = (selector) => [...slide.querySelectorAll(selector)]
     .filter((node) => node.textContent.trim() && getComputedStyle(node).display !== 'none')
     .map((node) => parseFloat(getComputedStyle(node).fontSize) || 0);
-  const labelFontSizes = sizesFor('.page-kicker, .agenda-index');
-  const subtitleFontSizes = sizesFor('.cover-subtitle, .section-subtitle, .closing-subtitle');
-  const footerFontSizes = sizesFor('.page-footer span, .cover-confidentiality');
+  const labelFontSizes = typeRoleSizes.label || sizesFor('.page-kicker, .agenda-index');
+  const subtitleFontSizes = typeRoleSizes.subtitle || sizesFor('.cover-subtitle, .section-subtitle, .closing-subtitle');
+  const footerFontSizes = typeRoleSizes.footer || sizesFor('.page-footer span, .cover-confidentiality');
+  const darkSurfaceViolations = [];
+  const nearWhite = (color) => {
+    const values = String(color).match(/[\d.]+/g);
+    return Boolean(values && values.length >= 3 && values.slice(0, 3).every((value) => Number(value) >= 238));
+  };
+  const darkSurfaces = [
+    ...(slide.matches('[data-surface="dark"]') ? [slide] : []),
+    ...slide.querySelectorAll('[data-surface="dark"]')
+  ];
+  for (const surface of darkSurfaces) {
+    for (const node of surface.querySelectorAll('[data-type-role]')) {
+      const style = getComputedStyle(node);
+      if (!node.textContent.trim() || style.display === 'none' || style.visibility === 'hidden') continue;
+      if (!nearWhite(style.color)) {
+        darkSurfaceViolations.push(`text:${node.dataset.typeRole || 'unknown'}:${style.color}`);
+      }
+    }
+    for (const picture of surface.querySelectorAll('picture[data-icon-variant]')) {
+      if (picture.dataset.iconVariant !== 'dark') {
+        darkSurfaceViolations.push(`icon:${picture.dataset.iconId || 'unknown'}:${picture.dataset.iconVariant || 'missing'}`);
+      }
+    }
+  }
   const inspected = [content, ...components].filter(Boolean);
   let overflow = inspected.some((node) =>
     node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1
@@ -243,6 +284,11 @@ MEASURE_SLIDE_JS = r"""
     ) safeAreaViolation = true;
     for (const child of node.querySelectorAll('li, p, h3, strong, span, blockquote, td, th, img')) {
       const childRect = child.getBoundingClientRect();
+      const childStyle = getComputedStyle(child);
+      if (
+        (childRect.width === 0 && childRect.height === 0) ||
+        childStyle.display === 'none' || childStyle.visibility === 'hidden'
+      ) continue;
       if (
         childRect.left < rect.left - 1 || childRect.top < rect.top - 1 ||
         childRect.right > rect.right + 1 || childRect.bottom > rect.bottom + 1
@@ -305,19 +351,89 @@ MEASURE_SLIDE_JS = r"""
       };
     }).filter((rect) => rect.right > rect.left && rect.bottom > rect.top);
     occupancy = Math.min(1, unionArea(rectangles) / area);
-    const columns = getComputedStyle(content).gridTemplateColumns.split(/\s+/).filter(Boolean).length || 1;
-    if (columns > 1 && components.length) {
-      emptyGridSlots = (columns - (components.length % columns)) % columns;
+    const gridStyle = getComputedStyle(content);
+    const trackSizes = (value) => String(value).split(/\s+/)
+      .map((token) => parseFloat(token))
+      .filter((size) => Number.isFinite(size) && size > 0);
+    const columns = trackSizes(gridStyle.gridTemplateColumns);
+    const rows = trackSizes(gridStyle.gridTemplateRows);
+    if (columns.length > 1 && rows.length && components.length) {
+      const columnGap = parseFloat(gridStyle.columnGap) || 0;
+      const rowGap = parseFloat(gridStyle.rowGap) || 0;
+      const scaleX = contentRect.width / Math.max(1, content.offsetWidth);
+      const scaleY = contentRect.height / Math.max(1, content.offsetHeight);
+      const centers = (sizes, start, gap) => {
+        const values = [];
+        let cursor = start;
+        for (const size of sizes) {
+          values.push(cursor + size / 2);
+          cursor += size + gap;
+        }
+        return values;
+      };
+      const columnCenters = centers(
+        columns.map((size) => size * scaleX),
+        contentRect.left,
+        columnGap * scaleX
+      );
+      const rowCenters = centers(
+        rows.map((size) => size * scaleY),
+        contentRect.top,
+        rowGap * scaleY
+      );
+      const componentRects = components.map((node) => node.getBoundingClientRect());
+      for (const y of rowCenters) {
+        for (const x of columnCenters) {
+          const occupied = componentRects.some(
+            (rect) => x >= rect.left - 1 && x <= rect.right + 1 &&
+              y >= rect.top - 1 && y <= rect.bottom + 1
+          );
+          if (!occupied) emptyGridSlots += 1;
+        }
+      }
     }
   }
   const visible = getComputedStyle(slide).visibility !== 'hidden' && slideRect.width > 0 && slideRect.height > 0;
   const framed = slideRect.left >= -1 && slideRect.top >= -1 && slideRect.right <= innerWidth + 1 && slideRect.bottom <= innerHeight + 1;
+  const mediaFailures = [];
+  const mediaSource = (node, attribute = 'src') => {
+    const value = attribute === 'src'
+      ? (node.currentSrc || node.getAttribute(attribute) || '')
+      : (node.getAttribute(attribute) || '');
+    if (value.startsWith('data:')) return value.slice(0, value.indexOf(';') + 1);
+    return value.slice(0, 180);
+  };
+  for (const image of slide.querySelectorAll('img')) {
+    if (!image.complete || image.naturalWidth < 1) {
+      mediaFailures.push(`image:${image.complete ? 'error' : 'pending'}:${mediaSource(image)}`);
+    }
+  }
+  for (const video of slide.querySelectorAll('video')) {
+    const source = mediaSource(video);
+    if (video.error) mediaFailures.push(`video:error-${video.error.code}:${source}`);
+    else if (video.readyState < HTMLMediaElement.HAVE_METADATA) mediaFailures.push(`video:metadata-pending:${source}`);
+    else if (!Number.isFinite(video.duration) || video.duration <= 0 || video.videoWidth < 1 || video.videoHeight < 1) {
+      mediaFailures.push(`video:invalid-metadata:${source}`);
+    }
+    if (video.poster && video.dataset.posterQa !== 'loaded') {
+      mediaFailures.push(`poster:${video.dataset.posterQa || 'pending'}:${mediaSource(video, 'poster')}`);
+    }
+    for (const track of video.querySelectorAll('track[src]')) {
+      if (track.readyState !== HTMLTrackElement.LOADED) {
+        const state = track.readyState === HTMLTrackElement.ERROR ? 'error' : 'pending';
+        mediaFailures.push(`caption:${state}:${mediaSource(track)}`);
+      } else if (!track.track.cues || track.track.cues.length < 1) {
+        mediaFailures.push(`caption:empty:${mediaSource(track)}`);
+      }
+    }
+  }
   return {
     slideId: slide.id,
     role: slide.dataset.role || '',
     titleLineCount: titleLines,
     titleFontSize: titleFont,
     bodyFontSizes,
+    typeRoleSizes,
     labelFontSizes,
     subtitleFontSizes,
     footerFontSizes,
@@ -329,12 +445,76 @@ MEASURE_SLIDE_JS = r"""
     safeAreaViolation,
     occupancy,
     emptyGridSlots,
+    darkSurfaceViolations,
+    mediaFailures,
     visible,
     framed,
     titleBalanced,
     rect: {x: slideRect.x, y: slideRect.y, width: slideRect.width, height: slideRect.height},
     textLength: slide.innerText.trim().length
   };
+}
+"""
+
+
+WAIT_FOR_SLIDE_MEDIA_JS = r"""
+async (index) => {
+  const slides = [...document.querySelectorAll('section.slide')];
+  if (window.kingdee?.slides?.show) window.kingdee.slides.show(index);
+  else slides.forEach((slide, position) => slide.classList.toggle('active', position === index));
+  const slide = slides[index];
+  const settle = (node, ready, successEvent, errorEvent) => {
+    if (ready()) return Promise.resolve();
+    return new Promise((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        node.removeEventListener(successEvent, finish);
+        node.removeEventListener(errorEvent, finish);
+        resolve();
+      };
+      const timer = setTimeout(finish, 5000);
+      node.addEventListener(successEvent, finish, {once: true});
+      node.addEventListener(errorEvent, finish, {once: true});
+    });
+  };
+  const pending = [];
+  for (const image of slide.querySelectorAll('img')) {
+    pending.push(settle(image, () => image.complete, 'load', 'error').then(async () => {
+      if (image.decode) { try { await image.decode(); } catch (error) { /* measured below */ } }
+    }));
+  }
+  for (const video of slide.querySelectorAll('video')) {
+    pending.push(settle(
+      video,
+      () => Boolean(video.error) || video.readyState >= HTMLMediaElement.HAVE_METADATA,
+      'loadedmetadata',
+      'error'
+    ));
+    if (video.poster) {
+      pending.push(new Promise((resolve) => {
+        const poster = new Image();
+        const finish = (status) => {
+          clearTimeout(timer);
+          video.dataset.posterQa = status;
+          resolve();
+        };
+        const timer = setTimeout(() => finish('timeout'), 5000);
+        poster.onload = () => finish(poster.naturalWidth > 0 ? 'loaded' : 'error');
+        poster.onerror = () => finish('error');
+        poster.src = video.poster;
+      }));
+    }
+    for (const track of video.querySelectorAll('track[src]')) {
+      pending.push(settle(
+        track,
+        () => track.readyState === HTMLTrackElement.LOADED || track.readyState === HTMLTrackElement.ERROR,
+        'load',
+        'error'
+      ));
+    }
+  }
+  await Promise.all(pending);
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 }
 """
 
@@ -365,8 +545,10 @@ def _wait_for_stable_page(page: Any) -> None:
           await Promise.all(images.map(async (image) => {
             if (!image.complete) {
               await new Promise((resolve) => {
-                image.addEventListener('load', resolve, {once: true});
-                image.addEventListener('error', resolve, {once: true});
+                const finish = () => { clearTimeout(timer); resolve(); };
+                const timer = setTimeout(finish, 5000);
+                image.addEventListener('load', finish, {once: true});
+                image.addEventListener('error', finish, {once: true});
               });
             }
             if (image.decode) {
@@ -736,23 +918,44 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
     )
 
     reload_page()
-    page.evaluate(
-        "() => { document.body.classList.add('editing'); document.querySelectorAll('.editable').forEach(node => node.setAttribute('contenteditable', 'true')); }"
-    )
-    button_saved, button_reopens, button_clean = _saved_download_evidence(
-        page,
-        context,
-        lambda: page.locator('[data-action="save"]').click(),
-    )
-    reload_page()
-    page.evaluate(
-        "() => { document.body.classList.add('editing', 'presenting', 'present-controls-visible'); document.querySelectorAll('.editable').forEach(node => node.setAttribute('contenteditable', 'true')); }"
-    )
-    shortcut_saved, shortcut_reopens, shortcut_clean = _saved_download_evidence(
-        page,
-        context,
-        lambda: page.keyboard.press("Control+s"),
-    )
+    sidecar_mode = bool(page.evaluate("() => document.body.dataset.mediaManifest"))
+    if sidecar_mode:
+        save_button = page.locator('[data-action="save"]')
+        button_saved = bool(
+            save_button.is_disabled()
+            and save_button.get_attribute("aria-disabled") == "true"
+            and page.evaluate("() => saveFile() === false")
+        )
+        shortcut_saved = bool(
+            page.evaluate(
+                """() => {
+                  const event = new KeyboardEvent('keydown', {
+                    key: 's', ctrlKey: true, bubbles: true, cancelable: true
+                  });
+                  return !document.dispatchEvent(event) && event.defaultPrevented;
+                }"""
+            )
+        )
+        button_reopens = shortcut_reopens = True
+        button_clean = shortcut_clean = True
+    else:
+        page.evaluate(
+            "() => { document.body.classList.add('editing'); document.querySelectorAll('.editable').forEach(node => node.setAttribute('contenteditable', 'true')); }"
+        )
+        button_saved, button_reopens, button_clean = _saved_download_evidence(
+            page,
+            context,
+            lambda: page.locator('[data-action="save"]').click(),
+        )
+        reload_page()
+        page.evaluate(
+            "() => { document.body.classList.add('editing', 'presenting', 'present-controls-visible'); document.querySelectorAll('.editable').forEach(node => node.setAttribute('contenteditable', 'true')); }"
+        )
+        shortcut_saved, shortcut_reopens, shortcut_clean = _saved_download_evidence(
+            page,
+            context,
+            lambda: page.keyboard.press("Control+s"),
+        )
     context.close()
 
     no_js_context = browser.new_context(
@@ -835,6 +1038,13 @@ def _aggregate_runtimes(runtimes: Sequence[BrowserRuntimeResult]) -> BrowserRunt
     return BrowserRuntimeResult(**values)
 
 
+def _declared_brand(html_text: str) -> BrandContract:
+    soup = BeautifulSoup(html_text, "html.parser")
+    body = soup.body
+    profile = str(body.get("data-brand-contract", "")) if body else ""
+    return resolve_brand(profile or None)
+
+
 def run_browser_qa(
     html_path: str | Path,
     *,
@@ -868,6 +1078,22 @@ def run_browser_qa(
             write_json_atomic(final_report_path, result.to_dict())
         return result
 
+    try:
+        html_text = artifact.read_text(encoding="utf-8")
+        brand = _declared_brand(html_text)
+    except (OSError, UnicodeError, ContractError) as exc:
+        result = BrowserQAReport(
+            ValidationReport(
+                (Issue("brand_contract_unknown", f"cannot resolve browser brand: {exc}"),)
+            ),
+            origin=artifact.as_uri(),
+            occupancy_threshold=threshold,
+            report_path=str(final_report_path or ""),
+        )
+        if final_report_path:
+            write_json_atomic(final_report_path, result.to_dict())
+        return result
+
     available, detail = browser_available()
     if not available:
         result = BrowserQAReport(
@@ -893,9 +1119,19 @@ def run_browser_qa(
     try:
         evidence = artifact_evidence(
             artifact,
-            artifact.read_text(encoding="utf-8"),
+            html_text,
             origin="browser-qa",
         )
+        media = media_evidence(artifact, html_text)
+        if media is not None:
+            evidence["media"] = media
+            if not media.get("final_verified"):
+                issues.append(
+                    Issue(
+                        "media_package_invalid",
+                        "browser artifact media package failed integrity validation",
+                    )
+                )
     except OSError:
         evidence = {}
     try:
@@ -917,6 +1153,7 @@ def run_browser_qa(
                 slide_count = page.locator("section.slide").count()
                 slides: list[BrowserSlideResult] = []
                 for index in range(slide_count):
+                    page.evaluate(WAIT_FOR_SLIDE_MEDIA_JS, index)
                     measured = page.evaluate(MEASURE_SLIDE_JS, index)
                     page.evaluate(
                         "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
@@ -967,6 +1204,19 @@ def run_browser_qa(
                         occupancy=round(float(measured["occupancy"]), 4),
                         empty_grid_slots=int(measured["emptyGridSlots"]),
                         nonblank_pixels=nonblank,
+                        type_role_sizes=tuple(
+                            (
+                                str(role),
+                                tuple(float(value) for value in sizes),
+                            )
+                            for role, sizes in sorted(measured["typeRoleSizes"].items())
+                        ),
+                        dark_surface_violations=tuple(
+                            str(value) for value in measured["darkSurfaceViolations"]
+                        ),
+                        media_failures=tuple(
+                            str(value) for value in measured["mediaFailures"]
+                        ),
                     )
                     slides.append(slide)
                     if not measured["visible"] or not measured["textLength"]:
@@ -981,13 +1231,25 @@ def run_browser_qa(
                         issues.append(
                             Issue("blank_pixels", "slide screenshot is blank", slide_id=slide.slide_id)
                         )
+                    for failure in slide.media_failures:
+                        issues.append(
+                            Issue(
+                                "media_load_error",
+                                f"slide media failed to load: {failure}",
+                                slide_id=slide.slide_id,
+                            )
+                        )
                     if index == 0 and slide.role != "cover":
                         issues.append(
                             Issue("cover_role_identity", "first slide must retain cover role", slide_id=slide.slide_id)
                         )
-                    if index == slide_count - 1 and slide.role != "closing":
+                    if index == slide_count - 1 and slide.role not in {"closing", "legal"}:
                         issues.append(
-                            Issue("closing_role_identity", "last slide must retain closing role", slide_id=slide.slide_id)
+                            Issue(
+                                "closing_role_identity",
+                                "last slide must retain closing or legal role",
+                                slide_id=slide.slide_id,
+                            )
                         )
                     if index == 0 and slide.component_roles:
                         issues.append(
@@ -1002,9 +1264,9 @@ def run_browser_qa(
                             )
                         )
                     expected_title_floor = (
-                        KINGDEE_BRAND.type_scale["cover_min"]
-                        if index == 0
-                        else KINGDEE_BRAND.type_scale["title_min"]
+                        brand.type_roles["cover-title"]
+                        if slide.role == "cover"
+                        else brand.type_roles["page-title"]
                     )
                     if slide.title_font_size < expected_title_floor:
                         issues.append(
@@ -1018,24 +1280,37 @@ def run_browser_qa(
                         issues.append(
                             Issue("title_orphan_line", "slide title has an underused final line", slide_id=slide.slide_id)
                         )
-                    if slide.body_font_sizes and min(slide.body_font_sizes) < KINGDEE_BRAND.type_scale["body_min"]:
-                        issues.append(
-                            Issue("body_type_floor", "content body text is below 18px", slide_id=slide.slide_id)
-                        )
-                    if slide.label_font_sizes and min(slide.label_font_sizes) < KINGDEE_BRAND.type_scale["label_min"]:
-                        issues.append(
-                            Issue("label_type_floor", "slide label text is below 18px", slide_id=slide.slide_id)
-                        )
-                    if slide.subtitle_font_sizes and min(slide.subtitle_font_sizes) < KINGDEE_BRAND.type_scale["subtitle_min"]:
-                        issues.append(
-                            Issue("subtitle_type_floor", "slide subtitle text is below 20px", slide_id=slide.slide_id)
-                        )
-                    if slide.footer_font_sizes and min(slide.footer_font_sizes) < KINGDEE_BRAND.type_scale["footer_min"]:
-                        issues.append(
-                            Issue("footer_type_floor", "slide footer text is below 12px", slide_id=slide.slide_id)
-                        )
+                    type_issue_codes = {
+                        "body": "body_type_floor",
+                        "heading": "heading_type_floor",
+                        "label": "label_type_floor",
+                        "subtitle": "subtitle_type_floor",
+                        "caption": "caption_type_floor",
+                        "legal": "legal_type_floor",
+                        "footer": "footer_type_floor",
+                    }
+                    for role, sizes in slide.type_role_sizes:
+                        if role in {"cover-title", "page-title"} or not sizes:
+                            continue
+                        expected = brand.type_roles.get(role)
+                        if expected is None:
+                            issues.append(
+                                Issue(
+                                    "type_role_unknown",
+                                    f"unknown computed type role: {role}",
+                                    slide_id=slide.slide_id,
+                                )
+                            )
+                        elif min(sizes) < expected:
+                            issues.append(
+                                Issue(
+                                    type_issue_codes.get(role, "type_role_floor"),
+                                    f"{role} text is below {expected}px",
+                                    slide_id=slide.slide_id,
+                                )
+                            )
                     first_font = slide.computed_font_family.split(",", 1)[0].strip().strip("'\"")
-                    if first_font != KINGDEE_BRAND.font_stack[0]:
+                    if first_font != brand.font_stack[0]:
                         issues.append(
                             Issue("font_stack_order", "computed slide font must start with Microsoft YaHei", slide_id=slide.slide_id)
                         )
@@ -1050,6 +1325,28 @@ def run_browser_qa(
                     if slide.safe_area_violation:
                         issues.append(
                             Issue("safe_area_violation", "component leaves the slide safe area", slide_id=slide.slide_id)
+                        )
+                    if any(
+                        violation.startswith("text:")
+                        for violation in slide.dark_surface_violations
+                    ):
+                        issues.append(
+                            Issue(
+                                "dark_surface_contrast",
+                                "dark surface contains non-white computed text",
+                                slide_id=slide.slide_id,
+                            )
+                        )
+                    if any(
+                        violation.startswith("icon:")
+                        for violation in slide.dark_surface_violations
+                    ):
+                        issues.append(
+                            Issue(
+                                "dark_surface_icon_variant",
+                                "dark surface contains a non-dark icon variant",
+                                slide_id=slide.slide_id,
+                            )
                         )
                     if slide.role == "content" and slide.occupancy < threshold:
                         issues.append(

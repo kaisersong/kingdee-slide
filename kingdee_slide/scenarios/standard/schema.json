@@ -16,7 +16,19 @@
         "meeting_group": {"type": "string"},
         "edition": {"type": "string"},
         "date_location": {"type": "string"},
-        "confidentiality": {"type": "string"}
+        "confidentiality": {"type": "string"},
+        "classification": {
+          "enum": [
+            "01-top-secret",
+            "02-confidential",
+            "03-secret",
+            "04-internal",
+            "public"
+          ]
+        },
+        "brand_profile": {
+          "enum": ["group-standard-2024", "kingdee-standard-v1"]
+        }
       },
       "additionalProperties": false
     },
@@ -38,7 +50,18 @@
               "properties": {
                 "title": {"type": "string", "minLength": 1},
                 "subtitle": {"type": "string"},
-                "layout": {"enum": ["wide", "two-column", "grid", "stacked"]},
+                "layout": {
+                  "enum": [
+                    "wide",
+                    "two-column",
+                    "grid",
+                    "stacked",
+                    "image-grid",
+                    "image-mosaic",
+                    "media-left",
+                    "media-right"
+                  ]
+                },
                 "components": {
                   "type": "array",
                   "minItems": 1,
@@ -58,7 +81,10 @@
                           "matrix",
                           "quote",
                           "image",
-                          "simple-table"
+                          "video",
+                          "simple-table",
+                          "icon-grid",
+                          "icon-feature-list"
                         ]
                       },
                       "data": {"type": "object"},
@@ -67,6 +93,60 @@
                         "items": {"type": "string", "minLength": 1}
                       }
                     },
+                    "allOf": [
+                      {
+                        "if": {
+                          "properties": {"kind": {"const": "image"}},
+                          "required": ["kind"]
+                        },
+                        "then": {
+                          "properties": {
+                            "data": {
+                              "type": "object",
+                              "properties": {
+                                "asset": {"type": "string", "minLength": 1},
+                                "src": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "pattern": "^data:image/"
+                                },
+                                "file": {"type": "string", "minLength": 1},
+                                "alt": {"type": "string"},
+                                "caption": {"type": "string"}
+                              },
+                              "oneOf": [
+                                {"required": ["asset"]},
+                                {"required": ["src"]},
+                                {"required": ["file"]}
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "if": {
+                          "properties": {"kind": {"const": "video"}},
+                          "required": ["kind"]
+                        },
+                        "then": {
+                          "properties": {
+                            "data": {
+                              "type": "object",
+                              "required": ["file"],
+                              "properties": {
+                                "file": {"type": "string", "minLength": 1},
+                                "poster_file": {"type": "string", "minLength": 1},
+                                "captions_file": {"type": "string", "minLength": 1},
+                                "alt": {"type": "string"},
+                                "caption": {"type": "string"}
+                              },
+                              "additionalProperties": false
+                            }
+                          }
+                        }
+                      }
+                    ],
                     "additionalProperties": false
                   }
                 },
@@ -91,6 +171,7 @@
       },
       "additionalProperties": false
     },
+    "legal": {"type": "boolean"},
     "source_trace": {
       "type": "array",
       "items": {"$ref": "#/$defs/sourceTrace"}

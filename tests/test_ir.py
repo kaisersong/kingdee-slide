@@ -76,7 +76,56 @@ def test_image_component_rejects_unsafe_source(src):
 
 def test_image_component_accepts_asset_key_and_data_url():
     Component(kind="image", data={"asset": "kingdee-blue", "alt": "金蝶"})
-    Component(kind="image", data={"src": "data:image/png;base64,AA==", "alt": "金蝶"})
+    Component(
+        kind="image",
+        data={
+            "src": "data:image/png;base64,"
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMQL3z9HwAEiQJz7m+I+QAAAABJRU5ErkJggg==",
+            "alt": "金蝶",
+        },
+    )
+
+
+def test_resolved_media_components_accept_only_canonical_sources():
+    digest = "a" * 64
+    image = f"./deck.assets/b-123456789abc/images/{digest}.png"
+    video = f"./deck.assets/b-123456789abc/videos/{digest}.mp4"
+    captions = (
+        "data:text/vtt;base64,"
+        "V0VCVlRUCgowMDowMC4wMDAgLS0+IDAwOjAxLjAwMApDYXB0aW9uCg=="
+    )
+
+    Component(kind="image", data={"src": image, "alt": "架构图"})
+    Component(
+        kind="video",
+        data={"src": video, "captions": captions, "alt": "产品演示"},
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "data"),
+    [
+        ("image", {"file": "./image.png", "alt": "未准备图片"}),
+        ("image", {"src": "data:image/png;base64,AA==", "alt": "损坏图片"}),
+        ("video", {"file": "./video.mp4", "alt": "未准备视频"}),
+        ("video", {"src": "https://example.com/video.mp4", "alt": "远程视频"}),
+        ("video", {"src": "../video.mp4", "alt": "路径穿越"}),
+        (
+            "video",
+            {
+                "src": "./deck.assets/b-123456789abc/videos/"
+                + "a" * 64
+                + ".mp4",
+                "captions": "./deck.assets/b-123456789abc/captions/"
+                + "a" * 64
+                + ".vtt",
+            },
+        ),
+    ],
+)
+def test_ir_rejects_unprepared_or_unsafe_media(kind: str, data: dict[str, str]):
+    with pytest.raises(ContractError):
+        Component(kind=kind, data=data)
 
 
 def test_deck_rejects_duplicate_source_trace_ids():

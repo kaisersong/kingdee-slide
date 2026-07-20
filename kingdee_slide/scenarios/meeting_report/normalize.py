@@ -4,6 +4,8 @@ import re
 from typing import Any, Mapping
 
 from kingdee_slide.errors import ContractError
+from kingdee_slide.brand.classification import normalize_classification
+from kingdee_slide.brand.contract import resolve_brand
 from kingdee_slide.ir import SourceTrace
 from kingdee_slide.validation.issues import Issue, ValidationReport
 
@@ -281,6 +283,16 @@ def normalize_meeting(
     meeting_raw = _mapping(raw.get("meeting"), "meeting", issues)
     report_raw = _mapping(raw.get("report"), "report", issues)
     closing_raw = _mapping(raw.get("closing"), "closing", issues)
+    metadata, classification_report = normalize_classification(
+        {
+            key: meeting_raw.get(key)
+            for key in ("brand_profile", "classification", "confidentiality")
+            if meeting_raw.get(key) is not None
+        }
+    )
+    brand = resolve_brand(str(metadata.get("brand_profile") or "") or None)
+    metadata["brand_profile"] = brand.id
+    issues.extend(classification_report.issues)
 
     title = _text(meeting_raw.get("title"))
     group = _text(meeting_raw.get("group"))
@@ -368,5 +380,6 @@ def normalize_meeting(
         closing=closing,
         source_trace=traces,
         requested_detail_pages=detail_requests,
+        metadata=metadata,
         normalization_report=ValidationReport(tuple(issues)),
     )

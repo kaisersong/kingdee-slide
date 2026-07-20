@@ -3,6 +3,8 @@ from __future__ import annotations
 from typing import Any, Mapping
 
 from kingdee_slide.errors import ContractError
+from kingdee_slide.brand.classification import normalize_classification
+from kingdee_slide.brand.contract import resolve_brand
 from kingdee_slide.ir import Component, SourceTrace
 
 from .model import StandardModel, StandardSection, StandardSlideSpec
@@ -12,9 +14,13 @@ def normalize_standard(
     raw: Mapping[str, Any],
     source_context: Mapping[str, Any] | None = None,
 ) -> StandardModel:
-    metadata = dict(raw.get("metadata", {}))
+    metadata, classification_report = normalize_classification(
+        dict(raw.get("metadata", {}))
+    )
     if not str(metadata.get("title", "")).strip():
         raise ContractError("standard metadata.title is required")
+    brand = resolve_brand(str(metadata.get("brand_profile") or "") or None)
+    metadata["brand_profile"] = brand.id
     raw_sections = raw.get("sections", [])
     if not isinstance(raw_sections, list) or not raw_sections:
         raise ContractError("standard sections must not be empty")
@@ -50,11 +56,16 @@ def normalize_standard(
                 slides=slides,
             )
         )
+    legal = raw.get("legal", False)
+    if not isinstance(legal, bool):
+        raise ContractError("standard legal must be a boolean")
     return StandardModel(
         metadata=metadata,
         sections=tuple(sections),
         closing=dict(raw.get("closing", {})),
+        legal=legal,
         source_trace=tuple(
             SourceTrace.from_dict(trace) for trace in raw.get("source_trace", [])
         ),
+        normalization_report=classification_report,
     )

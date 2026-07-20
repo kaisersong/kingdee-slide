@@ -336,7 +336,10 @@ def test_meeting_topic_title_is_visible_in_rendered_content():
 
     html = render_deck(validated)
 
-    assert '<div class="page-kicker editable">议题一：增长路径</div>' in html
+    assert (
+        '<div class="page-kicker editable" data-type-role="label">'
+        "议题一：增长路径</div>"
+    ) in html
 
 
 def test_standard_planner_uses_shared_character_budget_for_splitting():

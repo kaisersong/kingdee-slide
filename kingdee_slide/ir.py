@@ -8,7 +8,7 @@ from typing import Any, Mapping, Sequence
 from .errors import ContractError
 
 
-PAGE_ROLES = frozenset({"cover", "agenda", "section", "content", "closing"})
+PAGE_ROLES = frozenset({"cover", "agenda", "section", "content", "closing", "legal"})
 COMPONENT_FIELDS: dict[str, frozenset[str]] = {
     "statement": frozenset({"text", "emphasis"}),
     "bullet-list": frozenset({"items"}),
@@ -20,7 +20,10 @@ COMPONENT_FIELDS: dict[str, frozenset[str]] = {
     "matrix": frozenset({"items", "rows", "columns"}),
     "quote": frozenset({"text", "attribution"}),
     "image": frozenset({"asset", "src", "alt", "caption"}),
+    "video": frozenset({"src", "poster", "captions", "alt", "caption"}),
     "simple-table": frozenset({"columns", "rows"}),
+    "icon-grid": frozenset({"items"}),
+    "icon-feature-list": frozenset({"items"}),
 }
 FORBIDDEN_NESTED_FIELDS = frozenset(
     {
@@ -176,6 +179,12 @@ def _validate_component_payload(kind: str, payload: Mapping[str, Any]) -> None:
             if key in payload:
                 _require_text(payload[key], f"image.{key}", allow_empty=key in {"alt", "caption"})
         return
+    if kind == "video":
+        _require_text(payload.get("src"), "video.src")
+        for key in ("poster", "captions", "alt", "caption"):
+            if key in payload:
+                _require_text(payload[key], f"video.{key}", allow_empty=key in {"alt", "caption"})
+        return
     if kind == "simple-table":
         columns = payload.get("columns")
         rows = payload.get("rows")
@@ -196,6 +205,30 @@ def _validate_component_payload(kind: str, payload: Mapping[str, Any]) -> None:
                     f"simple-table.rows[{row_index}][{cell_index}]",
                     allow_empty=True,
                 )
+        return
+    if kind in {"icon-grid", "icon-feature-list"}:
+        items = payload.get("items")
+        if not isinstance(items, list) or not items:
+            raise ContractError(f"{kind}.items must be a non-empty array")
+        for index, raw_item in enumerate(items):
+            path = f"{kind} item {index + 1}"
+            allowed = (
+                frozenset({"icon", "title"})
+                if kind == "icon-grid"
+                else frozenset({"icon", "title", "text"})
+            )
+            required = allowed
+            item = _validate_object(raw_item, path, allowed=allowed, required=required)
+            for key in required:
+                _require_text(item[key], f"{path}.{key}")
+            if kind == "icon-grid" and len(str(item["title"]).strip()) > 16:
+                raise ContractError(f"{path} requires a short title of at most 16 characters")
+            try:
+                from kingdee_slide.brand.icons import icon_exists
+            except ModuleNotFoundError as exc:
+                raise ContractError("group icon catalog is unavailable") from exc
+            if not icon_exists(str(item["icon"])):
+                raise ContractError(f"unknown icon: {item['icon']}")
 
 
 @dataclass(frozen=True)
@@ -264,9 +297,35 @@ class Component:
         _reject_nested_injection(payload, root=True)
         _validate_component_payload(self.kind, payload)
         if self.kind == "image" and "src" in payload:
-            src = str(payload["src"]).strip().lower()
-            if not src.startswith("data:image/"):
+            from kingdee_slide.media import (
+                is_canonical_media_reference,
+                is_safe_image_data_url,
+            )
+
+            src = str(payload["src"]).strip()
+            if not (
+                is_safe_image_data_url(src)
+                or is_canonical_media_reference(src, role="image")
+            ):
                 raise ContractError(f"unsafe image source: {payload['src']}")
+        if self.kind == "video":
+            from kingdee_slide.media import (
+                is_canonical_media_reference,
+                is_safe_caption_data_url,
+                is_safe_image_data_url,
+            )
+
+            if not is_canonical_media_reference(str(payload["src"]), role="video"):
+                raise ContractError(f"unsafe video source: {payload['src']}")
+            poster = str(payload.get("poster", ""))
+            if poster and not (
+                is_safe_image_data_url(poster)
+                or is_canonical_media_reference(poster, role="poster")
+            ):
+                raise ContractError(f"unsafe video poster: {poster}")
+            captions = str(payload.get("captions", ""))
+            if captions and not is_safe_caption_data_url(captions):
+                raise ContractError(f"unsafe video captions: {captions}")
         try:
             json.dumps(payload, ensure_ascii=False)
         except (TypeError, ValueError) as exc:

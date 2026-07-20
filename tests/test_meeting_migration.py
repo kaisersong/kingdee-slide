@@ -319,4 +319,5 @@ def test_meeting_manifest_matches_scenario_implementation():
         "agenda",
         "content",
         "closing",
+        "legal",
     }

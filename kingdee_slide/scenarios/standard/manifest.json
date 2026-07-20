@@ -1,11 +1,11 @@
 {
   "id": "standard",
   "display_name": "Kingdee Standard Presentation",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "module": "kingdee_slide.scenarios.standard",
   "input_schema": "schema.json",
   "policy_version": "1",
-  "supported_roles": ["cover", "agenda", "section", "content", "closing"],
+  "supported_roles": ["cover", "agenda", "section", "content", "closing", "legal"],
   "trigger_hints": ["金蝶标准演示文稿", "述职报告", "经营分析", "方案汇报"],
-  "asset_packs": ["kingdee-brand-v1"]
+  "asset_packs": ["group-standard-2024", "kingdee-brand-v1"]
 }

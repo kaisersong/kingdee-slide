@@ -14,12 +14,12 @@ from typing import Mapping
 from bs4 import BeautifulSoup
 
 from kingdee_slide.brand.assets import AssetManifest, load_asset_manifest
-from kingdee_slide.brand.contract import BrandContract, KINGDEE_BRAND
+from kingdee_slide.brand.contract import BrandContract, DEFAULT_BRAND, resolve_brand
 from kingdee_slide.validation.issues import Issue, ValidationReport
 
 
 EXPORT_MANIFEST = ".kingdee-slide-export.json"
-EXPORT_VERSION = 1
+EXPORT_VERSION = 2
 
 
 class DirtyTargetError(RuntimeError):
@@ -42,8 +42,40 @@ def _root() -> Path:
     return Path(__file__).resolve().parents[1]
 
 
-def _brand_assets() -> AssetManifest:
-    return load_asset_manifest(_root() / "assets/brand/manifest.json")
+def _brand_assets(brand: BrandContract) -> tuple[AssetManifest, ...]:
+    manifests: list[AssetManifest] = []
+    if brand.id == "group-standard-2024":
+        manifests.append(
+            load_asset_manifest(
+                _root() / "assets/brand/group-standard-2024/manifest.json"
+            )
+        )
+    manifests.append(load_asset_manifest(_root() / "assets/brand/manifest.json"))
+    return tuple(manifests)
+
+
+def _asset_data_url(manifests: tuple[AssetManifest, ...], key: str) -> str:
+    for manifest in manifests:
+        if key in manifest.assets:
+            return manifest.data_url(key)
+    raise KeyError(f"unknown theme asset: {key}")
+
+
+def _asset_payloads(manifests: tuple[AssetManifest, ...]) -> dict[str, bytes]:
+    payloads: dict[str, bytes] = {}
+    for manifest in manifests:
+        report = manifest.verify_all()
+        if not report.ok:
+            details = ", ".join(issue.code for issue in report.issues)
+            raise RuntimeError(f"canonical brand assets are invalid: {details}")
+        for entry in manifest.assets.values():
+            name = Path(entry.file).name
+            payload = (manifest.path.parent / entry.file).read_bytes()
+            existing = payloads.get(name)
+            if existing is not None and existing != payload:
+                raise RuntimeError(f"theme asset filename collision: {name}")
+            payloads[name] = payload
+    return payloads
 
 
 def _font_stack(brand: BrandContract) -> str:
@@ -54,21 +86,35 @@ def _font_stack(brand: BrandContract) -> str:
 
 
 def _compatibility_css(brand: BrandContract) -> str:
-    colors = brand.colors
+    color_variables = "\n".join(
+        f"  --kd-{token.replace('_', '-')}: {value};"
+        for token, value in brand.colors.items()
+    )
+    type_variables = "\n".join(
+        f"  --kd-type-{role}: {size}px;"
+        for role, size in brand.type_roles.items()
+    )
+    geometry_variables = "\n".join(
+        f"  --kd-geometry-{name.replace('_', '-')}: {value}px;"
+        for name, value in brand.geometry.items()
+    )
+    gradient_variables = "\n".join(
+        "  --kd-gradient-{}: linear-gradient(90deg, {});".format(
+            name,
+            ", ".join(f"{color} {offset * 100:g}%" for offset, color in stops),
+        )
+        for name, stops in brand.gradients.items()
+    )
     return f"""
 :root {{
-  --kd-blue: {colors['blue']};
-  --kd-cyan: {colors['cyan']};
-  --kd-gold: {colors['gold']};
-  --kd-navy: {colors['navy']};
-  --kd-text: {colors['text']};
-  --kd-muted: {colors['muted']};
-  --kd-card: {colors['card']};
-  --kd-canvas: {colors['canvas']};
-  --kd-border: {colors['border']};
-  --kd-white: {colors['white']};
-  --text-primary: {colors['text']};
-  --text-secondary: {colors['muted']};
+  --kd-brand-contract: "{brand.id}";
+{color_variables}
+{type_variables}
+{geometry_variables}
+{gradient_variables}
+  --kd-font: {_font_stack(brand)};
+  --text-primary: var(--kd-text);
+  --text-secondary: var(--kd-muted);
 }}
 * {{ box-sizing: border-box; }}
 html, body {{ margin: 0; min-height: 100%; }}
@@ -78,43 +124,46 @@ body {{ font-family: {_font_stack(brand)}; color: var(--kd-text); background: va
 .slide-title {{ color: var(--kd-white); background: var(--kd-blue); }}
 .kd-hero-image, .kd-section-image, .kd-toc-image, .kd-closing-image {{ position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }}
 .kd-logo-left, .kd-logo-right, .kd-logo-right-section, .kd-logo-right-toc {{ position: absolute; z-index: 5; width: 126px; height: auto; object-fit: contain; }}
-.kd-logo-left {{ top: 54px; left: 72px; }}
-.kd-logo-right, .kd-logo-right-toc {{ top: 48px; right: 68px; padding: 8px 12px; border-radius: 4px; background: var(--kd-blue); }}
-.kd-logo-right-section {{ top: 54px; right: 72px; }}
-.title-content {{ position: absolute; z-index: 3; left: 80px; right: 80px; top: 210px; bottom: 130px; display: flex; flex-direction: column; justify-content: center; }}
-.title-main {{ max-width: 1120px; margin: 0; font-size: 72px; line-height: 1.16; font-weight: 700; text-wrap: balance; }}
-.title-sub {{ max-width: 980px; margin: 28px 0 0; font-size: 28px; line-height: 1.5; }}
-.slide-content {{ padding: 58px 78px 54px; }}
-.content-header {{ position: absolute; left: 78px; right: 230px; top: 58px; }}
-.content-title {{ max-width: 1080px; margin: 0; font-size: 40px; line-height: 1.25; font-weight: 700; text-wrap: balance; }}
-.content-subtitle {{ margin: 14px 0 0; color: var(--kd-muted); font-size: 22px; line-height: 1.45; }}
-.content-body {{ position: absolute; left: 78px; right: 78px; top: 190px; bottom: 70px; padding: 34px 42px; background: var(--kd-card); font-size: 22px; line-height: 1.55; }}
+.kd-brand-motion {{ position: absolute; z-index: 4; top: 18px; left: 30px; width: 192px; height: 108px; object-fit: contain; pointer-events: none; }}
+.kd-logo-left {{ top: var(--kd-geometry-logo-top); left: var(--kd-geometry-title-left); }}
+.kd-logo-right, .kd-logo-right-toc {{ top: var(--kd-geometry-logo-top); right: var(--kd-geometry-logo-right); padding: 8px 12px; border-radius: 4px; background: var(--kd-blue); }}
+.kd-logo-right-section {{ top: var(--kd-geometry-logo-top); right: var(--kd-geometry-logo-right); }}
+.title-content {{ position: absolute; z-index: 3; left: var(--kd-geometry-title-left); right: var(--kd-geometry-content-right); top: 210px; bottom: 130px; display: flex; flex-direction: column; justify-content: center; }}
+.title-main {{ max-width: 1120px; margin: 0; font-size: var(--kd-type-cover-title); line-height: 1.16; font-weight: 700; text-wrap: balance; }}
+.title-sub {{ max-width: 980px; margin: 28px 0 0; font-size: var(--kd-type-subtitle); line-height: 1.5; }}
+.slide-content {{ padding: var(--kd-geometry-title-top) var(--kd-geometry-content-right) var(--kd-geometry-content-bottom) var(--kd-geometry-content-left); }}
+.content-header {{ position: absolute; left: var(--kd-geometry-title-left); right: 230px; top: var(--kd-geometry-title-top); }}
+.content-title {{ max-width: 1080px; margin: 0; font-size: var(--kd-type-page-title); line-height: 1.25; font-weight: 700; text-wrap: balance; }}
+.content-subtitle {{ margin: 14px 0 0; color: var(--kd-muted); font-size: var(--kd-type-subtitle); line-height: 1.45; }}
+.content-body {{ position: absolute; left: var(--kd-geometry-content-left); right: var(--kd-geometry-content-right); top: var(--kd-geometry-content-top); bottom: var(--kd-geometry-content-bottom); padding: 34px 42px; background: var(--kd-card); font-size: var(--kd-type-body); line-height: 1.55; }}
 .content-body ul {{ margin: 0; padding-left: 28px; }}
 .content-body li + li {{ margin-top: 16px; }}
 .cols-2 {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; margin-top: 24px; }}
 .kd-card {{ min-height: 130px; padding: 24px 28px; border: 1px solid var(--kd-border); border-radius: 6px; background: var(--kd-white); }}
-.kd-card-body {{ margin: 0; font-size: 20px; line-height: 1.5; }}
+.kd-card-body {{ margin: 0; font-size: var(--kd-type-body); line-height: 1.5; }}
 .slide-section {{ color: var(--kd-white); background: var(--kd-blue); }}
-.section-content {{ position: absolute; z-index: 3; left: 82px; right: 82px; top: 220px; bottom: 130px; display: flex; flex-direction: column; justify-content: center; }}
-.section-number {{ color: var(--kd-cyan); font-size: 28px; font-weight: 700; }}
+.section-content {{ position: absolute; z-index: 3; left: var(--kd-geometry-content-left); right: var(--kd-geometry-content-right); top: 220px; bottom: 130px; display: flex; flex-direction: column; justify-content: center; }}
+.section-number {{ color: var(--kd-cyan); font-size: var(--kd-type-label); font-weight: 700; }}
 .section-divider {{ width: 74px; height: 5px; margin: 22px 0; background: var(--kd-cyan); }}
 .section-title {{ max-width: 1080px; margin: 0; font-size: 60px; line-height: 1.2; text-wrap: balance; }}
-.slide-toc {{ padding: 58px 78px; }}
-.toc-title {{ position: relative; z-index: 2; margin: 0; font-size: 40px; }}
+.slide-toc {{ padding: var(--kd-geometry-title-top) var(--kd-geometry-content-right); }}
+.toc-title {{ position: relative; z-index: 2; margin: 0; font-size: var(--kd-type-page-title); }}
 .toc-content {{ position: relative; z-index: 2; width: 62%; margin-top: 90px; display: grid; gap: 12px; }}
-.toc-item {{ display: grid; grid-template-columns: 64px 1fr 70px; gap: 18px; align-items: center; padding: 18px 0; border-bottom: 1px solid var(--kd-border); font-size: 22px; }}
+.toc-item {{ display: grid; grid-template-columns: 64px 1fr 70px; gap: 18px; align-items: center; padding: 18px 0; border-bottom: 1px solid var(--kd-border); font-size: var(--kd-type-body); }}
 .toc-number, .toc-page {{ color: var(--kd-blue); font-weight: 700; }}
 .slide-closing {{ color: var(--kd-white); background: var(--kd-blue); }}
-.kd-closing-image-left {{ position: absolute; z-index: 2; left: 70px; top: 180px; max-width: 440px; max-height: 440px; object-fit: contain; }}
-.kd-copyright-gray, .kd-confidential-gray {{ position: absolute; z-index: 4; bottom: 38px; color: rgba(255,255,255,.82); font-size: 16px; }}
-.kd-copyright-gray {{ left: 72px; }}
-.kd-confidential-gray {{ right: 72px; }}
+.slide-closing p {{ font-size: var(--kd-type-subtitle) !important; }}
+.kd-closing-image-left {{ position: absolute; z-index: 2; left: var(--kd-geometry-content-left); top: 180px; max-width: 440px; max-height: 440px; object-fit: contain; }}
+.kd-copyright-gray, .kd-confidential-gray {{ position: absolute; z-index: 4; bottom: var(--kd-geometry-footer-bottom); color: rgba(255,255,255,.82); font-size: var(--kd-type-footer); }}
+.kd-copyright-gray {{ left: var(--kd-geometry-content-left); }}
+.kd-confidential-gray {{ right: var(--kd-geometry-content-right); }}
 .kd-reveal {{ opacity: 1; transform: none; }}
 """.strip()
 
 
 def _reference_markdown(brand: BrandContract) -> str:
     css = _compatibility_css(brand)
+    body_min = brand.type_roles["body"]
     return f"""# Kingdee Standard Theme
 
 Generated from `kingdee-slide` brand contract `{brand.id}`. Do not edit this compatibility copy by hand.
@@ -123,7 +172,7 @@ Generated from `kingdee-slide` brand contract `{brand.id}`. Do not edit this com
 
 Use this theme for standard Kingdee business presentations. The cover contains only title, subtitle, presenter, department, date, location, confidentiality, logo, and brand background. Never put KPI, cards, charts, tables, process diagrams, or body content on the cover.
 
-Body text stays at or above 18px. Use a wider layout or split the page before reducing type. Titles use at most two balanced lines. Microsoft YaHei is always the first font.
+Body text stays at or above {body_min}px for this profile. Use a wider layout or split the page before reducing type. Titles use at most two balanced lines. Microsoft YaHei is always the first font.
 
 ## Brand CSS
 
@@ -141,7 +190,7 @@ Body text stays at or above 18px. Use a wider layout or split the page before re
 
 - Keep `Microsoft YaHei` first in every font stack.
 - Keep the cover identity-only and free of content components.
-- Keep body text at 18px or larger and split before shrinking.
+- Keep body text at {body_min}px or larger and split before shrinking.
 - Preserve title balance, role structure, and canonical Kingdee color tokens.
 - Do not introduce external image, font, script, or stylesheet dependencies.
 
@@ -154,9 +203,21 @@ Body text stays at or above 18px. Use a wider layout or split the page before re
 """
 
 
-def _starter_html(brand: BrandContract, assets: AssetManifest) -> str:
-    data = assets.data_url
+def _starter_html(
+    brand: BrandContract, assets: tuple[AssetManifest, ...]
+) -> str:
+    def data(key: str) -> str:
+        return _asset_data_url(assets, key)
+
     css = _compatibility_css(brand)
+    cover = brand.assets["cover"]
+    agenda = brand.assets["agenda"]
+    section = brand.assets["section"]
+    closing = brand.assets["closing"]
+    thanks = brand.assets["thanks"]
+    logo_light = brand.assets["logo-light"]
+    logo_dark = brand.assets["logo-dark"]
+    motion = brand.assets["motion"]
     return f"""<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -170,20 +231,21 @@ def _starter_html(brand: BrandContract, assets: AssetManifest) -> str:
 </head>
 <body data-preset="Kingdee" data-brand-contract="{brand.id}">
 <div class="asset-seeds" aria-hidden="true">
-  <img class="kd-logo-default" src="{data('kingdee-white')}" alt="">
-  <img class="kd-logo-white" src="{data('kingdee-white')}" alt="">
-  <img class="kd-hero-image" src="{data('homepage')}" alt="">
-  <img class="kd-section-image" src="{data('kingdee-chapter')}" alt="">
-  <img class="kd-toc-image" src="{data('kingdee-catalogue')}" alt="">
-  <img class="kd-closing-image-left" src="{data('kingdee-thanks')}" alt="">
-  <img class="kd-closing-image" src="{data('kingdee-endpage')}" alt="">
+  <img class="kd-logo-default" src="{data(logo_dark)}" alt="">
+  <img class="kd-logo-white" src="{data(logo_dark)}" alt="">
+  <img class="kd-brand-light" src="{data(logo_light)}" alt="">
+  <img class="kd-hero-image" src="{data(cover)}" alt="">
+  <img class="kd-section-image" src="{data(section)}" alt="">
+  <img class="kd-toc-image" src="{data(agenda)}" alt="">
+  <img class="kd-closing-image-left" src="{data(thanks)}" alt="">
+  <img class="kd-closing-image" src="{data(closing)}" alt="">
 </div>
-<section class="slide slide-title">
-  <img class="kd-hero-image" src="{data('homepage')}" alt="">
-  <img class="kd-logo-left" src="{data('kingdee-white')}" alt="Kingdee">
+<section class="slide slide-title" data-surface="dark">
+  <img class="kd-hero-image" src="{data(cover)}" alt="">
+  <img class="kd-brand-motion" src="{data(motion)}" alt="">
   <div class="title-content">
-    <h1 class="title-main kd-reveal">金蝶标准演示文稿</h1>
-    <p class="title-sub kd-reveal">标准品牌兼容主题</p>
+    <h1 class="title-main kd-reveal" data-type-role="cover-title">金蝶标准演示文稿</h1>
+    <p class="title-sub kd-reveal" data-type-role="subtitle">标准品牌兼容主题</p>
   </div>
 </section>
 </body>
@@ -201,18 +263,15 @@ def _json_bytes(payload: Mapping[str, object]) -> bytes:
     )
 
 
-def _build_export() -> dict[str, bytes]:
-    assets = _brand_assets()
-    report = assets.verify_all()
-    if not report.ok:
-        details = ", ".join(issue.code for issue in report.issues)
-        raise RuntimeError(f"canonical brand assets are invalid: {details}")
+def _build_export(brand_profile: str | None = None) -> dict[str, bytes]:
+    brand = resolve_brand(brand_profile)
+    assets = _brand_assets(brand)
     files: dict[str, bytes] = {
-        "reference.md": _reference_markdown(KINGDEE_BRAND).encode("utf-8"),
-        "starter.html": _starter_html(KINGDEE_BRAND, assets).encode("utf-8"),
+        "reference.md": _reference_markdown(brand).encode("utf-8"),
+        "starter.html": _starter_html(brand, assets).encode("utf-8"),
     }
-    for entry in assets.assets.values():
-        files[f"assets/{Path(entry.file).name}"] = (assets.path.parent / entry.file).read_bytes()
+    for name, payload in _asset_payloads(assets).items():
+        files[f"assets/{name}"] = payload
     entries = [
         {"path": path, "sha256": _sha256(payload), "size": len(payload)}
         for path, payload in sorted(files.items())
@@ -221,7 +280,9 @@ def _build_export() -> dict[str, bytes]:
         {
             "version": EXPORT_VERSION,
             "generator": "kingdee-slide",
-            "brand_contract": KINGDEE_BRAND.id,
+            "brand_contract": brand.id,
+            "type_roles": dict(brand.type_roles),
+            "geometry": dict(brand.geometry),
             "files": entries,
         }
     )
@@ -243,9 +304,11 @@ def _actual_files(target: Path) -> set[str]:
     }
 
 
-def check_theme(target: str | Path) -> ValidationReport:
+def check_theme(
+    target: str | Path, *, brand_profile: str | None = None
+) -> ValidationReport:
     destination = Path(target)
-    desired = _build_export()
+    desired = _build_export(brand_profile)
     if not destination.is_dir():
         return ValidationReport(
             (Issue("target_missing", f"theme target is missing: {destination}"),)
@@ -305,7 +368,9 @@ def _write_export_tree(target: Path, files: Mapping[str, bytes]) -> None:
         path.write_bytes(payload)
 
 
-def sync_theme(target: str | Path) -> ThemeSyncResult:
+def sync_theme(
+    target: str | Path, *, brand_profile: str | None = None
+) -> ThemeSyncResult:
     destination = Path(target).resolve()
     if destination.exists() and not destination.is_dir():
         report = ValidationReport(
@@ -320,7 +385,7 @@ def sync_theme(target: str | Path) -> ThemeSyncResult:
                 message = "dirty target has no export manifest"
             raise DirtyTargetError(message, clean_report)
 
-    files = _build_export()
+    files = _build_export(brand_profile)
     destination.parent.mkdir(parents=True, exist_ok=True)
     staged = Path(
         tempfile.mkdtemp(prefix=f".{destination.name}.staged-", dir=destination.parent)
@@ -339,7 +404,7 @@ def sync_theme(target: str | Path) -> ThemeSyncResult:
                 raise
         else:
             os.replace(staged, destination)
-        report = check_theme(destination)
+        report = check_theme(destination, brand_profile=brand_profile)
         if not report.ok:
             if retired is not None and retired.exists():
                 shutil.rmtree(destination)
@@ -356,7 +421,7 @@ def sync_theme(target: str | Path) -> ThemeSyncResult:
 
 def compare_exported_theme_contract(
     html_text: str,
-    brand: BrandContract = KINGDEE_BRAND,
+    brand: BrandContract = DEFAULT_BRAND,
 ) -> ValidationReport:
     soup = BeautifulSoup(html_text, "html.parser")
     issues: list[Issue] = []
@@ -364,6 +429,24 @@ def compare_exported_theme_contract(
     if body is None or str(body.get("data-preset", "")) != "Kingdee":
         issues.append(Issue("preset_identity", "rendered compatibility theme is not Kingdee"))
     css = "\n".join(style.get_text() for style in soup.find_all("style"))
+
+    def css_value(name: str) -> str:
+        match = re.search(
+            rf"{re.escape(name)}\s*:\s*([^;]+)", css, re.IGNORECASE
+        )
+        return match.group(1).strip().strip("'\"") if match else ""
+
+    body_brand = str(body.get("data-brand-contract", "")) if body else ""
+    css_brand = css_value("--kd-brand-contract")
+    declared_brands = tuple(value for value in (body_brand, css_brand) if value)
+    if not declared_brands or any(value != brand.id for value in declared_brands):
+        issues.append(
+            Issue(
+                "brand_contract_mismatch",
+                f"expected brand contract {brand.id}, found "
+                f"{', '.join(declared_brands) or 'missing'}",
+            )
+        )
     font_match = re.search(r"font-family\s*:\s*([^;}]+)", css, re.IGNORECASE)
     first_font = (
         font_match.group(1).split(",", 1)[0].strip().strip("'\"") if font_match else ""
@@ -371,9 +454,21 @@ def compare_exported_theme_contract(
     if first_font != brand.font_stack[0]:
         issues.append(Issue("font_stack_order", "Microsoft YaHei is not the first font"))
     for token, value in brand.colors.items():
-        css_name = f"--kd-{token}"
-        if f"{css_name}: {value}" not in css:
+        css_name = f"--kd-{token.replace('_', '-')}"
+        if css_value(css_name).upper() != value.upper():
             issues.append(Issue("brand_token_mismatch", f"missing canonical token {css_name}"))
+    for role, size in brand.type_roles.items():
+        css_name = f"--kd-type-{role}"
+        if css_value(css_name).lower() != f"{size}px":
+            issues.append(
+                Issue("type_role_mismatch", f"missing canonical type role {css_name}")
+            )
+    for name, value in brand.geometry.items():
+        css_name = f"--kd-geometry-{name.replace('_', '-')}"
+        if css_value(css_name).lower() != f"{value}px":
+            issues.append(
+                Issue("geometry_mismatch", f"missing canonical geometry {css_name}")
+            )
     if not soup.select("section.slide"):
         issues.append(Issue("slide_structure_missing", "rendered theme has no slide sections"))
     cover = soup.select_one("section.slide-title")

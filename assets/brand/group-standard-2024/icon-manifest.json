@@ -1,0 +1,2743 @@
+{
+  "version": 1,
+  "asset_pack": "group-standard-2024-icons",
+  "source_document": "金蝶集团PPT图例指导模板.pptx",
+  "icons": [
+    {
+      "id": "customer-experience",
+      "name_zh": "客户体验",
+      "aliases": [],
+      "category": "digital-technology",
+      "variants": {
+        "light": {
+          "source_slide": 51,
+          "files": {
+            "svg": {
+              "file": "icons/light/customer-experience.svg",
+              "sha256": "62e59b5ad400090cc41cd8180c755358e1eee7d8265acb1d2678782f610d7d4a"
+            },
+            "png": {
+              "file": "icons/light/customer-experience.png",
+              "sha256": "7e2d87805096a9f0f087049bcbc208b28d265e3c52fbbce04fd51bb7059c6c0b"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 54,
+          "files": {
+            "svg": {
+              "file": "icons/dark/customer-experience.svg",
+              "sha256": "5e344c0ed185c896bd7f765e682ffb334955c70cb16edd1de816e997997720b3"
+            },
+            "png": {
+              "file": "icons/dark/customer-experience.png",
+              "sha256": "26b558cff64c0cd9e91b96e11c4d2ce4607c7f6b20f373b926eb4ff136422abf"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 51 and 54"
+    },
+    {
+      "id": "information-systems",
+      "name_zh": "信息系统",
+      "aliases": [],
+      "category": "digital-technology",
+      "variants": {
+        "light": {
+          "source_slide": 51,
+          "files": {
+            "svg": {
+              "file": "icons/light/information-systems.svg",
+              "sha256": "b9ce9ddc471f59b1eff2494f13567f9867dc225c569041ec27f0392967028d7d"
+            },
+            "png": {
+              "file": "icons/light/information-systems.png",
+              "sha256": "969351ee863c81c5e1cef48973a72599bbf90a1b2907f8a1f02d8f8bd24eeb7e"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 54,
+          "files": {
+            "svg": {
+              "file": "icons/dark/information-systems.svg",
+              "sha256": "2934591648b78354a12a8b6e1020859dc8654b26e8dfb63889d0028146ad4c18"
+            },
+            "png": {
+              "file": "icons/dark/information-systems.png",
+              "sha256": "922a6ad534c9fa845ee468d61844d535308a1f3c4bc4a2e4e88bbc1f2c64a061"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 51 and 54"
+    },
+    {
+      "id": "internet-of-things",
+      "name_zh": "物联网",
+      "aliases": [],
+      "category": "digital-technology",
+      "variants": {
+        "light": {
+          "source_slide": 51,
+          "files": {
+            "svg": {
+              "file": "icons/light/internet-of-things.svg",
+              "sha256": "32a9da134b816346204c6641d70e72a89f15cf5a380442b59e782dddaaf4f91d"
+            },
+            "png": {
+              "file": "icons/light/internet-of-things.png",
+              "sha256": "b84f5c9947a5771c44d950bc53220d504aa20bcabac46a145190c457463c7b74"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 54,
+          "files": {
+            "svg": {
+              "file": "icons/dark/internet-of-things.svg",
+              "sha256": "9677c698afd1f71ce8968d5c472dd94b10a588595d579b236c85ca62f24b724a"
+            },
+            "png": {
+              "file": "icons/dark/internet-of-things.png",
+              "sha256": "4e4d4058f252cd9799f8b08f5cc3f78f80a208458556c0bce939530b648e20df"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 51 and 54"
+    },
+    {
+      "id": "data-analytics",
+      "name_zh": "数据分析",
+      "aliases": [],
+      "category": "digital-technology",
+      "variants": {
+        "light": {
+          "source_slide": 51,
+          "files": {
+            "svg": {
+              "file": "icons/light/data-analytics.svg",
+              "sha256": "f66182089e0a5bc3f99fa6136f249409c49ce4a09ff576055ec661d9e9a868e1"
+            },
+            "png": {
+              "file": "icons/light/data-analytics.png",
+              "sha256": "487f77c29f4ec953b456eb9a97fe2310a82d036a5a4ddd7d7d7eff9604dfae46"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 54,
+          "files": {
+            "svg": {
+              "file": "icons/dark/data-analytics.svg",
+              "sha256": "c029d5efdb3e4e77e3a07f34308901d5058b4251cc295985430487d644211073"
+            },
+            "png": {
+              "file": "icons/dark/data-analytics.png",
+              "sha256": "d35f00127d18b44b12ca4170531f1cdb1117a34358d85949c9115be0129a866f"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 51 and 54"
+    },
+    {
+      "id": "ecosystem",
+      "name_zh": "生态系统",
+      "aliases": [],
+      "category": "digital-technology",
+      "variants": {
+        "light": {
+          "source_slide": 51,
+          "files": {
+            "svg": {
+              "file": "icons/light/ecosystem.svg",
+              "sha256": "329f92b8788e94ecdbb0ccebe8e7ddfcf3f84674e3bc04598b32da484d235c68"
+            },
+            "png": {
+              "file": "icons/light/ecosystem.png",
+              "sha256": "4cd4f3df4ff5b9a47eb1a2d26c0e5f27e09f5a95ac79d35aa3744d250ed6dadd"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 54,
+          "files": {
+            "svg": {
+              "file": "icons/dark/ecosystem.svg",
+              "sha256": "93d275613ab1f347c3da190d5050a5fa4f1e6d0e1dd1b0fc88256da3ed219033"
+            },
+            "png": {
+              "file": "icons/dark/ecosystem.png",
+              "sha256": "9e573e7d34d47d4c1224cfe5051d76a13d50a35e479a1974df357da38de81633"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 51 and 54"
+    },
+    {
+      "id": "artificial-intelligence",
+      "name_zh": "人工智能",
+      "aliases": [],
+      "category": "digital-technology",
+      "variants": {
+        "light": {
+          "source_slide": 51,
+          "files": {
+            "svg": {
+              "file": "icons/light/artificial-intelligence.svg",
+              "sha256": "88ccbb3bf7131f348e7eabd305675a212aebe24e1ee7f7714fac98d2b87e410d"
+            },
+            "png": {
+              "file": "icons/light/artificial-intelligence.png",
+              "sha256": "2e69807e32ae57dc96f196939a47a62123528ccb5dd9929d441c7b79ba7b1742"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 54,
+          "files": {
+            "svg": {
+              "file": "icons/dark/artificial-intelligence.svg",
+              "sha256": "a0121019b4f4dd6fce2dfe199fc2c68b09415b6c6e43d689254bd8b632aabd52"
+            },
+            "png": {
+              "file": "icons/dark/artificial-intelligence.png",
+              "sha256": "29122a149a0b0e9d613d209b1ec8ddaf8309a6b36f8302a33d2c4337110db4aa"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 51 and 54"
+    },
+    {
+      "id": "blockchain",
+      "name_zh": "区块链",
+      "aliases": [],
+      "category": "digital-technology",
+      "variants": {
+        "light": {
+          "source_slide": 51,
+          "files": {
+            "svg": {
+              "file": "icons/light/blockchain.svg",
+              "sha256": "2a36d102129f31321ea4b5db9aad7824eb41cfd50942519729f977495c40ea11"
+            },
+            "png": {
+              "file": "icons/light/blockchain.png",
+              "sha256": "5b88c9c595a9d206d0560be9b9e01793c36d2cb86a62e90820b22b6403237bf2"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 54,
+          "files": {
+            "svg": {
+              "file": "icons/dark/blockchain.svg",
+              "sha256": "632da9742af344823017f385522e7e7d2b4bc098ec7c2ebee7bbbf7ba51b5af2"
+            },
+            "png": {
+              "file": "icons/dark/blockchain.png",
+              "sha256": "1fab0391b1cb2b251229a5e3587f4e614a78160204fe26b1b1a2f0642e81a3b4"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 51 and 54"
+    },
+    {
+      "id": "cloud-computing",
+      "name_zh": "云计算",
+      "aliases": [],
+      "category": "digital-technology",
+      "variants": {
+        "light": {
+          "source_slide": 51,
+          "files": {
+            "svg": {
+              "file": "icons/light/cloud-computing.svg",
+              "sha256": "a70b5766f8cbc3a6b5f3a2f1ed61eea57920041684e053d3aa3e3ce15daed9c2"
+            },
+            "png": {
+              "file": "icons/light/cloud-computing.png",
+              "sha256": "42fca2d14b692a3fd602840eafed325ec3b134b2333cad4c0f3c3d7d1ed4d4e2"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 54,
+          "files": {
+            "svg": {
+              "file": "icons/dark/cloud-computing.svg",
+              "sha256": "08d3a5febd5f9477fb5a48d2654d7e9f3d0d79246029fbba32a64cbf539cee80"
+            },
+            "png": {
+              "file": "icons/dark/cloud-computing.png",
+              "sha256": "b7c2e5b805e31542dcf5c9d0d89443b59f515adcaa36eb4efe45bbdae00dbe71"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 51 and 54"
+    },
+    {
+      "id": "pbc",
+      "name_zh": "PBC",
+      "aliases": [],
+      "category": "digital-technology",
+      "variants": {
+        "light": {
+          "source_slide": 51,
+          "files": {
+            "svg": {
+              "file": "icons/light/pbc.svg",
+              "sha256": "d79d5137977c2f0e74eaa1331634eebfc888fd26317f35b2e5a64cb991147014"
+            },
+            "png": {
+              "file": "icons/light/pbc.png",
+              "sha256": "42e6d2aa8ce2fbe51a8583fa7120701ffc67ee0df448069598870818bc4711d3"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 54,
+          "files": {
+            "svg": {
+              "file": "icons/dark/pbc.svg",
+              "sha256": "ef9806209277534fb3dbe91f54fdb8332c50f38c7cbcf15bd567adc8239091e9"
+            },
+            "png": {
+              "file": "icons/dark/pbc.png",
+              "sha256": "6f9a19cd1ea5733846792226c729180d1d994326940af02e8c89576cc9a03ee1"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 51 and 54"
+    },
+    {
+      "id": "ebc",
+      "name_zh": "EBC",
+      "aliases": [],
+      "category": "digital-technology",
+      "variants": {
+        "light": {
+          "source_slide": 51,
+          "files": {
+            "svg": {
+              "file": "icons/light/ebc.svg",
+              "sha256": "cf2c8455b6dfdc1a01ad89fe1e24a42948b579ea4290fac27816a89fa1f31ed8"
+            },
+            "png": {
+              "file": "icons/light/ebc.png",
+              "sha256": "c29cb8f391091b3505130b4dcf2fc78365ffaeece5bc50be97f95e6471b0ed14"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 54,
+          "files": {
+            "svg": {
+              "file": "icons/dark/ebc.svg",
+              "sha256": "c08bbe2cffbec62e88c3f38945267ab3c8d34e7c675159c394b43dc9bdf283d4"
+            },
+            "png": {
+              "file": "icons/dark/ebc.png",
+              "sha256": "65c46099ee235884f78b33ae1db427cce9fcd4f5a79381ef78dd9c3759cb4a11"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 51 and 54"
+    },
+    {
+      "id": "big-data",
+      "name_zh": "大数据",
+      "aliases": [],
+      "category": "digital-technology",
+      "variants": {
+        "light": {
+          "source_slide": 51,
+          "files": {
+            "svg": {
+              "file": "icons/light/big-data.svg",
+              "sha256": "41890e14e3f1db9b53edf5d4226a2242b19fba8f9f1427e714bda05ec91022fa"
+            },
+            "png": {
+              "file": "icons/light/big-data.png",
+              "sha256": "6a213c201942257b3835309514a8f8782f7a56e810fb0763e57f04f8ddf8d2d1"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 54,
+          "files": {
+            "svg": {
+              "file": "icons/dark/big-data.svg",
+              "sha256": "d2590c2bf845869ebaec673074dbbc41b2ad5f41365daac01ab36d5af038caa1"
+            },
+            "png": {
+              "file": "icons/dark/big-data.png",
+              "sha256": "9ac6b92bf2c7862cfcd0a7367a56aecff84c4ca114aed69322076839894abf21"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 51 and 54"
+    },
+    {
+      "id": "business-value",
+      "name_zh": "商业价值",
+      "aliases": [],
+      "category": "digital-technology",
+      "variants": {
+        "light": {
+          "source_slide": 51,
+          "files": {
+            "svg": {
+              "file": "icons/light/business-value.svg",
+              "sha256": "d1e364f861b63022c1f5ff96e2fec6ea8c9b1e21f22dfacd2deccd195fcaf541"
+            },
+            "png": {
+              "file": "icons/light/business-value.png",
+              "sha256": "119b1321a6391214d73dc9af2cefac20b6d31fb2701aec62409bfa5a0f0bc5a1"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 54,
+          "files": {
+            "svg": {
+              "file": "icons/dark/business-value.svg",
+              "sha256": "83902789c1e698de0a3a38d3791eac2bd4ba27f8f1ca6d0841e63551c01297a3"
+            },
+            "png": {
+              "file": "icons/dark/business-value.png",
+              "sha256": "52978902401846d7d6608824fd02f4367bb8a2b495d7b66d50bd0d8142a50628"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 51 and 54"
+    },
+    {
+      "id": "robotics",
+      "name_zh": "机器人",
+      "aliases": [],
+      "category": "digital-technology",
+      "variants": {
+        "light": {
+          "source_slide": 51,
+          "files": {
+            "svg": {
+              "file": "icons/light/robotics.svg",
+              "sha256": "94b28d90c5df02d2454ee5cc8547af477e55402086e729da3448dd00716f67d2"
+            },
+            "png": {
+              "file": "icons/light/robotics.png",
+              "sha256": "885ba96c8f479d09cb4a36acfcec6dc9c082a815935b451364ac7d1a6888a4e1"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 54,
+          "files": {
+            "svg": {
+              "file": "icons/dark/robotics.svg",
+              "sha256": "b53487278b40427f1a4c7eff8313f2a263f7d378a6ad33ddb71b46a754774e06"
+            },
+            "png": {
+              "file": "icons/dark/robotics.png",
+              "sha256": "aa326ab6396114dcf08049a8b3d9b5a2eae00fad873911b455173bb551e15b41"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 51 and 54"
+    },
+    {
+      "id": "security-privacy",
+      "name_zh": "安全隐私",
+      "aliases": [],
+      "category": "digital-technology",
+      "variants": {
+        "light": {
+          "source_slide": 51,
+          "files": {
+            "svg": {
+              "file": "icons/light/security-privacy.svg",
+              "sha256": "5959caa2bb8d6cede771ffae0c5cb7aaee5ef05237df64c65e0a4980e6539d19"
+            },
+            "png": {
+              "file": "icons/light/security-privacy.png",
+              "sha256": "43aa113a35fdbc7bd8591b09ed3f907b198d95ab190ae47daf79a16d3496cf8f"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 54,
+          "files": {
+            "svg": {
+              "file": "icons/dark/security-privacy.svg",
+              "sha256": "dde757459cfa01d3088310188dfdb54a0f11ee7cbc8ac65bce120c4e8c613d5e"
+            },
+            "png": {
+              "file": "icons/dark/security-privacy.png",
+              "sha256": "44d7c56854fd4409887abc8e819778dffe126092522eb983bc0b778898f586f6"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 51 and 54"
+    },
+    {
+      "id": "risk-monitoring",
+      "name_zh": "风险监察",
+      "aliases": [],
+      "category": "digital-technology",
+      "variants": {
+        "light": {
+          "source_slide": 51,
+          "files": {
+            "svg": {
+              "file": "icons/light/risk-monitoring.svg",
+              "sha256": "7e0b240ea4fcaba369a6ae9f18ac170955c79e34f2c70ed0dfb647ad97c754da"
+            },
+            "png": {
+              "file": "icons/light/risk-monitoring.png",
+              "sha256": "34c8003755268eb379320d70b6f1c6626242315b4ec385802388dc0552b0ba51"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 54,
+          "files": {
+            "svg": {
+              "file": "icons/dark/risk-monitoring.svg",
+              "sha256": "d765ffe9f3dcf4a42dbf796b30046cf81f10e26e70c45bcdb634c7cc346c540b"
+            },
+            "png": {
+              "file": "icons/dark/risk-monitoring.png",
+              "sha256": "f39180d13954af1a275a409a0401516381788869960ce4895cb71266377a139b"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 51 and 54"
+    },
+    {
+      "id": "privacy-protection",
+      "name_zh": "隐私保护",
+      "aliases": [],
+      "category": "digital-technology",
+      "variants": {
+        "light": {
+          "source_slide": 51,
+          "files": {
+            "svg": {
+              "file": "icons/light/privacy-protection.svg",
+              "sha256": "7e1f880c06e19cdc85ff7e5eeea2e530a40ff4c80e77f9877bb2026ea6d9b46c"
+            },
+            "png": {
+              "file": "icons/light/privacy-protection.png",
+              "sha256": "72b153a8f676dd75451235b436c274da3f7d894c09b6dac473c5be5c24d85fd2"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 54,
+          "files": {
+            "svg": {
+              "file": "icons/dark/privacy-protection.svg",
+              "sha256": "795540a9c0dc79d9c981ddcba7956f69b5f8e6989fe73b455f93ca4f4e347885"
+            },
+            "png": {
+              "file": "icons/dark/privacy-protection.png",
+              "sha256": "ec31dd345e2ef97e751bddff6ba0c51a4c7ca8b52daf2ab3c8b6b326df502310"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 51 and 54"
+    },
+    {
+      "id": "private-cloud",
+      "name_zh": "私有云",
+      "aliases": [],
+      "category": "digital-technology",
+      "variants": {
+        "light": {
+          "source_slide": 51,
+          "files": {
+            "svg": {
+              "file": "icons/light/private-cloud.svg",
+              "sha256": "e681a66239ebcb47206f88c4f924b8926ca3fe617c606b459352898c51d54f9d"
+            },
+            "png": {
+              "file": "icons/light/private-cloud.png",
+              "sha256": "9125824889620a63aaf1fb1e213c025e3401f29461af0305c2db8dc6db80db89"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 54,
+          "files": {
+            "svg": {
+              "file": "icons/dark/private-cloud.svg",
+              "sha256": "f6407136f02ec05996c8b31455e65e9283abd0f81bf6d72035701a8ef8b8e264"
+            },
+            "png": {
+              "file": "icons/dark/private-cloud.png",
+              "sha256": "5e770a8a6e9bf8dec823a4649b1231d9efaa9ff8b389ea74215f036ba08578b8"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 51 and 54"
+    },
+    {
+      "id": "public-cloud",
+      "name_zh": "公有云",
+      "aliases": [],
+      "category": "digital-technology",
+      "variants": {
+        "light": {
+          "source_slide": 51,
+          "files": {
+            "svg": {
+              "file": "icons/light/public-cloud.svg",
+              "sha256": "e37e7d2a4a7cfecdb729741a2739cc10b479b8a18b361f4c31472e03e2544b4a"
+            },
+            "png": {
+              "file": "icons/light/public-cloud.png",
+              "sha256": "84008aea679d900ca7640ffb58fd6f0ca8f8043ec5c9ac70f2a4bec01bf325bb"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 54,
+          "files": {
+            "svg": {
+              "file": "icons/dark/public-cloud.svg",
+              "sha256": "41fcc6e06d2ff73154696948f8c0305c87261992b7c0e0d9cddc98bab74281e2"
+            },
+            "png": {
+              "file": "icons/dark/public-cloud.png",
+              "sha256": "c100a9ece203bb72098d15924de0bd88dc5b557f9609d9715c87ea30ed320ecd"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 51 and 54"
+    },
+    {
+      "id": "hybrid-cloud",
+      "name_zh": "混合云",
+      "aliases": [],
+      "category": "digital-technology",
+      "variants": {
+        "light": {
+          "source_slide": 51,
+          "files": {
+            "svg": {
+              "file": "icons/light/hybrid-cloud.svg",
+              "sha256": "8d8b19fd2d67be9c1857b7f6edd1b01a2dae20a88d0691a674b036494b9092a1"
+            },
+            "png": {
+              "file": "icons/light/hybrid-cloud.png",
+              "sha256": "7747e95b598aa5a13b82c055253451870ad1bd4c706556a1c6cd1c785630d0a2"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 54,
+          "files": {
+            "svg": {
+              "file": "icons/dark/hybrid-cloud.svg",
+              "sha256": "05255b23ce556bf0c25e16308ac766a7dd6b0fe75e7c83b8418f3c78e7dc20a4"
+            },
+            "png": {
+              "file": "icons/dark/hybrid-cloud.png",
+              "sha256": "9c53a91891065b6e0e67a5c4b4ea50a8c8cce3e5d6696ccba75980c07034e1c6"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 51 and 54"
+    },
+    {
+      "id": "users",
+      "name_zh": "用户",
+      "aliases": [],
+      "category": "digital-technology",
+      "variants": {
+        "light": {
+          "source_slide": 51,
+          "files": {
+            "svg": {
+              "file": "icons/light/users.svg",
+              "sha256": "87237ba7c16b9e9852ac530af77e31bec586fe24b6737bbb6a9aad21dc35ca3e"
+            },
+            "png": {
+              "file": "icons/light/users.png",
+              "sha256": "f8f2f743086693fa1d97bffd2fcbb00337da01c44e16d13ba43b73612e86acae"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 54,
+          "files": {
+            "svg": {
+              "file": "icons/dark/users.svg",
+              "sha256": "3628b4b2b8604923e02815e5e361ba0e382ad7ae2f2f873fc20739bab971fdea"
+            },
+            "png": {
+              "file": "icons/dark/users.png",
+              "sha256": "9cc3b45febad859085de51f5d6e376f4d3790573ae5dcb0bfff8b3b2459854f2"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 51 and 54"
+    },
+    {
+      "id": "low-code",
+      "name_zh": "低代码",
+      "aliases": [],
+      "category": "digital-technology",
+      "variants": {
+        "light": {
+          "source_slide": 51,
+          "files": {
+            "svg": {
+              "file": "icons/light/low-code.svg",
+              "sha256": "41ade07139b5d4933d24da24df5be7146ae7a0e18c7aaba1082e3ab49fea7c56"
+            },
+            "png": {
+              "file": "icons/light/low-code.png",
+              "sha256": "3ec7244fac3fd3632635d5664b6e4b10988cab88e4de21ae88603653e1292a38"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 54,
+          "files": {
+            "svg": {
+              "file": "icons/dark/low-code.svg",
+              "sha256": "d6ad1ea85202ca86b709c5e21b2cda277ebd9dfa546cb885558a112f904a11ff"
+            },
+            "png": {
+              "file": "icons/dark/low-code.png",
+              "sha256": "2c141f3a5e6f01819bdc94cd4646029c7503dc5b5800a1b8d7a43d5e849ba3b9"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 51 and 54"
+    },
+    {
+      "id": "cloud-native",
+      "name_zh": "云原生",
+      "aliases": [],
+      "category": "digital-technology",
+      "variants": {
+        "light": {
+          "source_slide": 51,
+          "files": {
+            "svg": {
+              "file": "icons/light/cloud-native.svg",
+              "sha256": "7dbfffcfc095f45f319536afad61c4f0302f273a2ecbf97cb3d85de277752007"
+            },
+            "png": {
+              "file": "icons/light/cloud-native.png",
+              "sha256": "4b58acd85b954f5a9da72076a3377cbe51bf32f5f3a36e8ebd3907289ae2f879"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 54,
+          "files": {
+            "svg": {
+              "file": "icons/dark/cloud-native.svg",
+              "sha256": "cee9abdd66fc5583b79cc310e86d09705d98e63ad47546e9b030c0cbd90a6b8a"
+            },
+            "png": {
+              "file": "icons/dark/cloud-native.png",
+              "sha256": "4a17d9aba88c96b6bc056eb2e260f9e50d524126948c9e24b49c826412f5cc98"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 51 and 54"
+    },
+    {
+      "id": "kddm",
+      "name_zh": "KDDM",
+      "aliases": [],
+      "category": "digital-technology",
+      "variants": {
+        "light": {
+          "source_slide": 51,
+          "files": {
+            "svg": {
+              "file": "icons/light/kddm.svg",
+              "sha256": "90b3a4640f216440c201d26d98cf404e68294fa1f355b2819abb6770adc9ad51"
+            },
+            "png": {
+              "file": "icons/light/kddm.png",
+              "sha256": "7494ecbff3c3bc00944c65b8502358f922a21d0a68f983f70a987ca3ef623104"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 54,
+          "files": {
+            "svg": {
+              "file": "icons/dark/kddm.svg",
+              "sha256": "5952809b25bdbf265e126ddad49e242c61101d38a6a22c6d9ec972378358e9e6"
+            },
+            "png": {
+              "file": "icons/dark/kddm.png",
+              "sha256": "c169674360aa360c5346a640f9701dea77d8c49e2b9b1b3cf7468994354c73a1"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 51 and 54"
+    },
+    {
+      "id": "5g",
+      "name_zh": "5G",
+      "aliases": [],
+      "category": "digital-technology",
+      "variants": {
+        "light": {
+          "source_slide": 51,
+          "files": {
+            "svg": {
+              "file": "icons/light/5g.svg",
+              "sha256": "5a78dcfd7a06e7f01f4603105e668b7e6cc4f1f450baeeb9f1acc7c3df2eace3"
+            },
+            "png": {
+              "file": "icons/light/5g.png",
+              "sha256": "b6b0cee042ede13f5d96999800f17d2731c06b46d97883c149d4012a49d170b6"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 54,
+          "files": {
+            "svg": {
+              "file": "icons/dark/5g.svg",
+              "sha256": "8620ef12c4a8bb1c98f992eff26a28b3d17c0bdc3ccf4ca2598fa91fc1d9ef72"
+            },
+            "png": {
+              "file": "icons/dark/5g.png",
+              "sha256": "a326685268b47cb43d233c52adb75847f728bc1419f0e5dfef7207fb0381c9c9"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 51 and 54"
+    },
+    {
+      "id": "consolidated-statements",
+      "name_zh": "合并报表",
+      "aliases": [],
+      "category": "data-platform",
+      "variants": {
+        "light": {
+          "source_slide": 52,
+          "files": {
+            "svg": {
+              "file": "icons/light/consolidated-statements.svg",
+              "sha256": "861a2ec0fb9e40142e069bf234839ec07340d62ebdfeb02285a5a3d2e7c8237c"
+            },
+            "png": {
+              "file": "icons/light/consolidated-statements.png",
+              "sha256": "024d0a81f6ad2d2fcdc12a6a35c93d621500132e99e1ebbed548941c4668ccef"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 55,
+          "files": {
+            "svg": {
+              "file": "icons/dark/consolidated-statements.svg",
+              "sha256": "b3682da3ef0a2e2db6d67fdb34acb83885bd6bdcea55ad3b4115ce043bc531c8"
+            },
+            "png": {
+              "file": "icons/dark/consolidated-statements.png",
+              "sha256": "7d7b487d31207c42d1c16b50613d66b1259762381e9d48a2a1116dd02d6c6b0a"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 52 and 55"
+    },
+    {
+      "id": "budget-management",
+      "name_zh": "预算管理",
+      "aliases": [],
+      "category": "data-platform",
+      "variants": {
+        "light": {
+          "source_slide": 52,
+          "files": {
+            "svg": {
+              "file": "icons/light/budget-management.svg",
+              "sha256": "181babce12381d0ab4c00c90d7bd37db790d674099462523434531f6979a9850"
+            },
+            "png": {
+              "file": "icons/light/budget-management.png",
+              "sha256": "c753a2637ef875000b229305025172d77d746864a3780d4b7b392af9bf814699"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 55,
+          "files": {
+            "svg": {
+              "file": "icons/dark/budget-management.svg",
+              "sha256": "8e1d446bb3d62bcf0e2edacfd1b9191c6bcf8182d20fe4f3224111bb7462f048"
+            },
+            "png": {
+              "file": "icons/dark/budget-management.png",
+              "sha256": "3698551136aec80eb0ba84e495304d8ed6b3159adafe71b5e39df2c24aa39143"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 52 and 55"
+    },
+    {
+      "id": "performance-analysis",
+      "name_zh": "绩效分析",
+      "aliases": [],
+      "category": "data-platform",
+      "variants": {
+        "light": {
+          "source_slide": 52,
+          "files": {
+            "svg": {
+              "file": "icons/light/performance-analysis.svg",
+              "sha256": "cb8726a6d840476bb01bf7c30cb6c7b70313483c623b86305af504d36898bc8b"
+            },
+            "png": {
+              "file": "icons/light/performance-analysis.png",
+              "sha256": "91f8c3968797bfb58656da629de353b8566f12d856786ae44ea56fd8faade5f3"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 55,
+          "files": {
+            "svg": {
+              "file": "icons/dark/performance-analysis.svg",
+              "sha256": "ace285da7c63a76732108a6e09653b005e47c0c47dc5ddb0cad0342f24a82d84"
+            },
+            "png": {
+              "file": "icons/dark/performance-analysis.png",
+              "sha256": "83cc4b2e10e928e8a1a4d6057dc948e2d86edfb1e43ce0ea9508ef9a4d92061a"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 52 and 55"
+    },
+    {
+      "id": "multidimensional-modeling",
+      "name_zh": "多维建模",
+      "aliases": [],
+      "category": "data-platform",
+      "variants": {
+        "light": {
+          "source_slide": 52,
+          "files": {
+            "svg": {
+              "file": "icons/light/multidimensional-modeling.svg",
+              "sha256": "75808b8d6cba74c2024ec4716645c2954a04697e47b60604cdaa0e7ba7f034f5"
+            },
+            "png": {
+              "file": "icons/light/multidimensional-modeling.png",
+              "sha256": "c52069ae673acc190b8b15fec085ee9abf113a9f6eb65dae995993ef62962a46"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 55,
+          "files": {
+            "svg": {
+              "file": "icons/dark/multidimensional-modeling.svg",
+              "sha256": "754592ff2f31605d14bede6ada799bf95896efabd08b7c4312fa789be9cad6b7"
+            },
+            "png": {
+              "file": "icons/dark/multidimensional-modeling.png",
+              "sha256": "c0130fdf3d36f7683a6ca668bd3949ab1a445f807e627423d080053a025b0445"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 52 and 55"
+    },
+    {
+      "id": "rule-scripts",
+      "name_zh": "规范脚本",
+      "aliases": [],
+      "category": "data-platform",
+      "variants": {
+        "light": {
+          "source_slide": 52,
+          "files": {
+            "svg": {
+              "file": "icons/light/rule-scripts.svg",
+              "sha256": "98df8998609a240f68044675ea5a5e2474c6a71ea9c9d0508b04dab0bf89b2c8"
+            },
+            "png": {
+              "file": "icons/light/rule-scripts.png",
+              "sha256": "fd56352c6c1224174b3c7fe9ea4f4c9117bb066f9d3e1e3384406e8d6ffdce09"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 55,
+          "files": {
+            "svg": {
+              "file": "icons/dark/rule-scripts.svg",
+              "sha256": "84b0e5469908c9e92a38700b3d1fabb49ccd0e1e775b8c86754215c6442eb52e"
+            },
+            "png": {
+              "file": "icons/dark/rule-scripts.png",
+              "sha256": "190f0cf94a6cdc99946459ab5caa019b220caef3868217208be4cd833c1af89c"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 52 and 55"
+    },
+    {
+      "id": "mdx-query",
+      "name_zh": "MDX查询",
+      "aliases": [],
+      "category": "data-platform",
+      "variants": {
+        "light": {
+          "source_slide": 52,
+          "files": {
+            "svg": {
+              "file": "icons/light/mdx-query.svg",
+              "sha256": "4a1beb25cc1ff762e23b62e004d217b5ab7965dd685db3fa8b8d7b3f4df5baf7"
+            },
+            "png": {
+              "file": "icons/light/mdx-query.png",
+              "sha256": "cef2004684cd9971d5343c652920dc767da0cda1ef441196fe26673d0c9164ff"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 55,
+          "files": {
+            "svg": {
+              "file": "icons/dark/mdx-query.svg",
+              "sha256": "308df65d276b0358bd61f62dbb48d40978d15f116d5825d2839e265d52a78501"
+            },
+            "png": {
+              "file": "icons/dark/mdx-query.png",
+              "sha256": "8b22022d7788cb058e6134d1fbee3244e195b517af6e96f184f6631f67351f1d"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 52 and 55"
+    },
+    {
+      "id": "query-engine",
+      "name_zh": "查询引擎",
+      "aliases": [],
+      "category": "data-platform",
+      "variants": {
+        "light": {
+          "source_slide": 52,
+          "files": {
+            "svg": {
+              "file": "icons/light/query-engine.svg",
+              "sha256": "4d5d1a280923da581d366714ce5acf4467bdaf08cde200ae94a4346ae2b0229a"
+            },
+            "png": {
+              "file": "icons/light/query-engine.png",
+              "sha256": "806e213909c96d4ba3b0557ecdc6693ad25f942846412052bffc91cb3f3b40cd"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 55,
+          "files": {
+            "svg": {
+              "file": "icons/dark/query-engine.svg",
+              "sha256": "210a9b827e7d34caed07b68d9e004dea50075389143b5f1a6ebc900204845a63"
+            },
+            "png": {
+              "file": "icons/dark/query-engine.png",
+              "sha256": "debed579aa1f0783616a4c7aee55bb689312d0780c8d5eeafa2a7ee786d87705"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 52 and 55"
+    },
+    {
+      "id": "storage-engine",
+      "name_zh": "存储引擎",
+      "aliases": [],
+      "category": "data-platform",
+      "variants": {
+        "light": {
+          "source_slide": 52,
+          "files": {
+            "svg": {
+              "file": "icons/light/storage-engine.svg",
+              "sha256": "9a0ad9ca47ca20247907799f1b575f1b97e8185e4105cca3a127565c9e3f0970"
+            },
+            "png": {
+              "file": "icons/light/storage-engine.png",
+              "sha256": "215103a03a23725b46f2ac27393fcea2b4b726e499decbd375442e0678c42d97"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 55,
+          "files": {
+            "svg": {
+              "file": "icons/dark/storage-engine.svg",
+              "sha256": "63706334b276ec70877b8be7e3755cb390e0d2dc0a9d15587f86880f0d90e062"
+            },
+            "png": {
+              "file": "icons/dark/storage-engine.png",
+              "sha256": "e5e7bd9a9efba273753e20d97c0572c8c9bffbc438a702edde096cd95268d27d"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 52 and 55"
+    },
+    {
+      "id": "compute-engine",
+      "name_zh": "计算引擎",
+      "aliases": [],
+      "category": "data-platform",
+      "variants": {
+        "light": {
+          "source_slide": 52,
+          "files": {
+            "svg": {
+              "file": "icons/light/compute-engine.svg",
+              "sha256": "b9f2e7f98e7d93bdd3805b2274da130ecc6ef5131422255bc6f8034a009186bf"
+            },
+            "png": {
+              "file": "icons/light/compute-engine.png",
+              "sha256": "a24c2d1d040e5c5b5bbdbafe650f6a2b92d506f4e0c1449c4f358d032aadc93b"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 55,
+          "files": {
+            "svg": {
+              "file": "icons/dark/compute-engine.svg",
+              "sha256": "48a0ab21a3bc6be0cc3c9e22c69800c228365af320622cd711c168e9b82974a8"
+            },
+            "png": {
+              "file": "icons/dark/compute-engine.png",
+              "sha256": "51e20c03c4557311368e763e7bf611d381543b743b8dca8d8eb321bfd1b11c38"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 52 and 55"
+    },
+    {
+      "id": "business-user",
+      "name_zh": "业务员",
+      "aliases": [],
+      "category": "data-platform",
+      "variants": {
+        "light": {
+          "source_slide": 52,
+          "files": {
+            "svg": {
+              "file": "icons/light/business-user.svg",
+              "sha256": "cfdbe46a6f4470c204d35ea729091064a55c72a0c5370be79eb7fdae04615cc9"
+            },
+            "png": {
+              "file": "icons/light/business-user.png",
+              "sha256": "c4e93c847e48463e9951651d967f6ec0580e490089bf89df8dcc265426d85a1f"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 55,
+          "files": {
+            "svg": {
+              "file": "icons/dark/business-user.svg",
+              "sha256": "6fb802b8673a0827d54f19175455aae71997fca653d7a1e22de5608c52e524fc"
+            },
+            "png": {
+              "file": "icons/dark/business-user.png",
+              "sha256": "0ab178ce8fa57774f897987b2ddc999d95ac12c67fceedb07b1a6a949ddb6352"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 52 and 55"
+    },
+    {
+      "id": "it-developer",
+      "name_zh": "IT开发师",
+      "aliases": [],
+      "category": "data-platform",
+      "variants": {
+        "light": {
+          "source_slide": 52,
+          "files": {
+            "svg": {
+              "file": "icons/light/it-developer.svg",
+              "sha256": "9eb7915f5ff8e6e1b447e30b2d79a41e55e4f429e1e560574c3e72e2e6c4f391"
+            },
+            "png": {
+              "file": "icons/light/it-developer.png",
+              "sha256": "32e86d6a2fa6d38f69695455c5e26a064ebd21413aa5167ddaac8a9691757a9b"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 55,
+          "files": {
+            "svg": {
+              "file": "icons/dark/it-developer.svg",
+              "sha256": "6fea6cc4d6af64c6a395715a57b7e619241bcb45980de905c2d1be96e6f2809a"
+            },
+            "png": {
+              "file": "icons/dark/it-developer.png",
+              "sha256": "88f1ce7c70e765c53de5f059c306129ec02a646d947c18e84896f2d5469a673e"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 52 and 55"
+    },
+    {
+      "id": "it-architect",
+      "name_zh": "IT架构师",
+      "aliases": [],
+      "category": "data-platform",
+      "variants": {
+        "light": {
+          "source_slide": 52,
+          "files": {
+            "svg": {
+              "file": "icons/light/it-architect.svg",
+              "sha256": "9e26986c875f2e7f8ab00a32d0a47a63db88db1660bd27ee2f31df4e30763e97"
+            },
+            "png": {
+              "file": "icons/light/it-architect.png",
+              "sha256": "bbe202d4f0cc50adbb68877eb67fbfe0fb0a2ff728055218128e95eb60c99f83"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 55,
+          "files": {
+            "svg": {
+              "file": "icons/dark/it-architect.svg",
+              "sha256": "526a266ea555832df8a72cced4af06ba0d975f1bc4a99f2759e19e544cbc3544"
+            },
+            "png": {
+              "file": "icons/dark/it-architect.png",
+              "sha256": "5a189c839bc75f2790c45dd4441edba60e97ff8255cbb5a4aa318d938a65ae2b"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 52 and 55"
+    },
+    {
+      "id": "digital-dashboard",
+      "name_zh": "数字大屏",
+      "aliases": [],
+      "category": "data-platform",
+      "variants": {
+        "light": {
+          "source_slide": 52,
+          "files": {
+            "svg": {
+              "file": "icons/light/digital-dashboard.svg",
+              "sha256": "fdbdfcb45d341ddeef8122a95a138bb733ff0e9e35e1363177f7000dd673ae6a"
+            },
+            "png": {
+              "file": "icons/light/digital-dashboard.png",
+              "sha256": "d8c94ba93d93f537992267fa07eae9eaa211d25924ec6d94467caf9954f29353"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 55,
+          "files": {
+            "svg": {
+              "file": "icons/dark/digital-dashboard.svg",
+              "sha256": "f12661917fc0d659a3e6522aa7fe5d03cb2f4f986a152b5b1853697b6231213f"
+            },
+            "png": {
+              "file": "icons/dark/digital-dashboard.png",
+              "sha256": "7fa99754536ec9b4dbb851745739449125d9020c408d968d8d6fee206528ad2e"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 52 and 55"
+    },
+    {
+      "id": "contract-comparison",
+      "name_zh": "合同对比",
+      "aliases": [],
+      "category": "data-platform",
+      "variants": {
+        "light": {
+          "source_slide": 52,
+          "files": {
+            "svg": {
+              "file": "icons/light/contract-comparison.svg",
+              "sha256": "04bd8d0cd7c7ac09f79529164fef169afdf3f97491baa4fa9c204abfc0744711"
+            },
+            "png": {
+              "file": "icons/light/contract-comparison.png",
+              "sha256": "1b29846f348d209831cf090dd39f87a1ee5cb278dc75512fcd94904ada45da65"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 55,
+          "files": {
+            "svg": {
+              "file": "icons/dark/contract-comparison.svg",
+              "sha256": "613e907c7b6439f5a49af77f3fab330eafb9a01b88b5175479c5146452d14909"
+            },
+            "png": {
+              "file": "icons/dark/contract-comparison.png",
+              "sha256": "6ac788f50367678849f17d1abd0b5ee529ca339852fb89674b6d2e9098e60844"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 52 and 55"
+    },
+    {
+      "id": "sales-forecast",
+      "name_zh": "销售预测",
+      "aliases": [],
+      "category": "data-platform",
+      "variants": {
+        "light": {
+          "source_slide": 52,
+          "files": {
+            "svg": {
+              "file": "icons/light/sales-forecast.svg",
+              "sha256": "bb5a24b46390910f70938dd586cb504df738de5319621c95f06242ee43865fb7"
+            },
+            "png": {
+              "file": "icons/light/sales-forecast.png",
+              "sha256": "13697a6faf770180ff03aceccf80a605027c3d1bfd758b8ac9ad7033559c2655"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 55,
+          "files": {
+            "svg": {
+              "file": "icons/dark/sales-forecast.svg",
+              "sha256": "75ae0e791b37f88761bb1382de14e6b161143ffdea8b8663d767ccfd75a93b89"
+            },
+            "png": {
+              "file": "icons/dark/sales-forecast.png",
+              "sha256": "3be7b8f1c225bd8c52d8ae1dd1cb7bfebe2ca909cb13b0533521fa1ad1faecf9"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 52 and 55"
+    },
+    {
+      "id": "perceptual-intelligence",
+      "name_zh": "感知智能",
+      "aliases": [],
+      "category": "data-platform",
+      "variants": {
+        "light": {
+          "source_slide": 52,
+          "files": {
+            "svg": {
+              "file": "icons/light/perceptual-intelligence.svg",
+              "sha256": "eea773637769d24efe4bc812c4082f7aa3c35f30730efcf916be637cb0f729d3"
+            },
+            "png": {
+              "file": "icons/light/perceptual-intelligence.png",
+              "sha256": "9975b5760e7ae23aced9bf9de9a258cf634adb6a0592447ae2c2c16f0531199e"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 55,
+          "files": {
+            "svg": {
+              "file": "icons/dark/perceptual-intelligence.svg",
+              "sha256": "c12d335eb675df6d22ca4a854e44e7d17b079f5bfb06e21286b5f4245a9b5bdc"
+            },
+            "png": {
+              "file": "icons/dark/perceptual-intelligence.png",
+              "sha256": "a7c7102ec3eb3e5d6410e36aaaba1fe88b64cc7f3927b129b230cf317e607965"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 52 and 55"
+    },
+    {
+      "id": "cognitive-intelligence",
+      "name_zh": "认知智能",
+      "aliases": [],
+      "category": "data-platform",
+      "variants": {
+        "light": {
+          "source_slide": 52,
+          "files": {
+            "svg": {
+              "file": "icons/light/cognitive-intelligence.svg",
+              "sha256": "e16b7696c1fb7e36281c7d469334723882416ea11a22f83d8a977f7bb945cb94"
+            },
+            "png": {
+              "file": "icons/light/cognitive-intelligence.png",
+              "sha256": "881b18e5c261b87082d69c9fa007f259ae113dfbfb6880c7624a6567b02b5f96"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 55,
+          "files": {
+            "svg": {
+              "file": "icons/dark/cognitive-intelligence.svg",
+              "sha256": "2e235baf96ad3089d7b7646727d06297254cb53cee388140ecf245f5ab4d67e3"
+            },
+            "png": {
+              "file": "icons/dark/cognitive-intelligence.png",
+              "sha256": "40770987eaceaecec047cc757781e76f672352253168da0fe711f609385f9970"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 52 and 55"
+    },
+    {
+      "id": "data-intelligence",
+      "name_zh": "数据智能",
+      "aliases": [],
+      "category": "data-platform",
+      "variants": {
+        "light": {
+          "source_slide": 52,
+          "files": {
+            "svg": {
+              "file": "icons/light/data-intelligence.svg",
+              "sha256": "b775976a9d1865d6de009cb0054b4fd58d78b5e2b5d9db6509a748deff22d27a"
+            },
+            "png": {
+              "file": "icons/light/data-intelligence.png",
+              "sha256": "25ab082a476eab1ccbcb0463e737d3d015a8665e646e34355b74c29d43a8c502"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 55,
+          "files": {
+            "svg": {
+              "file": "icons/dark/data-intelligence.svg",
+              "sha256": "e24e9380451784253c837759063513b53434fc13eb10be9e42ff0f95e20db379"
+            },
+            "png": {
+              "file": "icons/dark/data-intelligence.png",
+              "sha256": "776b6ae395d4bd5a33bc2617e5e58bbd84a9716a4796aaf910827f5ec3ea42e3"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 52 and 55"
+    },
+    {
+      "id": "light-analytics",
+      "name_zh": "轻分析",
+      "aliases": [],
+      "category": "data-platform",
+      "variants": {
+        "light": {
+          "source_slide": 52,
+          "files": {
+            "svg": {
+              "file": "icons/light/light-analytics.svg",
+              "sha256": "1c4ba981c0ec23d6c975d561d3a62351f172c82ddfc51ded50d8fb538ba2638e"
+            },
+            "png": {
+              "file": "icons/light/light-analytics.png",
+              "sha256": "c521fe083d1036d0241a4aed28f1bd45429f81279c35155527fb6c0ae88381ba"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 55,
+          "files": {
+            "svg": {
+              "file": "icons/dark/light-analytics.svg",
+              "sha256": "ddf4ae6ae2e90e49cf66b3e9331e1e482fc44d953905bef4af3c574b5b429097"
+            },
+            "png": {
+              "file": "icons/dark/light-analytics.png",
+              "sha256": "5d7ebfffdca95303c90fbcacad5ff325e097b6df0db8163208dba42def28357b"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 52 and 55"
+    },
+    {
+      "id": "light-reporting",
+      "name_zh": "轻报表",
+      "aliases": [],
+      "category": "data-platform",
+      "variants": {
+        "light": {
+          "source_slide": 52,
+          "files": {
+            "svg": {
+              "file": "icons/light/light-reporting.svg",
+              "sha256": "8b716bc0bbbcecb965fa066fd75d216485cbbbe6b8520f00a6c5d41154fdba2c"
+            },
+            "png": {
+              "file": "icons/light/light-reporting.png",
+              "sha256": "f87ba6b28218355d6c60ef85a560471cf95d9980afd3dd4caa386ac06d47bd3e"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 55,
+          "files": {
+            "svg": {
+              "file": "icons/dark/light-reporting.svg",
+              "sha256": "8876692607ccb573542b8b436be38845b170ee7933f8b1d8bb12bf299d9efa4b"
+            },
+            "png": {
+              "file": "icons/dark/light-reporting.png",
+              "sha256": "29ea34176e8166da9016f8f6d08099234f6eb231c8787414dbacac0aeee03b52"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 52 and 55"
+    },
+    {
+      "id": "data-integration",
+      "name_zh": "数据集成",
+      "aliases": [],
+      "category": "data-platform",
+      "variants": {
+        "light": {
+          "source_slide": 52,
+          "files": {
+            "svg": {
+              "file": "icons/light/data-integration.svg",
+              "sha256": "f60e0e3412352d756df45c81fd17a04685bf819598e23a44cf009fc99d971c5e"
+            },
+            "png": {
+              "file": "icons/light/data-integration.png",
+              "sha256": "c5be103ccd0e89b267166afbb3e69c51bd5c219a8eed022e3fa45f68e0c67104"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 55,
+          "files": {
+            "svg": {
+              "file": "icons/dark/data-integration.svg",
+              "sha256": "5adcb19b06e32ff8059747f6c6dcfcdb41d12453ef7093270974cb82252db8e7"
+            },
+            "png": {
+              "file": "icons/dark/data-integration.png",
+              "sha256": "4a337232390e75bd54188e4672a7369ba8cea426f8c27e9ef7af43ce77137999"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 52 and 55"
+    },
+    {
+      "id": "data-asset-management",
+      "name_zh": "数据资产管理",
+      "aliases": [],
+      "category": "data-platform",
+      "variants": {
+        "light": {
+          "source_slide": 52,
+          "files": {
+            "svg": {
+              "file": "icons/light/data-asset-management.svg",
+              "sha256": "299df17fea2b768d370380f5bb561b0790563d6b0a784b097e355012758c072b"
+            },
+            "png": {
+              "file": "icons/light/data-asset-management.png",
+              "sha256": "e37db969069a26debb1e44cf219d36ecc7e6a31a2787c29e32a312ab0f1dae98"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 55,
+          "files": {
+            "svg": {
+              "file": "icons/dark/data-asset-management.svg",
+              "sha256": "826f99cb1a352e3461192bc240252a71915a1a6030c293c622a1b62236df29df"
+            },
+            "png": {
+              "file": "icons/dark/data-asset-management.png",
+              "sha256": "0e23e4095b98b4e681650f480135e6449c6e3dfe9bc73097f4e796568aaf4562"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 52 and 55"
+    },
+    {
+      "id": "metadata-management",
+      "name_zh": "元数据管理",
+      "aliases": [],
+      "category": "data-platform",
+      "variants": {
+        "light": {
+          "source_slide": 52,
+          "files": {
+            "svg": {
+              "file": "icons/light/metadata-management.svg",
+              "sha256": "0f2fde5e0d2d0cff90f0d5df5c175f3b457112f9d48e9d9a8787e06777faf241"
+            },
+            "png": {
+              "file": "icons/light/metadata-management.png",
+              "sha256": "d74711f4cc9be47a8dfa110906f0b68a189b6028b96f1af0fe14bf0e3f9bd5db"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 55,
+          "files": {
+            "svg": {
+              "file": "icons/dark/metadata-management.svg",
+              "sha256": "d9ae9a6ad8f281aae02932b1aad45722adc1bbfba59ffa1cf75c5b32c7d92887"
+            },
+            "png": {
+              "file": "icons/dark/metadata-management.png",
+              "sha256": "d52492c20a692b80e8d0daec3fab9c9d78a22ddee2c648b80c93939e15f14baa"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 52 and 55"
+    },
+    {
+      "id": "data-development",
+      "name_zh": "数据开发",
+      "aliases": [],
+      "category": "data-platform",
+      "variants": {
+        "light": {
+          "source_slide": 52,
+          "files": {
+            "svg": {
+              "file": "icons/light/data-development.svg",
+              "sha256": "d77ca9118357c2b33f717fd6aebb4589056f66f2eaee649ada35d36404b52ff9"
+            },
+            "png": {
+              "file": "icons/light/data-development.png",
+              "sha256": "e163a5cefbfb8da9f47fa3440ffe7dce3fc2a69018604ca95e411c8d2ed02196"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 55,
+          "files": {
+            "svg": {
+              "file": "icons/dark/data-development.svg",
+              "sha256": "6557ae14f95bbeda4f2610bbc0daf0e6d622ce9101af48ba730fc07338d269ae"
+            },
+            "png": {
+              "file": "icons/dark/data-development.png",
+              "sha256": "0975e5adf49006c9aa8477bcc8035b1d0d9a5df7587b7bab306849c7f0b82058"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 52 and 55"
+    },
+    {
+      "id": "transportation",
+      "name_zh": "交通与运输",
+      "aliases": [],
+      "category": "industry",
+      "variants": {
+        "light": {
+          "source_slide": 53,
+          "files": {
+            "svg": {
+              "file": "icons/light/transportation.svg",
+              "sha256": "56e3f6e13525b67e5737d62d1b354bf822f0b09a81c6ebe2c8b85bd32a3865af"
+            },
+            "png": {
+              "file": "icons/light/transportation.png",
+              "sha256": "305e9de92f9641b35eb4f7c993df24435b9910cce09de8ffe388749839ab7388"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 56,
+          "files": {
+            "svg": {
+              "file": "icons/dark/transportation.svg",
+              "sha256": "4adb6dbb1ff4f77db4eb88538fbd733907ade761322f5e95f48d99f788e92e30"
+            },
+            "png": {
+              "file": "icons/dark/transportation.png",
+              "sha256": "10ade791700623b26d45b694d3c57efdfff8291643e3ed7f32105676b6e1705b"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 53 and 56"
+    },
+    {
+      "id": "modern-agriculture",
+      "name_zh": "现代农牧",
+      "aliases": [],
+      "category": "industry",
+      "variants": {
+        "light": {
+          "source_slide": 53,
+          "files": {
+            "svg": {
+              "file": "icons/light/modern-agriculture.svg",
+              "sha256": "69322d626c0268527af4bf560c9f967de3bfb292b63d1c9ecc77205f66424b74"
+            },
+            "png": {
+              "file": "icons/light/modern-agriculture.png",
+              "sha256": "5bd5dda6ef22b6a3ebe2c0d18a58bb98bafe27f6248d88f53033aa47a0bc1b87"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 56,
+          "files": {
+            "svg": {
+              "file": "icons/dark/modern-agriculture.svg",
+              "sha256": "d287451c58520744a74a47fae0b3cd4a0a2c142a40b78eee89cb5b272ac13072"
+            },
+            "png": {
+              "file": "icons/dark/modern-agriculture.png",
+              "sha256": "3c30c3724dafcbdf02a64b6d4647c201b166385a991639b08ed79a4c1bf79172"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 53 and 56"
+    },
+    {
+      "id": "manufacturing",
+      "name_zh": "制造",
+      "aliases": [],
+      "category": "industry",
+      "variants": {
+        "light": {
+          "source_slide": 53,
+          "files": {
+            "svg": {
+              "file": "icons/light/manufacturing.svg",
+              "sha256": "6b1849675ec4deefedb8a0db5f3b01e7ab693ad87d850b1b53a2451bfb4eb624"
+            },
+            "png": {
+              "file": "icons/light/manufacturing.png",
+              "sha256": "052c08ef335458d03596720500fc91cf0c77c1dbfa750d01d0a116f3bfed528d"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 56,
+          "files": {
+            "svg": {
+              "file": "icons/dark/manufacturing.svg",
+              "sha256": "5341afbb74ebe42fdac1e5afad6ccd0f1acaae3f171008f4ec3ce7d8dfc15076"
+            },
+            "png": {
+              "file": "icons/dark/manufacturing.png",
+              "sha256": "91744720df25ccc6a4747757005b31b4e472fc2644b41aecaa15701c7fd1d9d3"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 53 and 56"
+    },
+    {
+      "id": "life-sciences",
+      "name_zh": "生命科学",
+      "aliases": [],
+      "category": "industry",
+      "variants": {
+        "light": {
+          "source_slide": 53,
+          "files": {
+            "svg": {
+              "file": "icons/light/life-sciences.svg",
+              "sha256": "67c6878886b3fa9cd5b8fcb8b44af78b44d4e3d899cf06b3132e582691869643"
+            },
+            "png": {
+              "file": "icons/light/life-sciences.png",
+              "sha256": "058d537eeb361558f8afffb4deb85ba5c37b60d2ee9686726fc43aa1d0d36845"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 56,
+          "files": {
+            "svg": {
+              "file": "icons/dark/life-sciences.svg",
+              "sha256": "647bd465370764d14e6ce42edc1470a351e15ff84cbdd7b80f456c148fb41141"
+            },
+            "png": {
+              "file": "icons/dark/life-sciences.png",
+              "sha256": "63d23acf13b37b872fa2a91da722d4f4e6b2d332e860ee5e1f57fd5d49a501e3"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 53 and 56"
+    },
+    {
+      "id": "wholesale-retail",
+      "name_zh": "批发与零售",
+      "aliases": [],
+      "category": "industry",
+      "variants": {
+        "light": {
+          "source_slide": 53,
+          "files": {
+            "svg": {
+              "file": "icons/light/wholesale-retail.svg",
+              "sha256": "b4760d2b3be3ac7017820b73696d5641aa7adf6850962ecb83714cee0900a7fb"
+            },
+            "png": {
+              "file": "icons/light/wholesale-retail.png",
+              "sha256": "4a0f49eac731c3b29d1077ad116b28237053f6b467c646ea831a632c6cb54bec"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 56,
+          "files": {
+            "svg": {
+              "file": "icons/dark/wholesale-retail.svg",
+              "sha256": "9642a9510783cf88e8b797a922e8ea168984fb55c4e5f525cedbcb0c0861e820"
+            },
+            "png": {
+              "file": "icons/dark/wholesale-retail.png",
+              "sha256": "916f09e7d37dd9671cc7c17641dfddae52394d515c375765ad0ec9fc07d5a05d"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 53 and 56"
+    },
+    {
+      "id": "government-public-sector",
+      "name_zh": "政府与公共事业",
+      "aliases": [],
+      "category": "industry",
+      "variants": {
+        "light": {
+          "source_slide": 53,
+          "files": {
+            "svg": {
+              "file": "icons/light/government-public-sector.svg",
+              "sha256": "c0e6e17b1b6f3781b9f10434c7cb07a99e7f5d13df17416b668a4a2a2b2737ea"
+            },
+            "png": {
+              "file": "icons/light/government-public-sector.png",
+              "sha256": "522e21d911b07980509490123fffd8b37d4ad6337c57dc91ca9df4321cde3768"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 56,
+          "files": {
+            "svg": {
+              "file": "icons/dark/government-public-sector.svg",
+              "sha256": "d2d102235e6259c43fe669a5c6b06653878dae086dd230740a579df26e1d761f"
+            },
+            "png": {
+              "file": "icons/dark/government-public-sector.png",
+              "sha256": "c41cf0b487e01fadd946680f8f6a2de4a0b4a41312a43f18a3c6e2fa9ef6a6a8"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 53 and 56"
+    },
+    {
+      "id": "food-household-care",
+      "name_zh": "食品与日化",
+      "aliases": [],
+      "category": "industry",
+      "variants": {
+        "light": {
+          "source_slide": 53,
+          "files": {
+            "svg": {
+              "file": "icons/light/food-household-care.svg",
+              "sha256": "fe669ebc0dc6a538b455f9bb1ac85b8448c29f37e8d4500324564a5c6e4860d7"
+            },
+            "png": {
+              "file": "icons/light/food-household-care.png",
+              "sha256": "32419aa0043217b39f6532b24c4574d1cad55f35c27a6347714b6d280115319a"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 56,
+          "files": {
+            "svg": {
+              "file": "icons/dark/food-household-care.svg",
+              "sha256": "3504c4aa4b58119609f078f66b79607255a0267fd1158a89647c2fa7e2a439ed"
+            },
+            "png": {
+              "file": "icons/dark/food-household-care.png",
+              "sha256": "3e60ad03ebad871144696e271b0af23173126a5c64e8590d21456c6831d49095"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 53 and 56"
+    },
+    {
+      "id": "consumer-goods",
+      "name_zh": "快消品",
+      "aliases": [],
+      "category": "industry",
+      "variants": {
+        "light": {
+          "source_slide": 53,
+          "files": {
+            "svg": {
+              "file": "icons/light/consumer-goods.svg",
+              "sha256": "f53ddee238bff70cb952e06b9972a2b42fe354c21962d7ce6319e81852c8d0e7"
+            },
+            "png": {
+              "file": "icons/light/consumer-goods.png",
+              "sha256": "b849d81d43f1450af8a960bf51fce905b5822d4e5983c3ba65715fb8c321983e"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 56,
+          "files": {
+            "svg": {
+              "file": "icons/dark/consumer-goods.svg",
+              "sha256": "0d2e2d6dd14febc13a5ac640f07af2f3475a7b6adad61e505dfd966c11794c01"
+            },
+            "png": {
+              "file": "icons/dark/consumer-goods.png",
+              "sha256": "26359e70ea172d456573d181d1537f14e0db426a2b34b031e46653644751c8a0"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 53 and 56"
+    },
+    {
+      "id": "health-medical",
+      "name_zh": "健康与医疗",
+      "aliases": [],
+      "category": "industry",
+      "variants": {
+        "light": {
+          "source_slide": 53,
+          "files": {
+            "svg": {
+              "file": "icons/light/health-medical.svg",
+              "sha256": "c44d9b281fa001cb3b5fdd10407da5ef6bb9c556c784c78333351154a5979cf6"
+            },
+            "png": {
+              "file": "icons/light/health-medical.png",
+              "sha256": "b1f567046d8e147a10dd6810cef4abcd67d6260f22ec21d93f4148451fe5d540"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 56,
+          "files": {
+            "svg": {
+              "file": "icons/dark/health-medical.svg",
+              "sha256": "692ce0fe57315128f8814c49836da53fe71fad7f1f164675bb3a70fe15fbac05"
+            },
+            "png": {
+              "file": "icons/dark/health-medical.png",
+              "sha256": "013a9c3804e8c80fbce89a254d0ca80c77ded536f24e1b67057caa353b00748f"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 53 and 56"
+    },
+    {
+      "id": "construction-real-estate",
+      "name_zh": "建筑与房地产",
+      "aliases": [],
+      "category": "industry",
+      "variants": {
+        "light": {
+          "source_slide": 53,
+          "files": {
+            "svg": {
+              "file": "icons/light/construction-real-estate.svg",
+              "sha256": "2b767640d0cd7cc74d2c3f2d89dd73665dc1f647825a049079f35a9d6ae90dc3"
+            },
+            "png": {
+              "file": "icons/light/construction-real-estate.png",
+              "sha256": "8b861c0d248fc4b4b8225cc1d66ea161c74b0a85c861c142a88705228a698a74"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 56,
+          "files": {
+            "svg": {
+              "file": "icons/dark/construction-real-estate.svg",
+              "sha256": "da0a4b4a6969b2b82dd5555219e579e56b979033f74374870c3ccd112344f717"
+            },
+            "png": {
+              "file": "icons/dark/construction-real-estate.png",
+              "sha256": "dbef9b8eb1e810d322efcae6bdb3426cf72868e93d032ef021ac898b5d1c77ea"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 53 and 56"
+    },
+    {
+      "id": "high-tech",
+      "name_zh": "高科技",
+      "aliases": [],
+      "category": "industry",
+      "variants": {
+        "light": {
+          "source_slide": 53,
+          "files": {
+            "svg": {
+              "file": "icons/light/high-tech.svg",
+              "sha256": "88aac7e25867ee475b08c48a746282ba270c50e57bbddfff0bfa9ce96f27a186"
+            },
+            "png": {
+              "file": "icons/light/high-tech.png",
+              "sha256": "f38c4e146779a0373a1e12208bedd1a4718fc0835dcf28b5fc2bc6e19c1a3ac6"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 56,
+          "files": {
+            "svg": {
+              "file": "icons/dark/high-tech.svg",
+              "sha256": "e7a1827800479125ede71f06e3205a31bcae7bf541d576222df5ae53ae0b2153"
+            },
+            "png": {
+              "file": "icons/dark/high-tech.png",
+              "sha256": "4fc39e01f6c9b03d2cf7f5f1152f58e346ae4506d04debfcb16a9a7df9cccfc3"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 53 and 56"
+    },
+    {
+      "id": "tobacco",
+      "name_zh": "烟草",
+      "aliases": [],
+      "category": "industry",
+      "variants": {
+        "light": {
+          "source_slide": 53,
+          "files": {
+            "svg": {
+              "file": "icons/light/tobacco.svg",
+              "sha256": "f71680e5a4515be1c3c90d5f74ad767d4b1081f09eb69190fa91c77ddc0535e7"
+            },
+            "png": {
+              "file": "icons/light/tobacco.png",
+              "sha256": "7b2a2f116e0762db5e1508f459ccfc71954d981f4134fc19f23fb540cc8af4f3"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 56,
+          "files": {
+            "svg": {
+              "file": "icons/dark/tobacco.svg",
+              "sha256": "ef86a87a3c22a21d17728bdbff90cba97067ef5d45f53dd9afa5c0c11501c685"
+            },
+            "png": {
+              "file": "icons/dark/tobacco.png",
+              "sha256": "3bc3ffb6e6765f9dfa44c2e52b2f1dcbd1bb4aa47925914784c75252f38f00f4"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 53 and 56"
+    },
+    {
+      "id": "chemicals",
+      "name_zh": "化工",
+      "aliases": [],
+      "category": "industry",
+      "variants": {
+        "light": {
+          "source_slide": 53,
+          "files": {
+            "svg": {
+              "file": "icons/light/chemicals.svg",
+              "sha256": "6c0324e33e2a3db852eebbf0f9e1b7794eabca2f811a323052463fbe968811cd"
+            },
+            "png": {
+              "file": "icons/light/chemicals.png",
+              "sha256": "37935ed9d12f0871af1046140c6d69c4805ffd8da29bf4af1fbedaa330cb773f"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 56,
+          "files": {
+            "svg": {
+              "file": "icons/dark/chemicals.svg",
+              "sha256": "fb2c22f71be54ab5ff0ed4aff8bf8ee30aa3de44f5359fe0d467a4c4181a495e"
+            },
+            "png": {
+              "file": "icons/dark/chemicals.png",
+              "sha256": "737d498f6a1007da67390250ea6d10703916c2a06c1a3ab2d3eccd0d7117fdd5"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 53 and 56"
+    },
+    {
+      "id": "energy",
+      "name_zh": "能源",
+      "aliases": [],
+      "category": "industry",
+      "variants": {
+        "light": {
+          "source_slide": 53,
+          "files": {
+            "svg": {
+              "file": "icons/light/energy.svg",
+              "sha256": "c5ac346f195cf3905fa2e2b625f1cedef28a40807c17b6691846422708cb8e09"
+            },
+            "png": {
+              "file": "icons/light/energy.png",
+              "sha256": "9cdabc5e4bf5b87db48b7d9f188391f1bdf898918a5e9e97bf248df2d4490a5a"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 56,
+          "files": {
+            "svg": {
+              "file": "icons/dark/energy.svg",
+              "sha256": "8a49bdcbbc718693e2ef8b3f84a422c8401948c87134344cf2b028b2ed2657d9"
+            },
+            "png": {
+              "file": "icons/dark/energy.png",
+              "sha256": "0f4b57377a4b36a420eae25ec823bc1f7a6fa25546e65739d1611d8fcf568be6"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 53 and 56"
+    },
+    {
+      "id": "education",
+      "name_zh": "教育",
+      "aliases": [],
+      "category": "industry",
+      "variants": {
+        "light": {
+          "source_slide": 53,
+          "files": {
+            "svg": {
+              "file": "icons/light/education.svg",
+              "sha256": "acbe24d5fb616e510ddf301d008f03c3fcd167582ff2a9d220ca1f808ff61f73"
+            },
+            "png": {
+              "file": "icons/light/education.png",
+              "sha256": "a2c26c9db7f0041f13144e7b1b8508d1806af43a2e37404514dac00b226b4dff"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 56,
+          "files": {
+            "svg": {
+              "file": "icons/dark/education.svg",
+              "sha256": "92de41c682765b4414671ff6e369f17c00ed42c49d54722c78e52efdf60c9f0c"
+            },
+            "png": {
+              "file": "icons/dark/education.png",
+              "sha256": "6ff4e3cdf12648a2430489f0bf325f3f1210fc875049272cf23c09d07db6bea9"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 53 and 56"
+    },
+    {
+      "id": "finance",
+      "name_zh": "金融",
+      "aliases": [],
+      "category": "industry",
+      "variants": {
+        "light": {
+          "source_slide": 53,
+          "files": {
+            "svg": {
+              "file": "icons/light/finance.svg",
+              "sha256": "dd2c122a944a44bff3495e44c45e742a8bb69074dace1c046b94875b785d8f6f"
+            },
+            "png": {
+              "file": "icons/light/finance.png",
+              "sha256": "ad098917031e6dabdca3af4693e8e8c12fcd7b55413e576e29b7445ecc7fd0c4"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 56,
+          "files": {
+            "svg": {
+              "file": "icons/dark/finance.svg",
+              "sha256": "1c7a67de87a2a2cafd487f877f5036301aa17bd1f6e623dba16d0b6254bf4b9a"
+            },
+            "png": {
+              "file": "icons/dark/finance.png",
+              "sha256": "2588b890ac675b9aaf6f0e0376f7790cf87f393f18dbd62f57a8610babc83e62"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 53 and 56"
+    },
+    {
+      "id": "water-electricity",
+      "name_zh": "水利电力",
+      "aliases": [],
+      "category": "industry",
+      "variants": {
+        "light": {
+          "source_slide": 53,
+          "files": {
+            "svg": {
+              "file": "icons/light/water-electricity.svg",
+              "sha256": "6a2560adde4676b7301d1c57dc4d88c736b8dc399633a00ab089b2032910262f"
+            },
+            "png": {
+              "file": "icons/light/water-electricity.png",
+              "sha256": "33a5b4a711bcc4edc5bf3077c6232475881677bb4029173f8ccf37a641861de0"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 56,
+          "files": {
+            "svg": {
+              "file": "icons/dark/water-electricity.svg",
+              "sha256": "c84bd032ea0a6d2916bda6e325f3fc09235965c90dccd42d57c49ca7ceac06b4"
+            },
+            "png": {
+              "file": "icons/dark/water-electricity.png",
+              "sha256": "2f61029c65906710b5b03489c53c568dc662d76680a69d251b48c91f11acca18"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 53 and 56"
+    },
+    {
+      "id": "steel-metallurgy",
+      "name_zh": "钢铁冶金",
+      "aliases": [],
+      "category": "industry",
+      "variants": {
+        "light": {
+          "source_slide": 53,
+          "files": {
+            "svg": {
+              "file": "icons/light/steel-metallurgy.svg",
+              "sha256": "e05228e74d6806ff8a83e4fb6035cb1c26fb658c5836eefe615650982598c9ff"
+            },
+            "png": {
+              "file": "icons/light/steel-metallurgy.png",
+              "sha256": "2a1daf861dbf894894bca43e3aa753ccaa154ee8671ad4f14b55a1d238090533"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 56,
+          "files": {
+            "svg": {
+              "file": "icons/dark/steel-metallurgy.svg",
+              "sha256": "c1a8dda43bf3af05c4d42cffa0717101413317884c33b5ede4d29f34cc04cf36"
+            },
+            "png": {
+              "file": "icons/dark/steel-metallurgy.png",
+              "sha256": "7671e5792ed5f37d0dfc6178941382ef793dbbac107cdfa58c0581243c54b3ed"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 53 and 56"
+    },
+    {
+      "id": "tmt",
+      "name_zh": "TMT",
+      "aliases": [],
+      "category": "industry",
+      "variants": {
+        "light": {
+          "source_slide": 53,
+          "files": {
+            "svg": {
+              "file": "icons/light/tmt.svg",
+              "sha256": "b12d4c3a70d4e19eda707392e70e58021050dc570fce00c44c5663f5a317243b"
+            },
+            "png": {
+              "file": "icons/light/tmt.png",
+              "sha256": "9901dc14ee50fdaf49ea1f2eca35d566fe635350f83ca35e90557840718e692d"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 56,
+          "files": {
+            "svg": {
+              "file": "icons/dark/tmt.svg",
+              "sha256": "dbe24d1f2336e6a2fbce71d6f75f1bf9390e20adcc26fc7a7ab7fa19492b9fa8"
+            },
+            "png": {
+              "file": "icons/dark/tmt.png",
+              "sha256": "a84bae504455ecfba7ae45cf4635a5e8d80bd280782c8d909c81a64415147070"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 53 and 56"
+    },
+    {
+      "id": "hospitality",
+      "name_zh": "餐饮与住宿",
+      "aliases": [],
+      "category": "industry",
+      "variants": {
+        "light": {
+          "source_slide": 53,
+          "files": {
+            "svg": {
+              "file": "icons/light/hospitality.svg",
+              "sha256": "d2d7a551970a3409493573ef29a7f6b6b7836bdec4f7d6b76d4a9e38cf5c2533"
+            },
+            "png": {
+              "file": "icons/light/hospitality.png",
+              "sha256": "323c081d540b03215ab84b823cd59062ff28a4b7d981c843b935aa97f214805e"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 56,
+          "files": {
+            "svg": {
+              "file": "icons/dark/hospitality.svg",
+              "sha256": "9c5be1964a27024d3aa9a6003ec63ae5010058e4f90642fdaa67447d1de232cd"
+            },
+            "png": {
+              "file": "icons/dark/hospitality.png",
+              "sha256": "98fcf79dbbaf370a37fbaf154be0813fb493d2f685154cb95245c515fd507b83"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 53 and 56"
+    },
+    {
+      "id": "infrastructure-real-estate",
+      "name_zh": "基建地产",
+      "aliases": [],
+      "category": "industry",
+      "variants": {
+        "light": {
+          "source_slide": 53,
+          "files": {
+            "svg": {
+              "file": "icons/light/infrastructure-real-estate.svg",
+              "sha256": "d8a0c26b7d89bf073842f5be7b86b2792cce464b309251700426a3b26c454be6"
+            },
+            "png": {
+              "file": "icons/light/infrastructure-real-estate.png",
+              "sha256": "b97488900e030562af9e7adf9a5f29dd78851a75440ce584f83be662066adff6"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 56,
+          "files": {
+            "svg": {
+              "file": "icons/dark/infrastructure-real-estate.svg",
+              "sha256": "d60abb70d8fe54d287b72bb31f540a27003c9724a3d9e1326751e3dc937bbd53"
+            },
+            "png": {
+              "file": "icons/dark/infrastructure-real-estate.png",
+              "sha256": "fcacd95e744ef55681d1dbf1b628468cc104b7a95147cb536b66088324739ff5"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 53 and 56"
+    },
+    {
+      "id": "publishing-media",
+      "name_zh": "出版与传媒",
+      "aliases": [],
+      "category": "industry",
+      "variants": {
+        "light": {
+          "source_slide": 53,
+          "files": {
+            "svg": {
+              "file": "icons/light/publishing-media.svg",
+              "sha256": "106692a312ff22dc406701d90c749eb98ff23a390ed22fddcfea68d00f1a7476"
+            },
+            "png": {
+              "file": "icons/light/publishing-media.png",
+              "sha256": "5e36726bb33b4002b53918b84cd31900721c816ab22a53d8d2aad3b2fa467505"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 56,
+          "files": {
+            "svg": {
+              "file": "icons/dark/publishing-media.svg",
+              "sha256": "440200c7ed9570be3663ef73cb4e5a9fb4eaab939687849d216e0569d1a32398"
+            },
+            "png": {
+              "file": "icons/dark/publishing-media.png",
+              "sha256": "d2eb5b2dc1e63dea1ed787f3ae93fb4cb38e5d49f27b2d235a98506cfc884f44"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 53 and 56"
+    },
+    {
+      "id": "defense-industry",
+      "name_zh": "国防军工",
+      "aliases": [],
+      "category": "industry",
+      "variants": {
+        "light": {
+          "source_slide": 53,
+          "files": {
+            "svg": {
+              "file": "icons/light/defense-industry.svg",
+              "sha256": "40dc80cefd6561ec481e19cfd1755fe89ed261e5252a904e3301f1fafbba158f"
+            },
+            "png": {
+              "file": "icons/light/defense-industry.png",
+              "sha256": "39e144c7760983818822e07462c778c85d88e545e7b6456d3f53d3584a539265"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 56,
+          "files": {
+            "svg": {
+              "file": "icons/dark/defense-industry.svg",
+              "sha256": "4d554fadd423df71f45fec5159d8e1acaa49f30d64312905e6a0d91e49581fec"
+            },
+            "png": {
+              "file": "icons/dark/defense-industry.png",
+              "sha256": "e4f196b843487e0fbfcf8f480c6354f9acc45abca99c76e1fd11b4c1ed8ebca0"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 53 and 56"
+    },
+    {
+      "id": "conglomerate",
+      "name_zh": "综合集团",
+      "aliases": [],
+      "category": "industry",
+      "variants": {
+        "light": {
+          "source_slide": 53,
+          "files": {
+            "svg": {
+              "file": "icons/light/conglomerate.svg",
+              "sha256": "279e822ef2293eb22d67b2c58204861da17083c8a94cbd193e9bf0acabf4f9bc"
+            },
+            "png": {
+              "file": "icons/light/conglomerate.png",
+              "sha256": "ab3d31f2793b087538f7bc51ef5946dfe150dfb249ea0c0c0f5087b796127722"
+            }
+          }
+        },
+        "dark": {
+          "source_slide": 56,
+          "files": {
+            "svg": {
+              "file": "icons/dark/conglomerate.svg",
+              "sha256": "feff63f57fd6fce496834e7773b57d01e2c473718f948bb721b06baa7e43b7b0"
+            },
+            "png": {
+              "file": "icons/dark/conglomerate.png",
+              "sha256": "0fd757d2a110fd9af963e27b6118d2d8b73fff2c8a60ddd69560a7a4510c4355"
+            }
+          }
+        }
+      },
+      "license": "unknown",
+      "distribution_scope": "internal",
+      "provenance_certainty": "source-template-extracted",
+      "source_evidence": "labels and a:blip/asvg:svgBlip relationships from slides 53 and 56"
+    }
+  ]
+}

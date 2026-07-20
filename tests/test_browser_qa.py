@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
 
 from kingdee_slide.pipeline import generate_file
 from kingdee_slide.validation.browser import browser_available, run_browser_qa
@@ -125,3 +126,91 @@ def test_browser_qa_reports_missing_artifact_without_throwing(tmp_path):
 
     assert not result.ok
     assert result.report.codes == ("artifact_missing",)
+
+
+def test_browser_qa_uses_group_type_roles_and_accepts_terminal_legal_page(tmp_path):
+    source = tmp_path / "group.yaml"
+    output = tmp_path / "group.html"
+    write_standard_input(source)
+    payload = yaml.safe_load(source.read_text(encoding="utf-8"))
+    payload["legal"] = True
+    source.write_text(
+        yaml.safe_dump(payload, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+    generated = generate_file(
+        "standard", source, output, browser_runner=passing_browser_runner
+    )
+    assert generated.ok, generated.report.to_dict()
+    output.write_text(
+        output.read_text(encoding="utf-8").replace(
+            "</style>", ".statement-text{font-size:18px!important}</style>", 1
+        ),
+        encoding="utf-8",
+    )
+
+    result = run_browser_qa(output, viewports=[(1280, 720)])
+    content = next(slide for slide in result.slides if slide.role == "content")
+
+    assert "body_type_floor" in result.report.codes
+    assert "closing_role_identity" not in result.report.codes
+    assert result.slides[-1].role == "legal"
+    assert min(dict(content.type_role_sizes)["body"]) == 18
+
+
+def test_browser_qa_keeps_v1_body_floor_at_18px(tmp_path):
+    source = tmp_path / "v1.yaml"
+    output = tmp_path / "v1.html"
+    write_standard_input(source)
+    payload = yaml.safe_load(source.read_text(encoding="utf-8"))
+    payload["metadata"]["brand_profile"] = "kingdee-standard-v1"
+    source.write_text(
+        yaml.safe_dump(payload, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+    generated = generate_file(
+        "standard", source, output, browser_runner=passing_browser_runner
+    )
+    assert generated.ok, generated.report.to_dict()
+    output.write_text(
+        output.read_text(encoding="utf-8").replace(
+            "</style>", ".statement-text{font-size:18px!important}</style>", 1
+        ),
+        encoding="utf-8",
+    )
+
+    result = run_browser_qa(output, viewports=[(1280, 720)])
+
+    assert "body_type_floor" not in result.report.codes
+    assert min(
+        dict(next(slide for slide in result.slides if slide.role == "content").type_role_sizes)[
+            "body"
+        ]
+    ) == 18
+
+
+def test_browser_qa_rejects_nonwhite_text_on_dark_surface(tmp_path):
+    source = tmp_path / "dark.yaml"
+    output = tmp_path / "dark.html"
+    write_standard_input(source)
+    generated = generate_file(
+        "standard", source, output, browser_runner=passing_browser_runner
+    )
+    assert generated.ok, generated.report.to_dict()
+
+    result = run_browser_qa(output, viewports=[(1280, 720)])
+
+    assert "dark_surface_contrast" not in result.report.codes
+    assert all(not slide.dark_surface_violations for slide in result.slides)
+
+    output.write_text(
+        output.read_text(encoding="utf-8").replace(
+            "</style>",
+            '.section-title{color:#1771EB!important}</style>',
+            1,
+        ),
+        encoding="utf-8",
+    )
+    failed = run_browser_qa(output, viewports=[(1280, 720)])
+
+    assert "dark_surface_contrast" in failed.report.codes

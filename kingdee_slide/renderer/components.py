@@ -7,6 +7,10 @@ from kingdee_slide.errors import RenderError
 from kingdee_slide.ir import Component
 
 
+AssetUrl = Callable[[str], str]
+IconUrls = Callable[[str, str], tuple[str, str]]
+
+
 def _text(value: Any) -> str:
     return html.escape(str(value), quote=True)
 
@@ -18,48 +22,80 @@ def _items(component: Component) -> list[dict[str, Any]]:
     return [dict(item) if isinstance(item, dict) else {"text": item} for item in value]
 
 
-def _render_statement(component: Component, _: Callable[[str], str]) -> str:
-    return f'<p class="statement-text editable">{_text(component.data.get("text", ""))}</p>'
+def _render_statement(
+    component: Component,
+    _: AssetUrl,
+    __: IconUrls,
+    ___: str,
+) -> str:
+    return (
+        '<p class="statement-text editable" data-type-role="body">'
+        f'{_text(component.data.get("text", ""))}</p>'
+    )
 
 
-def _render_bullet_list(component: Component, _: Callable[[str], str]) -> str:
+def _render_bullet_list(
+    component: Component,
+    _: AssetUrl,
+    __: IconUrls,
+    ___: str,
+) -> str:
     items = "".join(
-        f'<li class="editable">{_text(item.get("text", item.get("title", "")))}</li>'
+        '<li class="editable" data-type-role="body">'
+        f'{_text(item.get("text", item.get("title", "")))}</li>'
         for item in _items(component)
     )
     return f'<ul class="bullet-list" data-density-box>{items}</ul>'
 
 
-def _render_cards(component: Component, _: Callable[[str], str]) -> str:
+def _render_cards(
+    component: Component,
+    _: AssetUrl,
+    __: IconUrls,
+    ___: str,
+) -> str:
     cards = "".join(
         '<article class="info-card" data-density-box>'
-        f'<h3 class="editable">{_text(item.get("title", ""))}</h3>'
-        f'<p class="editable">{_text(item.get("text", item.get("description", "")))}</p>'
+        f'<h3 class="editable" data-type-role="heading">{_text(item.get("title", ""))}</h3>'
+        f'<p class="editable" data-type-role="body">{_text(item.get("text", item.get("description", "")))}</p>'
         "</article>"
         for item in _items(component)
     )
     return f'<div class="card-grid">{cards}</div>'
 
 
-def _render_metrics(component: Component, _: Callable[[str], str]) -> str:
+def _render_metrics(
+    component: Component,
+    _: AssetUrl,
+    __: IconUrls,
+    ___: str,
+) -> str:
     metrics = "".join(
         '<article class="metric" data-density-box>'
-        f'<strong class="metric-value editable">{_text(item.get("value", ""))}</strong>'
-        f'<span class="metric-label editable">{_text(item.get("label", ""))}</span>'
+        f'<strong class="metric-value editable" data-type-role="heading">{_text(item.get("value", ""))}</strong>'
+        f'<span class="metric-label editable" data-type-role="body">{_text(item.get("label", ""))}</span>'
         "</article>"
         for item in _items(component)
     )
     return f'<div class="metric-grid">{metrics}</div>'
 
 
-def _render_comparison(component: Component, _: Callable[[str], str]) -> str:
+def _render_comparison(
+    component: Component,
+    _: AssetUrl,
+    __: IconUrls,
+    ___: str,
+) -> str:
     items = _items(component)
     if not items:
-        items = [dict(component.data.get("left", {})), dict(component.data.get("right", {}))]
+        items = [
+            dict(component.data.get("left", {})),
+            dict(component.data.get("right", {})),
+        ]
     columns = "".join(
         '<article class="comparison-column" data-density-box>'
-        f'<h3 class="editable">{_text(item.get("title", ""))}</h3>'
-        f'<p class="editable">{_text(item.get("text", item.get("description", "")))}</p>'
+        f'<h3 class="editable" data-type-role="heading">{_text(item.get("title", ""))}</h3>'
+        f'<p class="editable" data-type-role="body">{_text(item.get("text", item.get("description", "")))}</p>'
         "</article>"
         for item in items
         if item
@@ -67,14 +103,19 @@ def _render_comparison(component: Component, _: Callable[[str], str]) -> str:
     return f'<div class="comparison-grid">{columns}</div>'
 
 
-def _render_sequence(component: Component, _: Callable[[str], str]) -> str:
+def _render_sequence(
+    component: Component,
+    _: AssetUrl,
+    __: IconUrls,
+    ___: str,
+) -> str:
     key = "steps" if component.kind == "process" else "items"
     values = component.data.get(key, [])
     steps = "".join(
         '<article class="sequence-step" data-density-box>'
-        f'<span class="sequence-index">{index:02d}</span>'
-        f'<div><h3 class="editable">{_text(item.get("title", ""))}</h3>'
-        f'<p class="editable">{_text(item.get("text", item.get("description", "")))}</p></div>'
+        f'<span class="sequence-index" data-type-role="label">{index:02d}</span>'
+        f'<div><h3 class="editable" data-type-role="heading">{_text(item.get("title", ""))}</h3>'
+        f'<p class="editable" data-type-role="body">{_text(item.get("text", item.get("description", "")))}</p></div>'
         "</article>"
         for index, raw in enumerate(values, start=1)
         for item in [dict(raw) if isinstance(raw, dict) else {"title": raw}]
@@ -82,47 +123,166 @@ def _render_sequence(component: Component, _: Callable[[str], str]) -> str:
     return f'<div class="sequence">{steps}</div>'
 
 
-def _render_matrix(component: Component, _: Callable[[str], str]) -> str:
+def _render_matrix(
+    component: Component,
+    _: AssetUrl,
+    __: IconUrls,
+    ___: str,
+) -> str:
     cells = "".join(
         '<article class="matrix-cell" data-density-box>'
-        f'<h3 class="editable">{_text(item.get("title", ""))}</h3>'
-        f'<p class="editable">{_text(item.get("text", item.get("description", "")))}</p>'
+        f'<h3 class="editable" data-type-role="heading">{_text(item.get("title", ""))}</h3>'
+        f'<p class="editable" data-type-role="body">{_text(item.get("text", item.get("description", "")))}</p>'
         "</article>"
         for item in _items(component)
     )
     return f'<div class="matrix-grid">{cells}</div>'
 
 
-def _render_quote(component: Component, _: Callable[[str], str]) -> str:
+def _render_quote(
+    component: Component,
+    _: AssetUrl,
+    __: IconUrls,
+    ___: str,
+) -> str:
     return (
         '<figure class="quote" data-density-box>'
-        f'<blockquote class="editable">{_text(component.data.get("text", ""))}</blockquote>'
-        f'<figcaption class="editable">{_text(component.data.get("attribution", ""))}</figcaption>'
+        f'<blockquote class="editable" data-type-role="body">{_text(component.data.get("text", ""))}</blockquote>'
+        f'<figcaption class="editable" data-type-role="caption">{_text(component.data.get("attribution", ""))}</figcaption>'
         "</figure>"
     )
 
 
-def _render_image(component: Component, asset_url: Callable[[str], str]) -> str:
+def _render_image(
+    component: Component,
+    asset_url: AssetUrl,
+    _: IconUrls,
+    __: str,
+) -> str:
     src = component.data.get("src")
     if not src:
         src = asset_url(str(component.data.get("asset", "")))
+    caption = str(component.data.get("caption", ""))
+    caption_html = (
+        f'<figcaption class="editable" data-type-role="caption">{_text(caption)}</figcaption>'
+        if caption
+        else ""
+    )
     return (
         '<figure class="image-block" data-density-box>'
         f'<img src="{_text(src)}" alt="{_text(component.data.get("alt", ""))}">'
-        f'<figcaption class="editable">{_text(component.data.get("caption", ""))}</figcaption>'
-        "</figure>"
+        f"{caption_html}</figure>"
     )
 
 
-def _render_table(component: Component, _: Callable[[str], str]) -> str:
+def _render_video(
+    component: Component,
+    _: AssetUrl,
+    __: IconUrls,
+    ___: str,
+) -> str:
+    caption = str(component.data.get("caption", ""))
+    caption_html = (
+        f'<figcaption class="editable" data-type-role="caption">{_text(caption)}</figcaption>'
+        if caption
+        else ""
+    )
+    poster = str(component.data.get("poster", ""))
+    poster_attribute = f' poster="{_text(poster)}"' if poster else ""
+    captions = str(component.data.get("captions", ""))
+    track = (
+        f'<track kind="captions" src="{_text(captions)}" srclang="zh-CN" '
+        'label="中文字幕" default>'
+        if captions
+        else ""
+    )
+    return (
+        '<figure class="video-block" data-density-box>'
+        f'<video src="{_text(component.data["src"])}"{poster_attribute} '
+        f'aria-label="{_text(component.data.get("alt", ""))}" '
+        'controls playsinline preload="metadata">'
+        f'{track}<span>您的浏览器无法播放此视频。</span></video>'
+        f"{caption_html}</figure>"
+    )
+
+
+def _render_table(
+    component: Component,
+    _: AssetUrl,
+    __: IconUrls,
+    ___: str,
+) -> str:
     columns = list(component.data.get("columns", []))
     rows = list(component.data.get("rows", []))
-    head = "".join(f'<th class="editable">{_text(column)}</th>' for column in columns)
+    head = "".join(
+        f'<th class="editable" data-type-role="body">{_text(column)}</th>'
+        for column in columns
+    )
     body = "".join(
-        "<tr>" + "".join(f'<td class="editable">{_text(cell)}</td>' for cell in row) + "</tr>"
+        "<tr>"
+        + "".join(
+            f'<td class="editable" data-type-role="body">{_text(cell)}</td>'
+            for cell in row
+        )
+        + "</tr>"
         for row in rows
     )
-    return f'<table class="simple-table" data-density-box><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>'
+    return (
+        '<table class="simple-table" data-density-box>'
+        f"<thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
+    )
+
+
+def _picture(icon_id: str, title: str, variant: str, icon_urls: IconUrls) -> str:
+    svg, png = icon_urls(icon_id, variant)
+    return (
+        f'<picture class="icon-picture" data-icon-id="{_text(icon_id)}" '
+        f'data-icon-variant="{variant}">'
+        f'<source type="image/svg+xml" srcset="{_text(svg)}">'
+        f'<img src="{_text(png)}" alt="{_text(title)}">'
+        "</picture>"
+    )
+
+
+def _render_icon_grid(
+    component: Component,
+    _: AssetUrl,
+    icon_urls: IconUrls,
+    surface: str,
+) -> str:
+    variant = "dark" if surface == "dark" else "light"
+    values = _items(component)
+    columns = 3 if len(values) == 6 else min(6, len(values))
+    items = "".join(
+        '<article class="icon-grid-item" data-density-box>'
+        f'{_picture(str(item["icon"]), str(item["title"]), variant, icon_urls)}'
+        f'<span class="editable" data-type-role="label">{_text(item["title"])}</span>'
+        "</article>"
+        for item in values
+    )
+    return (
+        f'<div class="icon-grid-list" style="--icon-columns: {columns}">'
+        f"{items}</div>"
+    )
+
+
+def _render_icon_feature_list(
+    component: Component,
+    _: AssetUrl,
+    icon_urls: IconUrls,
+    surface: str,
+) -> str:
+    variant = "dark" if surface == "dark" else "light"
+    items = "".join(
+        '<article class="icon-feature-item" data-density-box>'
+        f'{_picture(str(item["icon"]), str(item["title"]), variant, icon_urls)}'
+        '<div class="icon-feature-copy">'
+        f'<h3 class="editable" data-type-role="heading">{_text(item["title"])}</h3>'
+        f'<p class="editable" data-type-role="body">{_text(item["text"])}</p>'
+        "</div></article>"
+        for item in _items(component)
+    )
+    return f'<div class="icon-feature-list">{items}</div>'
 
 
 RENDERERS = {
@@ -136,14 +296,25 @@ RENDERERS = {
     "matrix": _render_matrix,
     "quote": _render_quote,
     "image": _render_image,
+    "video": _render_video,
     "simple-table": _render_table,
+    "icon-grid": _render_icon_grid,
+    "icon-feature-list": _render_icon_feature_list,
 }
 
 
-def render_component(component: Component, asset_url: Callable[[str], str]) -> str:
+def render_component(
+    component: Component,
+    asset_url: AssetUrl,
+    icon_urls: IconUrls,
+    surface: str,
+) -> str:
     try:
-        body = RENDERERS[component.kind](component, asset_url)
+        body = RENDERERS[component.kind](component, asset_url, icon_urls, surface)
     except KeyError as exc:
         raise RenderError(f"unknown component renderer: {component.kind}") from exc
     density = " data-density-box" if component.kind == "statement" else ""
-    return f'<div class="component {component.kind}" data-component-role="{component.kind}"{density}>{body}</div>'
+    return (
+        f'<div class="component {component.kind}" '
+        f'data-component-role="{component.kind}"{density}>{body}</div>'
+    )

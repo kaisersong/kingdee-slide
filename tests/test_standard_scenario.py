@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 
 from kingdee_slide.renderer.html import render_deck
@@ -93,6 +94,48 @@ def test_sparse_two_items_use_wide_readable_layout_without_empty_slots():
     assert len(content.components[0].data["items"]) == 2
 
 
+def test_single_info_cards_component_normalizes_multicolumn_layout_to_wide():
+    for requested_layout in ("two-column", "grid"):
+        raw = standard_input(section_count=1)
+        raw["sections"][0]["slides"][0] = {
+            "title": "灵基覆盖企业核心业务场景",
+            "layout": requested_layout,
+            "components": [
+                {
+                    "kind": "info-cards",
+                    "data": {
+                        "items": [
+                            {"title": "财务分析", "text": "支持即时问数与深度归因"},
+                            {"title": "费用报销", "text": "专注日常费用与差旅报销"},
+                            {"title": "合同处理", "text": "覆盖合同流程处理"},
+                            {"title": "文档与开发", "text": "支持文档创建与软件开发"},
+                        ]
+                    },
+                }
+            ],
+        }
+
+        deck = build_deck(raw)
+        content = next(slide for slide in deck.slides if slide.role == "content")
+
+        assert content.layout == "wide"
+
+
+def test_standard_policy_rejects_single_component_multicolumn_ir():
+    deck = build_deck(standard_input(section_count=1))
+    malformed = replace(
+        deck,
+        slides=tuple(
+            replace(slide, layout="two-column") if slide.role == "content" else slide
+            for slide in deck.slides
+        ),
+    )
+
+    report = STANDARD_SCENARIO.validate(None, malformed)
+
+    assert "standard_content_layout_empty_slot" in report.codes
+
+
 def test_dense_list_splits_before_type_would_shrink():
     raw = standard_input(section_count=1)
     raw["sections"][0]["slides"][0]["components"] = [
@@ -126,7 +169,14 @@ def test_standard_manifest_matches_scenario_implementation():
 
     assert manifest["id"] == STANDARD_SCENARIO.id == "standard"
     assert manifest["module"] == "kingdee_slide.scenarios.standard"
-    assert set(manifest["supported_roles"]) == {"cover", "agenda", "section", "content", "closing"}
+    assert set(manifest["supported_roles"]) == {
+        "cover",
+        "agenda",
+        "section",
+        "content",
+        "closing",
+        "legal",
+    }
 
 
 def test_standard_deck_renders_through_shared_validator_and_renderer():

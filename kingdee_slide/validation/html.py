@@ -5,6 +5,12 @@ import re
 from bs4 import BeautifulSoup
 
 from kingdee_slide.ir import KingdeeDeck
+from kingdee_slide.media import (
+    is_canonical_media_reference,
+    is_safe_caption_data_url,
+    is_safe_image_data_url,
+    parse_manifest_reference,
+)
 from kingdee_slide.validation.structure import (
     deck_structure,
     html_structure,
@@ -21,8 +27,11 @@ CSS_IMPORT_RE = re.compile(r"@import\s+(?:url\()?\s*['\"]?([^'\")\s;]+)", re.IGN
 
 
 def _unsafe_image_source(value: str) -> bool:
-    normalized = value.strip().lower()
-    return bool(normalized) and not normalized.startswith("data:image/")
+    normalized = value.strip()
+    return bool(normalized) and not (
+        is_safe_image_data_url(normalized)
+        or is_canonical_media_reference(normalized, role="image")
+    )
 
 
 def _external_reference(value: str) -> bool:
@@ -40,7 +49,7 @@ def validate_html_text(
         issues.append(Issue("html_document_count", "exactly one html document is required"))
 
     for element in soup.select(
-        "script[src], link[href], iframe[src], video[src], audio[src], source[src], embed[src], object[data]"
+        "script[src], link[href], iframe[src], audio[src], embed[src], object[data], base[href]"
     ):
         value = element.get("src") or element.get("href") or element.get("data") or ""
         if _external_reference(str(value)):
@@ -50,6 +59,49 @@ def validate_html_text(
         src = str(image.get("src", ""))
         if _unsafe_image_source(src):
             issues.append(Issue("unsafe_image_source", f"unsafe image source: {src}"))
+
+    for video in soup.select("video"):
+        src = str(video.get("src", ""))
+        if src and not is_canonical_media_reference(src, role="video"):
+            issues.append(Issue("unsafe_media_source", f"unsafe video source: {src}"))
+        poster = str(video.get("poster", ""))
+        if poster and not (
+            is_safe_image_data_url(poster)
+            or is_canonical_media_reference(poster, role="poster")
+        ):
+            issues.append(Issue("unsafe_media_source", f"unsafe video poster: {poster}"))
+    for source in soup.select("video source[src]"):
+        src = str(source.get("src", ""))
+        if not is_canonical_media_reference(src, role="video"):
+            issues.append(Issue("unsafe_media_source", f"unsafe video source: {src}"))
+    for source in soup.select("source[src]"):
+        if source.find_parent("video") is not None:
+            continue
+        src = str(source.get("src", ""))
+        if _external_reference(src):
+            issues.append(Issue("external_dependency", f"external source: {src}"))
+    for track in soup.select("track[src]"):
+        src = str(track.get("src", ""))
+        if not is_safe_caption_data_url(src):
+            issues.append(Issue("unsafe_media_source", f"unsafe caption source: {src}"))
+
+    for element in soup.select("[srcset]"):
+        srcset = str(element.get("srcset", "")).strip()
+        if not (element.name == "source" and is_safe_image_data_url(srcset)):
+            issues.append(Issue("external_dependency", f"external srcset: {srcset}"))
+
+    for meta in soup.select("meta[http-equiv]"):
+        if str(meta.get("http-equiv", "")).strip().lower() == "refresh":
+            issues.append(Issue("external_dependency", "meta refresh is forbidden"))
+
+    if soup.body and soup.body.has_attr("data-media-manifest"):
+        manifest = str(soup.body.get("data-media-manifest", ""))
+        try:
+            parse_manifest_reference(manifest)
+        except ValueError:
+            issues.append(
+                Issue("unsafe_media_source", f"unsafe media manifest source: {manifest}")
+            )
 
     css_values = [style.get_text() for style in soup.find_all("style")]
     css_values.extend(
@@ -83,7 +135,17 @@ def validate_html_text(
     if slides:
         if str(slides[0].get("data-role", "")) != "cover":
             issues.append(Issue("cover_role_identity", "first slide must retain cover role"))
-        if str(slides[-1].get("data-role", "")) != "closing":
+        roles = [str(slide.get("data-role", "")) for slide in slides]
+        legal_indexes = [index for index, role in enumerate(roles) if role == "legal"]
+        if len(legal_indexes) > 1:
+            issues.append(Issue("legal_duplicate", "artifact may contain at most one legal page"))
+        if legal_indexes:
+            legal_index = legal_indexes[0]
+            if legal_index != len(slides) - 1:
+                issues.append(Issue("legal_not_terminal", "legal page must be final"))
+            if legal_index == 0 or roles[legal_index - 1] != "closing":
+                issues.append(Issue("legal_previous_role", "legal page must follow closing"))
+        elif roles[-1] != "closing":
             issues.append(Issue("closing_role_identity", "last slide must retain closing role"))
         if any(not slide.has_attr("data-notes") for slide in slides):
             issues.append(Issue("notes_missing", "every slide must include data-notes"))

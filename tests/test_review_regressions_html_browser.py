@@ -161,6 +161,39 @@ def test_meeting_cover_two_line_title_stays_in_safe_area(tmp_path: Path):
     assert not cover.safe_area_violation
 
 
+def test_three_image_mosaic_fills_declared_grid_without_empty_slot(tmp_path: Path):
+    source = tmp_path / "mosaic.yaml"
+    output = tmp_path / "mosaic.html"
+    raw = standard_input(
+        layout="image-mosaic",
+        components=[
+            {
+                "kind": "image",
+                "data": {"asset": asset, "alt": label, "caption": label},
+            }
+            for asset, label in (
+                ("group-cover", "集团封面"),
+                ("group-agenda", "集团目录"),
+                ("group-section", "集团章节"),
+            )
+        ],
+    )
+    write_input(source, raw)
+    generated = generate_file(
+        "standard", source, output, browser_runner=lambda _: ValidationReport()
+    )
+    assert generated.ok, generated.report.to_dict()
+
+    result = run_browser_qa(output, viewports=[(1280, 720), (390, 844)])
+    content_slides = [
+        next(slide for slide in viewport.slides if slide.role == "content")
+        for viewport in result.viewports
+    ]
+
+    assert "empty_grid_slot" not in result.report.codes
+    assert all(content.empty_grid_slots == 0 for content in content_slides)
+
+
 def test_browser_report_cannot_alias_the_artifact(tmp_path: Path, monkeypatch):
     artifact = tmp_path / "deck.html"
     original = minimum_html()
@@ -290,7 +323,7 @@ def test_renderer_verifies_asset_digests_before_embedding(monkeypatch):
         raise AssertionError("tampered asset manifest was rendered")
 
 
-def test_generated_sparse_two_column_page_triggers_meaningful_occupancy_gate(tmp_path: Path):
+def test_malformed_sparse_two_column_page_triggers_meaningful_occupancy_gate(tmp_path: Path):
     source = tmp_path / "input.yaml"
     output = tmp_path / "deck.html"
     write_input(
@@ -312,6 +345,12 @@ def test_generated_sparse_two_column_page_triggers_meaningful_occupancy_gate(tmp
         browser_runner=lambda _: ValidationReport(),
     )
     assert generated.ok
+    output.write_text(
+        output.read_text(encoding="utf-8").replace(
+            'data-layout="wide"', 'data-layout="two-column"'
+        ),
+        encoding="utf-8",
+    )
 
     result = run_browser_qa(output, viewports=[(1280, 720)])
 

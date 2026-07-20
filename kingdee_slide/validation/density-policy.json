@@ -1,6 +1,9 @@
 {
   "version": 1,
   "calibration_status": "frozen",
+  "brand_profile": "group-standard-2024",
+  "sample_version": "group-p01-2026-07-16",
+  "measured_at": "2026-07-17",
   "occupancy_threshold": 0.6,
   "occupancy_measure": "union of rendered data-density-box elements divided by content-area box",
   "bands": {

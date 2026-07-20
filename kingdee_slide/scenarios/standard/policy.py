@@ -22,6 +22,24 @@ def validate_standard(
         issues.append(Issue("standard_agenda_policy", "agenda does not match section count"))
     if deck.slides and deck.slides[0].components:
         issues.append(Issue("standard_cover_components", "standard cover must have no components"))
-    if deck.slides and deck.slides[-1].components:
+    for slide in deck.slides:
+        if (
+            slide.role == "content"
+            and len(slide.components) <= 1
+            and slide.layout in {"two-column", "grid"}
+        ):
+            issues.append(
+                Issue(
+                    "standard_content_layout_empty_slot",
+                    "single-component content must not use a multi-column layout",
+                    slide_id=slide.id,
+                )
+            )
+    closing = next((slide for slide in reversed(deck.slides) if slide.role == "closing"), None)
+    if closing is not None and closing.components:
         issues.append(Issue("standard_closing_components", "standard closing must have no components"))
-    return ValidationReport(tuple(issues))
+    legal = [slide for slide in deck.slides if slide.role == "legal"]
+    if any(slide.components for slide in legal):
+        issues.append(Issue("standard_legal_components", "standard legal page must have no components"))
+    report = ValidationReport(tuple(issues))
+    return model.normalization_report.merge(report) if model is not None else report

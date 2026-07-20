@@ -11,6 +11,7 @@ REQUIRED_PATHS = (
     "scripts",
     "references",
     "assets",
+    "references/media.md",
 )
 PLACEHOLDERS = ("TODO", "TBD", "<placeholder>")
 
@@ -31,6 +32,9 @@ def check_skill(root: Path) -> list[str]:
         for placeholder in PLACEHOLDERS:
             if placeholder in text:
                 errors.append(f"SKILL.md contains placeholder: {placeholder}")
+        for token in ("references/media.md", "512 KiB", "<deck>.assets"):
+            if token not in text:
+                errors.append(f"SKILL.md missing media contract token: {token}")
 
     metadata_path = root / "agents/openai.yaml"
     if metadata_path.is_file():

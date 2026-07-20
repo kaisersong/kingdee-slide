@@ -1,0 +1,66 @@
+{
+  "asset_pack": "group-standard-2024",
+  "assets": {
+    "group-agenda": {
+      "distribution_scope": "internal",
+      "file": "backgrounds/group-agenda.png",
+      "license": "unknown",
+      "roles": [
+        "agenda"
+      ],
+      "sha256": "7033fbbe5cbd12bebe18e852a7bdc8310ad21ef66057e3179c6049826ccb5d61",
+      "source": "金蝶集团PPT图例指导模板.pptx:ppt/media/image3.png",
+      "source_evidence": "direct extraction from 金蝶集团PPT图例指导模板.pptx media part image3.png",
+      "usage": "group agenda background"
+    },
+    "group-closing": {
+      "distribution_scope": "internal",
+      "file": "backgrounds/group-closing.jpeg",
+      "license": "unknown",
+      "roles": [
+        "closing"
+      ],
+      "sha256": "6466c237556047f78656f823199d800deadbc747af88432ea61cc3d827ec95d1",
+      "source": "金蝶集团PPT图例指导模板.pptx:ppt/media/image12.jpeg",
+      "source_evidence": "direct extraction from 金蝶集团PPT图例指导模板.pptx media part image12.jpeg",
+      "usage": "group closing background"
+    },
+    "group-cover": {
+      "distribution_scope": "internal",
+      "file": "backgrounds/group-cover.jpeg",
+      "license": "unknown",
+      "roles": [
+        "cover"
+      ],
+      "sha256": "00ade3614d9fced5716b6a33b464efee5c1c95fe834b6ed22c7869f534aab0e2",
+      "source": "金蝶集团PPT图例指导模板.pptx:ppt/media/image1.jpeg",
+      "source_evidence": "direct extraction from 金蝶集团PPT图例指导模板.pptx media part image1.jpeg",
+      "usage": "group cover background"
+    },
+    "group-section": {
+      "distribution_scope": "internal",
+      "file": "backgrounds/group-section.jpeg",
+      "license": "unknown",
+      "roles": [
+        "section"
+      ],
+      "sha256": "be8d4376799e40284f40e0b55dc149e6f528cf1b4c5033e676436ee12efdb86f",
+      "source": "金蝶集团PPT图例指导模板.pptx:ppt/media/image5.jpeg",
+      "source_evidence": "direct extraction from 金蝶集团PPT图例指导模板.pptx media part image5.jpeg",
+      "usage": "group section background"
+    },
+    "group-thanks": {
+      "distribution_scope": "internal",
+      "file": "backgrounds/group-thanks.png",
+      "license": "unknown",
+      "roles": [
+        "closing"
+      ],
+      "sha256": "873de74ffe792d7523be01fa0b9ca42517c349565f3f9e16b683d4cb539d15fb",
+      "source": "金蝶集团PPT图例指导模板.pptx:ppt/media/image13.png",
+      "source_evidence": "direct extraction from 金蝶集团PPT图例指导模板.pptx media part image13.png",
+      "usage": "multilingual Thanks wordmark"
+    }
+  },
+  "version": 1
+}

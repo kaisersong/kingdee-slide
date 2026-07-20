@@ -17,7 +17,7 @@ class StandardScenario:
     id: str = "standard"
     policy_version: str = "1"
     supported_roles: frozenset[str] = frozenset(
-        {"cover", "agenda", "section", "content", "closing"}
+        {"cover", "agenda", "section", "content", "closing", "legal"}
     )
 
     def normalize(

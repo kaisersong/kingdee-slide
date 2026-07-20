@@ -55,11 +55,20 @@ def test_skill_states_non_negotiable_delivery_gates():
     assert "type_strategy` 均固定为 `split-before-shrink" in body
     required_phrases = (
         "Microsoft YaHei",
-        "18px",
+        "24px",
+        "group-standard-2024",
+        "kingdee-standard-v1",
+        "classification",
+        "legal",
         "split-before-shrink",
         "identity-only",
-        "single-file HTML",
+        "512 KiB",
+        "<deck>.assets",
+        "references/media.md",
         "scripts/browser_qa.py",
+        "build_deck",
+        "render_deck",
+        "退出码为 `0`",
         "Do not hand-edit",
     )
     for phrase in required_phrases:
@@ -73,17 +82,28 @@ def test_progressive_references_cover_brand_content_and_scenario_ownership():
         "scenario-authoring.md",
         "standard.md",
         "meeting-report.md",
+        "media.md",
     }
     assert expected.issubset({path.name for path in (ROOT / "references").glob("*.md")})
 
     brand = (ROOT / "references/brand-standard.md").read_text(encoding="utf-8")
     content = (ROOT / "references/content-rules.md").read_text(encoding="utf-8")
+    standard = (ROOT / "references/standard.md").read_text(encoding="utf-8")
     authoring = (ROOT / "references/scenario-authoring.md").read_text(encoding="utf-8")
+    media = (ROOT / "references/media.md").read_text(encoding="utf-8")
     assert "Microsoft YaHei" in brand
     assert "KPI" in brand
-    assert "18px" in brand
+    assert "group-standard-2024" in brand
+    assert "kingdee-standard-v1" in brand
+    assert "24px" in brand
+    assert "data-type-role" in brand
+    assert "icon-grid" in brand
+    assert "image-mosaic" in brand
     assert "source_trace" in content
+    assert "`two-column` 和 `grid` 至少需要两个同级组件" in standard
     assert "normalize -> plan -> validate" in authoring
+    assert "data:text/vtt;base64" in media
+    assert "media-manifest.json" in media
 
 
 def test_openai_metadata_matches_skill_without_runtime_dependencies():

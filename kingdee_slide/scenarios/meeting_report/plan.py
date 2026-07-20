@@ -210,6 +210,7 @@ def plan_meeting(
         )
     )
     metadata = {
+        **model.metadata,
         "title": model.meeting.title,
         "subtitle": model.meeting.subtitle,
         "speaker": model.meeting.speaker,
@@ -217,7 +218,6 @@ def plan_meeting(
         "meeting_group": model.meeting.group,
         "edition": model.meeting.edition,
         "date_location": model.meeting.date_location,
-        "confidentiality": "内部资料",
         "report_summary": model.report.summary,
     }
     return KingdeeDeck(
