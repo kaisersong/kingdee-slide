@@ -65,6 +65,164 @@ def test_component_rejects_nested_presentation_injection():
         )
 
 
+def test_bar_chart_accepts_sourced_comparable_values():
+    component = Component(
+        kind="bar-chart",
+        data={
+            "unit": "家",
+            "items": [
+                {"label": "ISV", "value": 18, "display": "18家"},
+                {"label": "渠道", "value": 12},
+            ],
+        },
+        source_refs=("src-chart",),
+    )
+
+    assert component.data["items"][0]["value"] == 18
+    assert component.source_refs == ("src-chart",)
+
+
+@pytest.mark.parametrize(
+    ("data", "source_refs", "message"),
+    [
+        (
+            {"items": [{"label": "唯一", "value": 1}]},
+            ("src-chart",),
+            "between 2 and 8",
+        ),
+        (
+            {
+                "items": [
+                    {"label": str(index), "value": index}
+                    for index in range(9)
+                ]
+            },
+            ("src-chart",),
+            "between 2 and 8",
+        ),
+        (
+            {
+                "items": [
+                    {"label": "负值", "value": -1},
+                    {"label": "正常", "value": 1},
+                ]
+            },
+            ("src-chart",),
+            "finite non-negative",
+        ),
+        (
+            {
+                "items": [
+                    {"label": "无穷", "value": float("inf")},
+                    {"label": "正常", "value": 1},
+                ]
+            },
+            ("src-chart",),
+            "finite non-negative",
+        ),
+        (
+            {
+                "items": [
+                    {"label": "A", "value": 1},
+                    {"label": "B", "value": 2},
+                ]
+            },
+            (),
+            "requires source refs",
+        ),
+    ],
+)
+def test_bar_chart_rejects_invalid_or_unsourced_data(data, source_refs, message):
+    with pytest.raises(ContractError, match=message):
+        Component(kind="bar-chart", data=data, source_refs=source_refs)
+
+
+def test_donut_chart_accepts_sourced_whole_part_values():
+    component = Component(
+        kind="donut-chart",
+        data={
+            "total_label": "伙伴总数",
+            "unit": "家",
+            "items": [
+                {"label": "全额收款", "value": 8, "display": "8家"},
+                {"label": "部分收款", "value": 3, "display": "3家"},
+                {"label": "低于50%", "value": 19, "display": "19家"},
+            ],
+        },
+        source_refs=("src-collection",),
+    )
+
+    assert sum(item["value"] for item in component.data["items"]) == 30
+    assert component.source_refs == ("src-collection",)
+
+
+@pytest.mark.parametrize(
+    ("data", "source_refs", "message"),
+    [
+        (
+            {"items": [{"label": "唯一", "value": 1}]},
+            ("src-chart",),
+            "between 2 and 6",
+        ),
+        (
+            {
+                "items": [
+                    {"label": str(index), "value": index}
+                    for index in range(7)
+                ]
+            },
+            ("src-chart",),
+            "between 2 and 6",
+        ),
+        (
+            {
+                "items": [
+                    {"label": "布尔", "value": True},
+                    {"label": "正常", "value": 1},
+                ]
+            },
+            ("src-chart",),
+            "finite non-negative",
+        ),
+        (
+            {
+                "items": [
+                    {"label": "负值", "value": -1},
+                    {"label": "正常", "value": 1},
+                ]
+            },
+            ("src-chart",),
+            "finite non-negative",
+        ),
+        (
+            {
+                "items": [
+                    {"label": "无穷", "value": float("inf")},
+                    {"label": "正常", "value": 1},
+                ]
+            },
+            ("src-chart",),
+            "finite non-negative",
+        ),
+        (
+            {
+                "items": [
+                    {"label": "A", "value": 1},
+                    {"label": "B", "value": 2},
+                ]
+            },
+            (),
+            "requires source refs",
+        ),
+    ],
+)
+def test_donut_chart_rejects_invalid_or_unsourced_data(
+    data, source_refs, message
+):
+    with pytest.raises(ContractError, match=message):
+        Component(kind="donut-chart", data=data, source_refs=source_refs)
+
+
 @pytest.mark.parametrize(
     "src",
     ["https://example.com/a.png", "javascript:alert(1)", "file:///tmp/a.png"],

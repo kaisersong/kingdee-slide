@@ -20,6 +20,14 @@ def test_cover_allowlist_contains_no_content_components():
     assert forbidden.isdisjoint(KINGDEE_BRAND.allowed_components["cover"])
 
 
+def test_standard_content_allows_sourced_bar_chart_component():
+    assert "bar-chart" in KINGDEE_BRAND.allowed_components["content"]
+
+
+def test_standard_content_allows_sourced_donut_chart_component():
+    assert "donut-chart" in KINGDEE_BRAND.allowed_components["content"]
+
+
 def test_cover_identity_slots_include_meeting_group_and_edition():
     assert {"meeting_group", "edition"}.issubset(KINGDEE_BRAND.cover_identity_fields)
 

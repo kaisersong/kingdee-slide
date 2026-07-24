@@ -124,10 +124,9 @@ def render_deck(validated: ValidatedDeck) -> str:
 <div class="slide-counter sr-only" data-counter aria-live="polite">1 / {total}</div>
 <div class="progress-bar" data-progress aria-hidden="true"></div>
 <nav class="nav-dots" data-nav-dots aria-label="Slide navigation"></nav>
-<div class="edit-hotzone" data-edit-hotzone aria-hidden="true"></div>
 <div class="edit-actions">
-  <button class="edit-toggle" type="button" data-action="edit" aria-label="Toggle edit mode" aria-pressed="false">&#9998; Edit</button>
-  <button class="edit-save" type="button" data-action="save" aria-label="Save HTML"{save_attributes}>&#8595; Save</button>
+  <button class="edit-toggle" type="button" data-action="edit" aria-label="编辑" title="编辑" aria-pressed="false">&#9998;</button>
+  <button class="edit-save" type="button" data-action="save" aria-label="保存 HTML" title="保存 HTML"{save_attributes}>&#8595;</button>
 </div>
 <button id="present-btn" type="button" data-action="present" aria-label="Present" title="Present (F5)">&#9654;</button>
 <button id="present-exit" type="button" data-action="present-exit" aria-label="Exit presentation" title="Exit presentation">&#10005;</button>

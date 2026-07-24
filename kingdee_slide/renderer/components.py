@@ -70,14 +70,148 @@ def _render_metrics(
     __: IconUrls,
     ___: str,
 ) -> str:
+    values = _items(component)
+    count = len(values)
+    longest = max(
+        (
+            sum(
+                0.56 if ord(character) < 128 else 1.0
+                for character in str(item.get("value", ""))
+            )
+            for item in values
+        ),
+        default=0,
+    )
+    size = 58 if longest <= 8.2 else 50 if longest <= 10.2 else 40
     metrics = "".join(
         '<article class="metric" data-density-box>'
         f'<strong class="metric-value editable" data-type-role="heading">{_text(item.get("value", ""))}</strong>'
         f'<span class="metric-label editable" data-type-role="body">{_text(item.get("label", ""))}</span>'
         "</article>"
-        for item in _items(component)
+        for item in values
     )
-    return f'<div class="metric-grid">{metrics}</div>'
+    return (
+        f'<div class="metric-grid metrics-count-{count} metric-size-{size}" '
+        f'data-metric-count="{count}" data-metric-font-size="{size}">{metrics}</div>'
+    )
+
+
+def _render_bar_chart(
+    component: Component,
+    _: AssetUrl,
+    __: IconUrls,
+    ___: str,
+) -> str:
+    values = _items(component)
+    maximum = max((float(item["value"]) for item in values), default=0.0)
+    unit = str(component.data.get("unit", ""))
+    rows: list[str] = []
+    summaries: list[str] = []
+    for item in values:
+        value = float(item["value"])
+        ratio = round(value / maximum * 100) if maximum else 0
+        default_display = f"{value:g}{unit}"
+        display = str(item.get("display", default_display))
+        label = str(item["label"])
+        summaries.append(f"{label}：{display}")
+        rows.append(
+            '<div class="bar-chart-item" role="listitem" '
+            f'aria-label="{_text(label)}：{_text(display)}" data-density-box>'
+            '<div class="bar-chart-label-row">'
+            f'<span class="bar-chart-label editable" data-type-role="body">{_text(label)}</span>'
+            f'<strong class="bar-chart-value editable" data-type-role="heading">{_text(display)}</strong>'
+            '</div><div class="bar-chart-track" aria-hidden="true">'
+            f'<span class="bar-chart-fill" style="--bar-ratio: {ratio}%"></span>'
+            "</div></div>"
+        )
+    zero = (
+        '<p class="bar-chart-zero" data-type-role="body">全部为 0</p>'
+        if maximum == 0
+        else ""
+    )
+    summary = "；".join(summaries)
+    return (
+        f'<div class="bar-chart-list bar-chart-count-{len(values)}" '
+        f'role="img" aria-label="{_text(summary)}">'
+        f'<div class="bar-chart-items" role="list">{"".join(rows)}</div>{zero}</div>'
+    )
+
+
+_DONUT_COLORS = (
+    "#1771EB",
+    "#00A6D9",
+    "#F4B73B",
+    "#36A269",
+    "#6AA9FF",
+    "#8A98AD",
+)
+
+
+def _render_donut_chart(
+    component: Component,
+    _: AssetUrl,
+    __: IconUrls,
+    ___: str,
+) -> str:
+    items = _items(component)
+    unit = str(component.data.get("unit", ""))
+    total_label = str(component.data.get("total_label", "合计"))
+    values = [float(item["value"]) for item in items]
+    total = sum(values)
+    displays = [
+        str(item.get("display", f"{value:g}{unit}"))
+        for item, value in zip(items, values)
+    ]
+    summaries = [
+        f"{str(item['label'])}：{display}"
+        for item, display in zip(items, displays)
+    ]
+    summary = "；".join(summaries)
+
+    if total:
+        start = 0.0
+        segments: list[str] = []
+        for index, value in enumerate(values):
+            end = 100.0 if index == len(values) - 1 else start + value / total * 100
+            segments.append(
+                f"{_DONUT_COLORS[index]} {start:.3f}% {end:.3f}%"
+            )
+            start = end
+        plot_style = f"background: conic-gradient({', '.join(segments)})"
+        zero = ""
+    else:
+        plot_style = "background: #E8EEF7"
+        zero = (
+            '<span class="donut-chart-zero editable" '
+            'data-type-role="body">全部为 0</span>'
+        )
+
+    legend = "".join(
+        '<div class="donut-chart-legend-item" role="listitem" '
+        f'aria-label="{_text(summary_item)}" data-density-box>'
+        f'<span class="donut-chart-swatch" style="--donut-color: {_DONUT_COLORS[index]}" '
+        'aria-hidden="true"></span>'
+        f'<span class="donut-chart-legend-label editable" data-type-role="body">'
+        f'{_text(item["label"])}</span>'
+        f'<strong class="donut-chart-legend-value editable" data-type-role="heading">'
+        f"{_text(display)}</strong></div>"
+        for index, (item, display, summary_item) in enumerate(
+            zip(items, displays, summaries)
+        )
+    )
+    total_display = f"{total:g}{unit}"
+    return (
+        f'<div class="donut-chart" role="group" aria-label="{_text(summary)}" '
+        'data-density-box>'
+        f'<div class="donut-chart-plot" role="img" aria-label="{_text(summary)}" '
+        f'style="{plot_style}">'
+        '<div class="donut-chart-hole">'
+        f'<strong class="donut-chart-total editable" data-type-role="heading">'
+        f"{_text(total_display)}</strong>"
+        f'<span class="donut-chart-total-label editable" data-type-role="body">'
+        f"{_text(total_label)}</span>{zero}</div></div>"
+        f'<div class="donut-chart-legend" role="list">{legend}</div></div>'
+    )
 
 
 def _render_comparison(
@@ -120,7 +254,7 @@ def _render_sequence(
         for index, raw in enumerate(values, start=1)
         for item in [dict(raw) if isinstance(raw, dict) else {"title": raw}]
     )
-    return f'<div class="sequence">{steps}</div>'
+    return f'<div class="sequence sequence-count-{len(values)}">{steps}</div>'
 
 
 def _render_matrix(
@@ -290,6 +424,8 @@ RENDERERS = {
     "bullet-list": _render_bullet_list,
     "info-cards": _render_cards,
     "metrics": _render_metrics,
+    "bar-chart": _render_bar_chart,
+    "donut-chart": _render_donut_chart,
     "comparison": _render_comparison,
     "process": _render_sequence,
     "timeline": _render_sequence,

@@ -67,6 +67,14 @@ def test_group_contract_declares_surfaces_assets_classification_and_legal_notice
     assert brand.legal_notice["public_notice"]
 
 
+def test_group_content_allows_sourced_bar_chart_component():
+    assert "bar-chart" in contract.DEFAULT_BRAND.allowed_components["content"]
+
+
+def test_group_content_allows_sourced_donut_chart_component():
+    assert "donut-chart" in contract.DEFAULT_BRAND.allowed_components["content"]
+
+
 def test_v1_contract_retains_legacy_type_and_geometry_values():
     brand = contract.KINGDEE_STANDARD_V1
 

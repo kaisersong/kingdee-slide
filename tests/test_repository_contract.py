@@ -33,6 +33,8 @@ def test_optional_local_docs_link_never_enters_repository_contract():
         for path in ROOT.rglob(suffix)
         if ".git" not in path.parts
         and ".worktrees" not in path.parts
+        and ".governance-claims" not in path.parts
+        and ".governance-log" not in path.parts
         and "evals/work" not in path.as_posix()
     )
     assert not re.search(r"/Users/[^/]+/projects/mydocs", committed_text)

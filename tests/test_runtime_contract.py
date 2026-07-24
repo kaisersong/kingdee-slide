@@ -44,7 +44,7 @@ def test_runtime_uses_slide_creator_shared_shell():
     assert soup.select_one(".nav-dots[data-nav-dots]")
     assert soup.select_one("#present-btn[data-action='present']")
     assert soup.select_one("#present-exit[data-action='present-exit']")
-    assert soup.select_one(".edit-hotzone")
+    assert not soup.select_one(".edit-hotzone")
     assert soup.select_one(".edit-toggle[data-action='edit']")
     assert soup.select_one(".edit-save[data-action='save']")
 
@@ -56,7 +56,9 @@ def test_shared_shell_is_low_chrome_and_touch_accessible():
     assert ".nav-dots" in css
     assert ".nav-dot::before" in css
     assert "body:hover #present-btn" in css
-    assert "body.editing .edit-save" in css
+    assert ".edit-toggle, .edit-save { display: grid; width: 34px; height: 34px;" in css
+    assert ".edit-save { display: none; }" in css
+    assert "body.editing .edit-save { display: grid; }" in css
     assert "@media (pointer: coarse)" in css
     assert 'body[data-export-progress="false"] .nav-dots' in css
     assert 'body[data-export-progress="false"] #present-btn' in css
@@ -87,7 +89,7 @@ def test_runtime_has_accessible_controls_but_no_export_button():
     soup = BeautifulSoup(rendered_html(), "html.parser")
     labels = {button.get("aria-label") for button in soup.select("button")}
 
-    assert {"Present", "Exit presentation", "Toggle edit mode", "Save HTML"}.issubset(labels)
+    assert {"Present", "Exit presentation", "编辑", "保存 HTML"}.issubset(labels)
     assert "Previous slide" not in labels
     assert "Next slide" not in labels
     assert not soup.select('[data-action="export"]')
@@ -95,6 +97,20 @@ def test_runtime_has_accessible_controls_but_no_export_button():
     present_counter = soup.select_one('[data-present-counter]')
     assert present_counter.get("aria-hidden") == "true"
     assert not present_counter.has_attr("aria-live")
+
+
+def test_edit_button_is_directly_visible_icon_only_and_save_starts_hidden():
+    soup = BeautifulSoup(rendered_html(), "html.parser")
+    edit = soup.select_one('[data-action="edit"]')
+    save = soup.select_one('[data-action="save"]')
+
+    assert edit.get_text(strip=True) == "✎"
+    assert edit["title"] == "编辑"
+    assert save.get_text(strip=True) == "↓"
+    assert save["title"] == "保存 HTML"
+    script = soup.script.get_text()
+    assert "toggle.textContent = editing ? '✓' : '✎';" in script
+    assert "data-edit-hotzone" not in script
 
 
 def test_runtime_updates_shared_shell_and_supports_touch_exit():

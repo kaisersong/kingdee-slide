@@ -10,6 +10,14 @@ from kingdee_slide.ir import Component, SourceTrace
 from .model import StandardModel, StandardSection, StandardSlideSpec
 
 
+def _normalize_source_trace(raw: Mapping[str, Any]) -> SourceTrace:
+    trace = dict(raw)
+    if trace.get("transform") == "condense":
+        trace["transform"] = "summarize"
+        trace["legacy_transform"] = "condense"
+    return SourceTrace.from_dict(trace)
+
+
 def normalize_standard(
     raw: Mapping[str, Any],
     source_context: Mapping[str, Any] | None = None,
@@ -56,7 +64,7 @@ def normalize_standard(
                 slides=slides,
             )
         )
-    legal = raw.get("legal", False)
+    legal = raw.get("legal", brand.id == "group-standard-2024")
     if not isinstance(legal, bool):
         raise ContractError("standard legal must be a boolean")
     return StandardModel(
@@ -65,7 +73,7 @@ def normalize_standard(
         closing=dict(raw.get("closing", {})),
         legal=legal,
         source_trace=tuple(
-            SourceTrace.from_dict(trace) for trace in raw.get("source_trace", [])
+            _normalize_source_trace(trace) for trace in raw.get("source_trace", [])
         ),
         normalization_report=classification_report,
     )

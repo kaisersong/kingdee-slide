@@ -39,6 +39,8 @@ _CONTENT_COMPONENTS_V1 = frozenset(
         "bullet-list",
         "info-cards",
         "metrics",
+        "bar-chart",
+        "donut-chart",
         "comparison",
         "process",
         "timeline",

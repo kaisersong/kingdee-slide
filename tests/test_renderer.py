@@ -4,7 +4,10 @@ import pytest
 from bs4 import BeautifulSoup
 
 from kingdee_slide.ir import Component, KingdeeDeck, Slide
+from kingdee_slide.renderer.components import render_component
 from kingdee_slide.renderer.html import render_deck
+from kingdee_slide.renderer.styles import render_styles
+from kingdee_slide.brand.contract import DEFAULT_BRAND
 from kingdee_slide.scenarios.meeting_report import MEETING_REPORT_SCENARIO
 from kingdee_slide.scenarios.standard import STANDARD_SCENARIO
 from kingdee_slide.validation.ir import validate_deck_or_raise
@@ -190,3 +193,142 @@ def test_content_components_render_without_empty_grid_slots():
     assert len(content.select("[data-component-role]")) == 2
     assert not content.select(".empty-card, [data-empty-slot]")
     assert content["data-layout"] == "two-column"
+
+
+def test_six_metrics_render_as_stable_three_by_two_grid_with_one_font_size():
+    component = Component(
+        kind="metrics",
+        data={
+            "items": [
+                {"label": "已签约伙伴数", "value": "30家"},
+                {"label": "总订单金额", "value": "1,515万元"},
+                {"label": "总收款金额", "value": "670万元"},
+                {"label": "整体收款率", "value": "44.2%"},
+                {"label": "正式许可开通", "value": "105个"},
+                {"label": "临时许可开通", "value": "13个"},
+            ]
+        },
+    )
+
+    rendered = render_component(component, lambda _: "", lambda *_: ("", ""), "light")
+    soup = BeautifulSoup(rendered, "html.parser")
+    grid = soup.select_one(".metric-grid")
+    css = render_styles(DEFAULT_BRAND)
+
+    assert {"metrics-count-6", "metric-size-58"}.issubset(grid.get("class", []))
+    assert grid["data-metric-count"] == "6"
+    assert grid["data-metric-font-size"] == "58"
+    assert len(grid.select(".metric-value")) == 6
+    assert ".metrics-count-5, .metrics-count-6 { grid-template-columns: repeat(3, minmax(0, 1fr));" in css
+    assert ".metric-value { color: var(--kd-blue); font-size: inherit; line-height: 1; white-space: nowrap;" in css
+
+
+def test_bar_chart_renders_ratios_accessible_values_and_all_zero_state():
+    sourced = ("src-chart",)
+    chart = Component(
+        kind="bar-chart",
+        data={
+            "unit": "家",
+            "items": [
+                {"label": "ISV", "value": 18, "display": "18家"},
+                {"label": "渠道", "value": 9},
+                {"label": "生态", "value": 0},
+            ],
+        },
+        source_refs=sourced,
+    )
+    zero_chart = Component(
+        kind="bar-chart",
+        data={
+            "unit": "家",
+            "items": [
+                {"label": "ISV", "value": 0},
+                {"label": "渠道", "value": 0},
+            ],
+        },
+        source_refs=sourced,
+    )
+
+    rendered = BeautifulSoup(
+        render_component(chart, lambda _: "", lambda *_: ("", ""), "light"),
+        "html.parser",
+    )
+    zero_rendered = BeautifulSoup(
+        render_component(zero_chart, lambda _: "", lambda *_: ("", ""), "light"),
+        "html.parser",
+    )
+
+    assert rendered.select_one(".bar-chart-list[role='img']")
+    assert [item["aria-label"] for item in rendered.select("[role='listitem']")] == [
+        "ISV：18家",
+        "渠道：9家",
+        "生态：0家",
+    ]
+    assert [
+        fill["style"] for fill in rendered.select(".bar-chart-fill")
+    ] == [
+        "--bar-ratio: 100%",
+        "--bar-ratio: 50%",
+        "--bar-ratio: 0%",
+    ]
+    assert not rendered.select(".bar-chart-zero")
+    assert zero_rendered.select_one(".bar-chart-zero").get_text(strip=True) == "全部为 0"
+
+
+def test_donut_chart_renders_total_segments_legend_and_all_zero_state():
+    sourced = ("src-collection",)
+    chart = Component(
+        kind="donut-chart",
+        data={
+            "total_label": "伙伴总数",
+            "unit": "家",
+            "items": [
+                {"label": "全额收款", "value": 8, "display": "8家"},
+                {"label": "部分收款", "value": 3, "display": "3家"},
+                {"label": "低于50%", "value": 19, "display": "19家"},
+            ],
+        },
+        source_refs=sourced,
+    )
+    zero_chart = Component(
+        kind="donut-chart",
+        data={
+            "total_label": "伙伴总数",
+            "unit": "家",
+            "items": [
+                {"label": "全额收款", "value": 0},
+                {"label": "部分收款", "value": 0},
+            ],
+        },
+        source_refs=sourced,
+    )
+
+    rendered = BeautifulSoup(
+        render_component(chart, lambda _: "", lambda *_: ("", ""), "light"),
+        "html.parser",
+    )
+    zero_rendered = BeautifulSoup(
+        render_component(zero_chart, lambda _: "", lambda *_: ("", ""), "light"),
+        "html.parser",
+    )
+
+    group = rendered.select_one(".donut-chart[role='group'][data-density-box]")
+    plot = rendered.select_one(".donut-chart-plot[role='img']")
+    assert group
+    assert "全额收款：8家" in group["aria-label"]
+    assert "conic-gradient(" in plot["style"]
+    assert rendered.select_one(".donut-chart-total").get_text(strip=True) == "30家"
+    assert rendered.select_one(".donut-chart-total-label").get_text(
+        strip=True
+    ) == "伙伴总数"
+    assert [item["aria-label"] for item in rendered.select("[role='listitem']")] == [
+        "全额收款：8家",
+        "部分收款：3家",
+        "低于50%：19家",
+    ]
+    assert zero_rendered.select_one(".donut-chart-zero").get_text(
+        strip=True
+    ) == "全部为 0"
+    assert "conic-gradient(" not in zero_rendered.select_one(
+        ".donut-chart-plot"
+    )["style"]

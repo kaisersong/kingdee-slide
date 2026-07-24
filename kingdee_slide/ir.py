@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
@@ -14,6 +15,8 @@ COMPONENT_FIELDS: dict[str, frozenset[str]] = {
     "bullet-list": frozenset({"items"}),
     "info-cards": frozenset({"items"}),
     "metrics": frozenset({"items"}),
+    "bar-chart": frozenset({"items", "unit"}),
+    "donut-chart": frozenset({"items", "unit", "total_label"}),
     "comparison": frozenset({"items", "left", "right"}),
     "process": frozenset({"steps"}),
     "timeline": frozenset({"items"}),
@@ -161,6 +164,39 @@ def _validate_component_payload(kind: str, payload: Mapping[str, Any]) -> None:
     if kind == "metrics":
         _validate_item_array(payload.get("items"), "metrics.items", required_value=True)
         return
+    if kind in {"bar-chart", "donut-chart"}:
+        items = payload.get("items")
+        maximum_items = 8 if kind == "bar-chart" else 6
+        if not isinstance(items, list) or not 2 <= len(items) <= maximum_items:
+            raise ContractError(
+                f"{kind}.items must contain between 2 and {maximum_items} items"
+            )
+        if "unit" in payload:
+            _require_text(payload["unit"], f"{kind}.unit", allow_empty=True)
+        if "total_label" in payload:
+            _require_text(
+                payload["total_label"], f"{kind}.total_label", allow_empty=True
+            )
+        for index, raw_item in enumerate(items):
+            path = f"{kind}.items[{index}]"
+            item = _validate_object(
+                raw_item,
+                path,
+                allowed=frozenset({"label", "value", "display"}),
+                required=frozenset({"label", "value"}),
+            )
+            _require_text(item["label"], f"{path}.label")
+            value = item["value"]
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(float(value))
+                or value < 0
+            ):
+                raise ContractError(f"{path}.value must be a finite non-negative number")
+            if "display" in item:
+                _require_text(item["display"], f"{path}.display")
+        return
     if kind in {"process", "timeline"}:
         key = "steps" if kind == "process" else "items"
         _validate_item_array(payload.get(key), f"{kind}.{key}", required_title=True)
@@ -296,6 +332,8 @@ class Component:
             raise ContractError(f"unknown field for {self.kind}: {sorted(unknown)[0]}")
         _reject_nested_injection(payload, root=True)
         _validate_component_payload(self.kind, payload)
+        if self.kind in {"bar-chart", "donut-chart"} and not self.source_refs:
+            raise ContractError(f"{self.kind} requires source refs")
         if self.kind == "image" and "src" in payload:
             from kingdee_slide.media import (
                 is_canonical_media_reference,

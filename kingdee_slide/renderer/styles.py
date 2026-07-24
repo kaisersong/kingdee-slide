@@ -90,18 +90,56 @@ button, input, textarea {{ font: inherit; }}
 .bullet-list {{ width: 100%; min-height: 240px; margin: 0; padding: 30px 40px 30px 62px; background: var(--kd-card); font-size: var(--type-body); line-height: 1.55; }}
 .bullet-list li + li {{ margin-top: 16px; }}
 .card-grid, .metric-grid, .comparison-grid, .matrix-grid {{ width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 18px; }}
+.metric-grid {{ grid-auto-rows: minmax(0, 1fr); }}
+.metrics-count-1 {{ grid-template-columns: 1fr; }}
+.metrics-count-2 {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+.metrics-count-3 {{ grid-template-columns: repeat(3, minmax(0, 1fr)); }}
+.metrics-count-4 {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+.metrics-count-5, .metrics-count-6 {{ grid-template-columns: repeat(3, minmax(0, 1fr)); }}
+.metric-size-58 {{ font-size: 58px; }}
+.metric-size-50 {{ font-size: 50px; }}
+.metric-size-40 {{ font-size: 40px; }}
 .info-card, .metric, .comparison-column, .matrix-cell {{ min-height: 100%; padding: 32px 34px; border: 1px solid var(--kd-border); background: var(--kd-card); border-radius: 6px; }}
 .info-card, .comparison-column, .matrix-cell {{ display: flex; flex-direction: column; justify-content: center; }}
 .info-card h3, .comparison-column h3, .matrix-cell h3 {{ margin: 0 0 14px; font-size: var(--type-heading); }}
 .info-card p, .comparison-column p, .matrix-cell p {{ margin: 0; font-size: var(--type-body); line-height: 1.5; }}
-.metric {{ display: flex; flex-direction: column; justify-content: center; min-height: 320px; }}
-.metric-value {{ color: var(--kd-blue); font-size: 58px; line-height: 1; }}
+.metric {{ display: flex; flex-direction: column; justify-content: center; min-height: 0; }}
+.metric-value {{ color: var(--kd-blue); font-size: inherit; line-height: 1; white-space: nowrap; word-break: keep-all; overflow-wrap: normal; }}
 .metric-label {{ margin-top: 18px; color: var(--kd-muted); font-size: var(--type-body); }}
+.bar-chart-list {{ width: 100%; height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 12px; }}
+.bar-chart-items {{ min-height: 0; flex: 1 1 auto; display: grid; grid-auto-rows: minmax(0, 1fr); gap: 12px; }}
+.bar-chart-item {{ min-height: 0; display: grid; align-content: center; gap: 8px; padding: 12px 22px; border: 1px solid var(--kd-border); border-radius: 6px; background: var(--kd-card); }}
+.bar-chart-label-row {{ display: flex; align-items: baseline; justify-content: space-between; gap: 24px; }}
+.bar-chart-label {{ min-width: 0; font-size: var(--type-body); }}
+.bar-chart-value {{ color: var(--kd-blue); font-size: var(--type-heading); white-space: nowrap; }}
+.bar-chart-track {{ height: 18px; overflow: hidden; border-radius: 4px; background: #E8EEF7; }}
+.bar-chart-fill {{ display: block; width: var(--bar-ratio); height: 100%; background: var(--kd-blue); }}
+.bar-chart-zero {{ margin: 4px 0 0; color: var(--kd-muted); font-size: var(--type-body); text-align: center; }}
+.bar-chart-count-6 .bar-chart-items, .bar-chart-count-7 .bar-chart-items, .bar-chart-count-8 .bar-chart-items {{ gap: 6px; }}
+.bar-chart-count-6 .bar-chart-item, .bar-chart-count-7 .bar-chart-item, .bar-chart-count-8 .bar-chart-item {{ gap: 4px; padding: 4px 16px; }}
+.bar-chart-count-6 .bar-chart-track, .bar-chart-count-7 .bar-chart-track, .bar-chart-count-8 .bar-chart-track {{ height: 10px; }}
+.component.donut-chart > .donut-chart {{ width: 100%; height: 100%; min-height: 0; display: grid; grid-template-columns: minmax(300px, .9fr) minmax(0, 1.1fr); align-items: center; gap: 48px; padding: 28px 44px; border: 1px solid var(--kd-border); border-radius: 6px; background: var(--kd-card); }}
+.donut-chart-plot {{ position: relative; display: grid; place-items: center; width: min(100%, 360px); min-width: 280px; aspect-ratio: 1; justify-self: center; border-radius: 50%; }}
+.donut-chart-hole {{ width: 58%; aspect-ratio: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 50%; background: var(--kd-white); box-shadow: 0 0 0 1px rgba(16,34,63,.05); text-align: center; }}
+.donut-chart-total {{ color: var(--kd-blue); font-size: 48px; line-height: 1; white-space: nowrap; }}
+.donut-chart-total-label {{ margin-top: 14px; color: var(--kd-muted); font-size: var(--type-body); }}
+.donut-chart-zero {{ margin-top: 8px; color: var(--kd-muted); font-size: var(--type-body); }}
+.donut-chart-legend {{ min-width: 0; display: grid; gap: 14px; }}
+.donut-chart-legend-item {{ min-width: 0; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 20px 22px; border-bottom: 1px solid var(--kd-border); }}
+.donut-chart-swatch {{ width: 14px; height: 14px; border-radius: 2px; background: var(--donut-color); }}
+.donut-chart-legend-label {{ min-width: 0; font-size: var(--type-body); }}
+.donut-chart-legend-value {{ color: var(--kd-text); font-size: var(--type-heading); white-space: nowrap; }}
 .sequence {{ width: 100%; display: grid; gap: 14px; }}
 .sequence-step {{ display: grid; grid-template-columns: 58px 1fr; gap: 22px; align-items: center; padding: 26px 28px; background: var(--kd-card); border-radius: 6px; }}
 .sequence-index {{ color: var(--kd-blue); font-size: var(--type-label); font-weight: 700; }}
 .sequence-step h3 {{ margin: 0 0 4px; font-size: var(--type-heading); }}
 .sequence-step p {{ margin: 0; font-size: var(--type-body); line-height: 1.45; }}
+.content-area[data-layout="wide"] .process .sequence {{ height: 100%; min-height: 0; grid-auto-rows: minmax(0, 1fr); }}
+.content-area[data-layout="wide"] .process .sequence-count-2 {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+.content-area[data-layout="wide"] .process .sequence-count-3 {{ grid-template-columns: repeat(3, minmax(0, 1fr)); }}
+.content-area[data-layout="wide"] .process .sequence-count-4 {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+.content-area[data-layout="wide"] .process .sequence-count-5, .content-area[data-layout="wide"] .process .sequence-count-6 {{ grid-template-columns: repeat(3, minmax(0, 1fr)); }}
+.content-area[data-layout="wide"] .process .sequence-count-2 .sequence-step, .content-area[data-layout="wide"] .process .sequence-count-3 .sequence-step, .content-area[data-layout="wide"] .process .sequence-count-4 .sequence-step, .content-area[data-layout="wide"] .process .sequence-count-5 .sequence-step, .content-area[data-layout="wide"] .process .sequence-count-6 .sequence-step {{ min-height: 0; grid-template-columns: 1fr; align-content: center; text-align: center; }}
 .content-area[data-layout="wide"] .timeline .sequence {{ grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }}
 .content-area[data-layout="wide"] .timeline .sequence-step {{ grid-template-columns: 1fr; align-content: center; text-align: center; }}
 .quote {{ width: 100%; min-height: 320px; margin: 0; padding: 42px 50px; border-left: 6px solid var(--kd-gold); background: var(--kd-card); }}
@@ -114,7 +152,7 @@ button, input, textarea {{ font: inherit; }}
 .video-block video {{ width: 100%; height: 100%; min-height: 0; object-fit: contain; background: #000000; }}
 .video-block figcaption {{ color: var(--kd-muted); font-size: 16px; text-align: center; }}
 .simple-table {{ width: 100%; height: 100%; border-collapse: collapse; align-self: stretch; font-size: var(--type-body); }}
-.simple-table th, .simple-table td {{ padding: 14px 16px; border: 1px solid var(--kd-border); text-align: left; }}
+.simple-table th, .simple-table td {{ padding: 10px 14px; border: 1px solid var(--kd-border); line-height: 1.25; text-align: left; }}
 .simple-table th {{ color: white; background: var(--kd-blue); }}
 .simple-table tbody tr:nth-child(even) {{ background: #EAF4FF; }}
 .cover, .closing, .section {{ color: white; background-size: cover; background-position: center; background-repeat: no-repeat; }}
@@ -172,10 +210,10 @@ button, input, textarea {{ font: inherit; }}
 .nav-dot::before {{ position: absolute; top: 50%; left: 50%; width: 6px; height: 6px; border-radius: 999px; background: rgba(147,197,253,.62); content: ""; transform: translate(-50%,-50%); transition: width .2s ease, background .2s ease; }}
 .nav-dot[aria-current="step"]::before {{ width: 28px; background: var(--kd-blue); }}
 .nav-dot:focus-visible {{ outline: 2px solid white; outline-offset: 1px; box-shadow: 0 0 0 4px rgba(42,113,236,.62); }}
-.edit-hotzone {{ position: fixed; z-index: 24; top: 0; left: 0; width: 80px; height: 80px; cursor: pointer; }}
-.edit-actions {{ position: fixed; z-index: 25; top: 16px; left: 16px; display: flex; gap: 6px; pointer-events: none; }}
-.edit-toggle, .edit-save {{ min-height: 34px; padding: 6px 14px; border: 1px solid rgba(42,113,236,.24); border-radius: 17px; color: var(--kd-muted); background: rgba(255,255,255,.92); box-shadow: 0 2px 12px rgba(16,34,63,.12); cursor: pointer; font: 600 12px/1.2 var(--kd-font); opacity: 0; pointer-events: none; transition: opacity .2s ease, background .2s ease, color .2s ease; }}
-.edit-toggle.show, body.editing .edit-toggle, body.editing .edit-save {{ opacity: 1; pointer-events: auto; }}
+.edit-actions {{ position: fixed; z-index: 25; left: 12px; bottom: 12px; display: flex; gap: 6px; pointer-events: auto; }}
+.edit-toggle, .edit-save {{ display: grid; width: 34px; height: 34px; padding: 0; place-items: center; border: 1px solid rgba(42,113,236,.24); border-radius: 50%; color: var(--kd-muted); background: rgba(255,255,255,.94); box-shadow: 0 2px 12px rgba(16,34,63,.12); cursor: pointer; font: 700 18px/1 var(--kd-font); opacity: 1; pointer-events: auto; transition: background .2s ease, color .2s ease; }}
+.edit-save {{ display: none; }}
+body.editing .edit-save {{ display: grid; }}
 body.editing .edit-toggle {{ color: white; border-color: var(--kd-blue); background: var(--kd-blue); }}
 #present-btn, #present-exit {{ position: fixed; z-index: 25; display: grid; width: 44px; height: 44px; padding: 0; place-items: center; border: 1.5px solid rgba(42,113,236,.22); border-radius: 50%; color: rgba(16,34,63,.72); background: rgba(255,255,255,.86); box-shadow: 0 3px 16px rgba(16,34,63,.14); cursor: pointer; font-size: 16px; opacity: 0; pointer-events: none; transition: opacity .2s ease, background .2s ease; }}
 #present-btn {{ right: 12px; bottom: 18px; }}
@@ -183,13 +221,12 @@ body:hover #present-btn, #present-btn:focus-visible {{ opacity: 1; pointer-event
 #present-btn:hover {{ background: white; }}
 #present-exit {{ top: 16px; right: 16px; color: white; border-color: rgba(255,255,255,.3); background: rgba(16,34,63,.72); }}
 #present-counter {{ display: none; position: fixed; z-index: 25; left: 50%; bottom: 20px; color: rgba(255,255,255,.55); transform: translateX(-50%); font: 600 11px/1 var(--kd-font); }}
-body[data-export-progress="false"] .nav-dots, body[data-export-progress="false"] .progress-bar, body[data-export-progress="false"] .edit-hotzone, body[data-export-progress="false"] .edit-actions, body[data-export-progress="false"] #present-btn, body[data-export-progress="false"] #present-exit, body[data-export-progress="false"] #present-counter {{ display: none !important; }}
-body.presenting .nav-dots, body.presenting .progress-bar, body.presenting .edit-hotzone, body.presenting .edit-actions, body.presenting #present-btn {{ display: none !important; }}
+body[data-export-progress="false"] .nav-dots, body[data-export-progress="false"] .progress-bar, body[data-export-progress="false"] .edit-actions, body[data-export-progress="false"] #present-btn, body[data-export-progress="false"] #present-exit, body[data-export-progress="false"] #present-counter {{ display: none !important; }}
+body.presenting .nav-dots, body.presenting .progress-bar, body.presenting .edit-actions, body.presenting #present-btn {{ display: none !important; }}
 body.presenting #present-counter {{ display: block; }}
 body.presenting.present-controls-visible #present-exit {{ opacity: 1; pointer-events: auto; }}
 body.editing .editable {{ outline: 1px dashed rgba(42,113,236,.7); outline-offset: 3px; }}
 @media (pointer: coarse), (hover: none) {{
   #present-btn {{ opacity: .68; pointer-events: auto; }}
-  .edit-toggle {{ opacity: .68; pointer-events: auto; }}
 }}
 """.strip()

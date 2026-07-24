@@ -98,6 +98,208 @@ def test_intentionally_underused_content_is_rejected(tmp_path):
     assert "element_overlap" in result.report.codes
 
 
+def test_browser_qa_detects_hidden_leaf_text_clipping(tmp_path):
+    source = tmp_path / "standard.yaml"
+    output = tmp_path / "clipped.html"
+    write_standard_input(source)
+    generated = generate_file(
+        "standard", source, output, browser_runner=passing_browser_runner
+    )
+    assert generated.ok
+    output.write_text(
+        output.read_text(encoding="utf-8").replace(
+            "</style>",
+            ".statement-text{width:120px!important;height:28px!important;"
+            "overflow:hidden!important}</style>",
+            1,
+        ),
+        encoding="utf-8",
+    )
+
+    result = run_browser_qa(output, viewports=[(1280, 720)])
+
+    assert not result.ok
+    assert "text_paint_overflow" in result.report.codes
+
+
+def test_browser_qa_detects_wrapped_metric_value(tmp_path):
+    source = tmp_path / "metrics.yaml"
+    output = tmp_path / "metrics.html"
+    write_standard_input(source)
+    payload = yaml.safe_load(source.read_text(encoding="utf-8"))
+    payload["sections"][0]["slides"][0]["components"] = [
+        {
+            "kind": "metrics",
+            "data": {
+                "items": [
+                    {"label": "总订单金额", "value": "1,515万元"},
+                    {"label": "总收款金额", "value": "670万元"},
+                ]
+            },
+        }
+    ]
+    source.write_text(
+        yaml.safe_dump(payload, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+    generated = generate_file(
+        "standard", source, output, browser_runner=passing_browser_runner
+    )
+    assert generated.ok
+    output.write_text(
+        output.read_text(encoding="utf-8").replace(
+            "</style>",
+            ".metric-value{width:72px!important;white-space:normal!important;"
+            "word-break:break-all!important}</style>",
+            1,
+        ),
+        encoding="utf-8",
+    )
+
+    result = run_browser_qa(output, viewports=[(1280, 720)])
+
+    assert not result.ok
+    assert "metric_value_wrap" in result.report.codes
+
+
+def test_browser_qa_detects_text_overlap_inside_one_component(tmp_path):
+    source = tmp_path / "cards.yaml"
+    output = tmp_path / "cards.html"
+    write_standard_input(source)
+    payload = yaml.safe_load(source.read_text(encoding="utf-8"))
+    payload["sections"][0]["slides"][0]["components"] = [
+        {
+            "kind": "info-cards",
+            "data": {
+                "items": [
+                    {
+                        "title": "签约结果",
+                        "text": "重点伙伴签约与回款同步推进",
+                    }
+                ]
+            },
+        }
+    ]
+    source.write_text(
+        yaml.safe_dump(payload, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+    generated = generate_file(
+        "standard", source, output, browser_runner=passing_browser_runner
+    )
+    assert generated.ok
+    output.write_text(
+        output.read_text(encoding="utf-8").replace(
+            "</style>",
+            ".info-card{position:relative!important}"
+            ".info-card h3,.info-card p{position:absolute!important;"
+            "left:48px!important;top:160px!important;margin:0!important}</style>",
+            1,
+        ),
+        encoding="utf-8",
+    )
+
+    result = run_browser_qa(output, viewports=[(1280, 720)])
+
+    assert not result.ok
+    assert "text_paint_overlap" in result.report.codes
+
+
+def test_bar_chart_and_four_step_process_fill_content_without_overflow(tmp_path):
+    source = tmp_path / "visuals.yaml"
+    output = tmp_path / "visuals.html"
+    write_standard_input(source)
+    payload = yaml.safe_load(source.read_text(encoding="utf-8"))
+    payload["sections"][0]["slides"] = [
+        {
+            "title": "收款伙伴分层",
+            "source_refs": ["src-visuals"],
+            "components": [
+                {
+                    "kind": "bar-chart",
+                    "source_refs": ["src-visuals"],
+                    "data": {
+                        "unit": "家",
+                        "items": [
+                            {"label": "全额收款", "value": 8},
+                            {"label": "部分收款", "value": 3},
+                            {"label": "低于50%", "value": 19},
+                        ],
+                    },
+                }
+            ],
+        },
+        {
+            "title": "四项重点形成闭环",
+            "source_refs": ["src-visuals"],
+            "components": [
+                {
+                    "kind": "process",
+                    "source_refs": ["src-visuals"],
+                    "data": {
+                        "steps": [
+                            {"title": "催收", "text": "跟踪低收款伙伴"},
+                            {"title": "激活", "text": "加强技术赋能"},
+                            {"title": "标杆", "text": "打造行业案例"},
+                            {"title": "转化", "text": "推进高潜签约"},
+                        ]
+                    },
+                }
+            ],
+        },
+        {
+            "title": "30家伙伴形成三个互斥收款分层",
+            "source_refs": ["src-visuals"],
+            "components": [
+                {
+                    "kind": "donut-chart",
+                    "source_refs": ["src-visuals"],
+                    "data": {
+                        "total_label": "伙伴总数",
+                        "unit": "家",
+                        "items": [
+                            {"label": "全额收款", "value": 8},
+                            {"label": "部分收款", "value": 3},
+                            {"label": "低于50%", "value": 19},
+                        ],
+                    },
+                }
+            ],
+        },
+    ]
+    payload["source_trace"] = [
+        {
+            "id": "src-visuals",
+            "field_path": "sections[0].slides",
+            "source_excerpt": "收款伙伴分层与后续四项重点。",
+            "transform": "summarize",
+        }
+    ]
+    source.write_text(
+        yaml.safe_dump(payload, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+    generated = generate_file(
+        "standard", source, output, browser_runner=passing_browser_runner
+    )
+    assert generated.ok, generated.report.to_dict()
+
+    result = run_browser_qa(output, viewports=[(1280, 720)])
+    visual_slides = [
+        slide
+        for slide in result.slides
+        if {"bar-chart", "donut-chart", "process"}.intersection(
+            slide.component_roles
+        )
+    ]
+
+    assert result.ok, result.report.to_dict()
+    assert all(not slide.overflow for slide in visual_slides)
+    assert all(
+        slide.occupancy >= result.occupancy_threshold for slide in visual_slides
+    )
+
+
 def test_browser_qa_checks_interactive_target_guard_without_global_editing(tmp_path):
     source = tmp_path / "standard.yaml"
     output = tmp_path / "unguarded.html"
@@ -187,6 +389,33 @@ def test_browser_qa_keeps_v1_body_floor_at_18px(tmp_path):
             "body"
         ]
     ) == 18
+
+
+def test_browser_qa_keeps_title_floor_for_v1_closing_with_visible_title(tmp_path):
+    source = tmp_path / "v1-closing.yaml"
+    output = tmp_path / "v1-closing.html"
+    write_standard_input(source)
+    payload = yaml.safe_load(source.read_text(encoding="utf-8"))
+    payload["metadata"]["brand_profile"] = "kingdee-standard-v1"
+    payload["legal"] = False
+    source.write_text(
+        yaml.safe_dump(payload, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+    generated = generate_file(
+        "standard", source, output, browser_runner=passing_browser_runner
+    )
+    assert generated.ok, generated.report.to_dict()
+    output.write_text(
+        output.read_text(encoding="utf-8").replace(
+            "</style>", ".closing-title{font-size:10px!important}</style>", 1
+        ),
+        encoding="utf-8",
+    )
+
+    result = run_browser_qa(output, viewports=[(1280, 720)])
+
+    assert "title_type_floor" in result.report.codes
 
 
 def test_browser_qa_rejects_nonwhite_text_on_dark_surface(tmp_path):

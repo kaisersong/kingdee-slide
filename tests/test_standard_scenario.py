@@ -4,6 +4,7 @@ from pathlib import Path
 
 from kingdee_slide.renderer.html import render_deck
 from kingdee_slide.scenarios.standard import STANDARD_SCENARIO, build_deck
+from kingdee_slide.scenarios.standard.normalize import normalize_standard
 from kingdee_slide.validation.ir import validate_deck_or_raise
 
 
@@ -54,6 +55,7 @@ def standard_input(section_count=2):
         },
         "sections": sections[:section_count],
         "closing": {"title": "谢谢", "subtitle": "共创 AI 原生管理新世界"},
+        "legal": False,
     }
 
 
@@ -186,3 +188,20 @@ def test_standard_deck_renders_through_shared_validator_and_renderer():
     assert 'data-scenario="standard"' in html
     assert "增长来自三大战役" in html
     assert 'data-component-role="metrics"' in html
+
+
+def test_standard_legacy_condense_maps_to_canonical_trace():
+    raw = standard_input(section_count=1)
+    raw["source_trace"] = [
+        {
+            "id": "src-legacy",
+            "field_path": "sections[0].slides[0]",
+            "source_excerpt": "旧版标准场景来源摘要。",
+            "transform": "condense",
+        }
+    ]
+
+    model = normalize_standard(raw)
+
+    assert model.source_trace[0].transform == "summarize"
+    assert model.source_trace[0].legacy_transform == "condense"

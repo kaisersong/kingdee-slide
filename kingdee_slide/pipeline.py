@@ -22,7 +22,7 @@ from kingdee_slide.errors import (
     ScenarioNotFoundError,
 )
 from kingdee_slide.io import load_structured, write_json_atomic
-from kingdee_slide.ir import KingdeeDeck, Slide
+from kingdee_slide.ir import Component, KingdeeDeck, Slide
 from kingdee_slide.media import (
     BUNDLE_RE,
     MediaBundlePlan,
@@ -55,9 +55,20 @@ STRICT_ESCALATION_CODES = {
 SUPPORTED_SCENARIOS = frozenset({"standard", "meeting-report"})
 SUPPORTED_POLICY_VERSION = "1"
 GEOMETRY_RETRY_CODES = frozenset(
-    {"occupancy_underuse", "browser_overflow", "element_overlap", "empty_grid_slot"}
+    {
+        "occupancy_underuse",
+        "browser_overflow",
+        "element_overlap",
+        "empty_grid_slot",
+        "metric_value_wrap",
+        "text_paint_overflow",
+    }
 )
-MAX_LAYOUT_RETRY_ROUNDS = 2
+SINGLE_COMPONENT_RETRY_CODES = frozenset(
+    {"browser_overflow", "metric_value_wrap", "text_paint_overflow"}
+)
+MAX_LAYOUT_RETRY_ROUNDS = 3
+GLOBAL_RETRY_TARGET = "*"
 
 
 @dataclass(frozen=True)
@@ -234,11 +245,17 @@ def _path_contract_report(
     return ValidationReport()
 
 
-def _geometry_retry_slide_ids(report: ValidationReport) -> set[str] | None:
+def _geometry_retry_targets(
+    report: ValidationReport,
+) -> dict[str, set[str]] | None:
     fatal_codes = {issue.code for issue in report.fatal}
     if not fatal_codes or not fatal_codes.issubset(GEOMETRY_RETRY_CODES):
         return None
-    return {issue.slide_id for issue in report.fatal if issue.slide_id}
+    targets: dict[str, set[str]] = {}
+    for issue in report.fatal:
+        key = issue.slide_id or GLOBAL_RETRY_TARGET
+        targets.setdefault(key, set()).add(issue.code)
+    return targets
 
 
 def _split_slide(slide: Slide) -> tuple[Slide, ...]:
@@ -255,17 +272,69 @@ def _split_slide(slide: Slide) -> tuple[Slide, ...]:
     )
 
 
+def _split_single_component_slide(slide: Slide) -> tuple[Slide, ...]:
+    if slide.role != "content" or len(slide.components) != 1:
+        return (slide,)
+    component = slide.components[0]
+    item_field = {
+        "metrics": "items",
+        "simple-table": "rows",
+    }.get(component.kind)
+    values = component.data.get(item_field) if item_field else None
+    if not isinstance(values, list) or len(values) < 2:
+        return (slide,)
+    split_at = (len(values) + 1) // 2
+    chunks = (values[:split_at], values[split_at:])
+    return tuple(
+        replace(
+            slide,
+            id=slide.id if index == 1 else f"{slide.id}-retry-{index:02d}",
+            title=slide.title if index == 1 else f"{slide.title}（续）",
+            layout="wide",
+            components=(
+                Component(
+                    kind=component.kind,
+                    data={**component.data, item_field: list(chunk)},
+                    source_refs=component.source_refs,
+                ),
+            ),
+        )
+        for index, chunk in enumerate(chunks, start=1)
+    )
+
+
 def _retry_layout(
     deck: KingdeeDeck,
-    slide_ids: set[str],
+    targets: dict[str, set[str]],
     round_number: int,
 ) -> KingdeeDeck | None:
-    selected = slide_ids or {slide.id for slide in deck.slides if slide.role == "content"}
+    global_codes = targets.get(GLOBAL_RETRY_TARGET, set())
+    selected = {
+        slide.id
+        for slide in deck.slides
+        if slide.role == "content"
+        and (global_codes or slide.id in targets)
+    }
+    existing_ids = {slide.id for slide in deck.slides}
     changed = False
     slides: list[Slide] = []
     for slide in deck.slides:
         if slide.id not in selected or slide.role != "content":
             slides.append(slide)
+            continue
+        issue_codes = global_codes | targets.get(slide.id, set())
+        if (
+            len(slide.components) == 1
+            and issue_codes.intersection(SINGLE_COMPONENT_RETRY_CODES)
+            and "-retry-" not in slide.id
+            and not any(
+                existing_id.startswith(f"{slide.id}-retry-")
+                for existing_id in existing_ids
+            )
+        ):
+            split = _split_single_component_slide(slide)
+            slides.extend(split)
+            changed = changed or split != (slide,)
             continue
         if round_number == MAX_LAYOUT_RETRY_ROUNDS:
             split = _split_slide(slide)
@@ -584,11 +653,11 @@ def generate_file(
                 report = report.escalate(STRICT_ESCALATION_CODES)
             if report.ok:
                 break
-            slide_ids = _geometry_retry_slide_ids(report)
-            if slide_ids is None or attempt >= MAX_LAYOUT_RETRY_ROUNDS:
+            targets = _geometry_retry_targets(report)
+            if targets is None or attempt >= MAX_LAYOUT_RETRY_ROUNDS:
                 report = _write_report(report_path, report)
                 return PipelineResult(report, None, deck)
-            retried = _retry_layout(deck, slide_ids, attempt + 1)
+            retried = _retry_layout(deck, targets, attempt + 1)
             if retried is None:
                 report = _write_report(report_path, report)
                 return PipelineResult(report, None, deck)

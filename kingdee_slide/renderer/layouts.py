@@ -250,6 +250,17 @@ def render_closing(
         if meeting
         else f'<img class="closing-wordmark" src="{assets.data_url(brand.assets["thanks"])}" alt="">'
     )
+    if not meeting and brand.id == "group-standard-2024":
+        return (
+            f'<section id="{_escape(slide.id)}" class="slide closing" '
+            f'data-role="closing" data-layout="closing" data-surface="dark" '
+            f'data-notes="{_escape(slide.notes)}" role="img" aria-label="致谢页" '
+            f'aria-hidden="true"{_style_background(assets, background)}>'
+            '<div class="slide-shell">'
+            f'<img class="brand-logo" src="{assets.data_url(logo)}" '
+            f'alt="Kingdee">{thanks}{_footer(deck, brand, index, total)}'
+            "</div></section>"
+        )
     return (
         f'<section id="{_escape(slide.id)}" class="slide closing" data-role="closing" '
         f'data-layout="closing" data-surface="dark" data-notes="{_escape(slide.notes)}" '

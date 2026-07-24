@@ -191,28 +191,15 @@ function toggleEdit() {
   document.querySelectorAll('.editable').forEach((node) => node.setAttribute('contenteditable', editing ? 'true' : 'false'));
   const toggle = document.querySelector('[data-action="edit"]');
   toggle.classList.toggle('active', editing);
-  toggle.classList.toggle('show', editing);
   toggle.setAttribute('aria-pressed', editing ? 'true' : 'false');
-  toggle.textContent = editing ? '✓ Done' : '✎ Edit';
+  toggle.setAttribute('aria-label', editing ? '完成编辑' : '编辑');
+  toggle.setAttribute('title', editing ? '完成编辑' : '编辑');
+  toggle.textContent = editing ? '✓' : '✎';
   if (!editing) document.activeElement?.blur();
 }
 
 function setupEditorChrome() {
-  const hotzone = document.querySelector('[data-edit-hotzone]');
   const toggle = document.querySelector('[data-action="edit"]');
-  let hideTimer = 0;
-  const show = () => { clearTimeout(hideTimer); toggle.classList.add('show'); };
-  const hide = () => {
-    clearTimeout(hideTimer);
-    hideTimer = setTimeout(() => {
-      if (!document.body.classList.contains('editing')) toggle.classList.remove('show');
-    }, 400);
-  };
-  hotzone.addEventListener('mouseenter', show);
-  hotzone.addEventListener('mouseleave', hide);
-  toggle.addEventListener('mouseenter', show);
-  toggle.addEventListener('mouseleave', hide);
-  hotzone.addEventListener('click', toggleEdit);
   toggle.addEventListener('click', toggleEdit);
 }
 
@@ -239,9 +226,11 @@ function saveFile() {
   });
   const editToggle = clone.querySelector('[data-action="edit"]');
   if (editToggle) {
-    editToggle.classList.remove('active', 'show');
+    editToggle.classList.remove('active');
     editToggle.setAttribute('aria-pressed', 'false');
-    editToggle.textContent = '✎ Edit';
+    editToggle.setAttribute('aria-label', '编辑');
+    editToggle.setAttribute('title', '编辑');
+    editToggle.textContent = '✎';
   }
   const blob = new Blob(['<!doctype html>\n' + clone.outerHTML], {type: 'text/html;charset=utf-8'});
   const link = document.createElement('a');

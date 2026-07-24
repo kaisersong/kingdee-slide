@@ -31,7 +31,11 @@ def _split_spec(spec: StandardSlideSpec) -> tuple[StandardSlideSpec, ...]:
         if item_field:
             items = component.data.get(item_field)
             if isinstance(items, list):
-                chunks = split_items_by_density(items, _item_text)
+                chunks = (
+                    tuple(tuple(chunk) for chunk in _chunked(items, 8))
+                    if component.kind == "simple-table"
+                    else split_items_by_density(items, _item_text)
+                )
             else:
                 chunks = ()
             if len(chunks) > 1:

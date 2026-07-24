@@ -44,6 +44,10 @@ class BrowserSlideResult:
     title_balanced: bool
     occupancy: float
     empty_grid_slots: int
+    text_paint_overflow: tuple[str, ...] = ()
+    text_paint_overlaps: tuple[str, ...] = ()
+    metric_value_line_counts: tuple[int, ...] = ()
+    measurement_limit_exceeded: bool = False
     nonblank_pixels: bool = False
     type_role_sizes: tuple[tuple[str, tuple[float, ...]], ...] = ()
     dark_surface_violations: tuple[str, ...] = ()
@@ -69,6 +73,10 @@ class BrowserSlideResult:
             "title_balanced": self.title_balanced,
             "occupancy": self.occupancy,
             "empty_grid_slots": self.empty_grid_slots,
+            "text_paint_overflow": list(self.text_paint_overflow),
+            "text_paint_overlaps": list(self.text_paint_overlaps),
+            "metric_value_line_counts": list(self.metric_value_line_counts),
+            "measurement_limit_exceeded": self.measurement_limit_exceeded,
             "nonblank_pixels": self.nonblank_pixels,
             "type_role_sizes": {
                 role: list(sizes) for role, sizes in self.type_role_sizes
@@ -183,6 +191,7 @@ MEASURE_SLIDE_JS = r"""
   else slides.forEach((slide, position) => slide.classList.toggle('active', position === index));
   const slide = slides[index];
   const slideRect = slide.getBoundingClientRect();
+  const canvasScale = slideRect.width / Math.max(1, slide.offsetWidth);
   const content = slide.querySelector('.content-area');
   const components = [...slide.querySelectorAll('[data-component-role]')];
   const componentRoles = components.map((node) => node.dataset.componentRole || '');
@@ -201,7 +210,6 @@ MEASURE_SLIDE_JS = r"""
     const style = getComputedStyle(title);
     titleFont = parseFloat(style.fontSize) || 0;
     const lineHeight = parseFloat(style.lineHeight) || titleFont * 1.2;
-    const canvasScale = slideRect.width / Math.max(1, slide.offsetWidth);
     titleLines = Math.max(1, Math.round(title.getBoundingClientRect().height / (lineHeight * canvasScale)));
     const node = title.firstChild;
     if (node && node.nodeType === Node.TEXT_NODE && titleLines > 1) {
@@ -293,6 +301,116 @@ MEASURE_SLIDE_JS = r"""
         childRect.left < rect.left - 1 || childRect.top < rect.top - 1 ||
         childRect.right > rect.right + 1 || childRect.bottom > rect.bottom + 1
       ) overflow = true;
+    }
+  }
+  const semanticCandidates = slide.dataset.role === 'content'
+    ? [...slide.querySelectorAll('[data-type-role]')].filter((node) => {
+        const style = getComputedStyle(node);
+        return node.textContent.trim() &&
+          style.display !== 'none' &&
+          style.visibility !== 'hidden' &&
+          parseFloat(style.opacity || '1') > .01 &&
+          !node.querySelector('[data-type-role]');
+      })
+    : [];
+  const measurementLimitExceeded = semanticCandidates.length > 500;
+  const semanticNodes = semanticCandidates.slice(0, 500);
+  const paintTolerance = 1.5 * canvasScale;
+  const overlapTolerance = 2 * canvasScale;
+  const textPaintOverflow = new Set();
+  const textPaintOverlaps = new Set();
+  const metricValueLineCounts = [];
+  const textRecords = [];
+  const describeText = (node) => {
+    const role = node.dataset.typeRole || 'unknown';
+    return `${role}:${node.textContent.trim().replace(/\s+/g, ' ').slice(0, 36)}`;
+  };
+  const boundaryFor = (node) => (
+    node.closest('td, th') ||
+    node.closest('.metric, .info-card, .comparison-column, .matrix-cell, .sequence-step') ||
+    node.closest('[data-component-role]') ||
+    node.closest('.content-area')
+  );
+  const paddingBox = (node) => {
+    const rect = node.getBoundingClientRect();
+    const style = getComputedStyle(node);
+    return {
+      left: rect.left + (parseFloat(style.borderLeftWidth) || 0) * canvasScale,
+      right: rect.right - (parseFloat(style.borderRightWidth) || 0) * canvasScale,
+      top: rect.top + (parseFloat(style.borderTopWidth) || 0) * canvasScale,
+      bottom: rect.bottom - (parseFloat(style.borderBottomWidth) || 0) * canvasScale
+    };
+  };
+  const lineBands = (rectangles) => {
+    const bands = [];
+    for (const rect of [...rectangles].sort((left, right) => left.top - right.top || left.left - right.left)) {
+      const band = bands.find((candidate) =>
+        Math.abs(candidate.top - rect.top) <= paintTolerance
+      );
+      if (band) {
+        band.top = Math.min(band.top, rect.top);
+        band.bottom = Math.max(band.bottom, rect.bottom);
+      } else {
+        bands.push({top: rect.top, bottom: rect.bottom});
+      }
+    }
+    return bands;
+  };
+  for (const node of semanticNodes) {
+    const nodeStyle = getComputedStyle(node);
+    const clipsX = ['hidden', 'clip'].includes(nodeStyle.overflowX);
+    const clipsY = ['hidden', 'clip'].includes(nodeStyle.overflowY);
+    if (
+      node.clientWidth > 0 &&
+      (
+        (clipsX && node.scrollWidth > node.clientWidth + 1.5) ||
+        (clipsY && node.scrollHeight > node.clientHeight + 1.5)
+      )
+    ) {
+      textPaintOverflow.add(describeText(node));
+    }
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const rectangles = [...range.getClientRects()].filter(
+      (rect) => rect.width > .1 && rect.height > .1
+    );
+    if (!rectangles.length) continue;
+    const boundary = boundaryFor(node);
+    if (boundary) {
+      const box = paddingBox(boundary);
+      if (rectangles.some((rect) =>
+        rect.left < box.left - paintTolerance ||
+        rect.right > box.right + paintTolerance ||
+        rect.top < box.top - paintTolerance ||
+        rect.bottom > box.bottom + paintTolerance
+      )) {
+        textPaintOverflow.add(describeText(node));
+      }
+    }
+    if (node.classList.contains('metric-value')) {
+      metricValueLineCounts.push(lineBands(rectangles).length);
+    }
+    textRecords.push({node, boundary, rectangles});
+  }
+  for (let leftIndex = 0; leftIndex < textRecords.length; leftIndex += 1) {
+    const left = textRecords[leftIndex];
+    if (!left.boundary) continue;
+    for (const right of textRecords.slice(leftIndex + 1)) {
+      if (left.boundary !== right.boundary) continue;
+      if (left.node.contains(right.node) || right.node.contains(left.node)) continue;
+      const leftInline = left.node.closest('p, li');
+      const rightInline = right.node.closest('p, li');
+      if (leftInline && leftInline === rightInline) continue;
+      const intersects = left.rectangles.some((first) => right.rectangles.some((second) => {
+        const width = Math.min(first.right, second.right) - Math.max(first.left, second.left);
+        const height = Math.min(first.bottom, second.bottom) - Math.max(first.top, second.top);
+        return width > overlapTolerance &&
+          height > overlapTolerance &&
+          width * height > overlapTolerance * overlapTolerance;
+      }));
+      if (intersects) {
+        textPaintOverlaps.add(`${describeText(left.node)} <> ${describeText(right.node)}`);
+      }
     }
   }
   const meetingCoverContent = slide.querySelector('.meeting-cover-content');
@@ -445,6 +563,10 @@ MEASURE_SLIDE_JS = r"""
     safeAreaViolation,
     occupancy,
     emptyGridSlots,
+    textPaintOverflow: [...textPaintOverflow],
+    textPaintOverlaps: [...textPaintOverlaps],
+    metricValueLineCounts,
+    measurementLimitExceeded,
     darkSurfaceViolations,
     mediaFailures,
     visible,
@@ -757,8 +879,10 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
           const legacyRailAbsent = !document.querySelector('.controls');
           const nav = document.querySelector('.nav-dots');
           const present = document.querySelector('#present-btn');
+          const edit = document.querySelector('[data-action="edit"]');
           const navStyle = getComputedStyle(nav);
           const presentStyle = getComputedStyle(present);
+          const editStyle = getComputedStyle(edit);
           const active = document.querySelector('.slide.active');
           const regions = [...active.querySelectorAll(
             '.brand-logo, .brand-motion, .page-title, .content-area, .page-footer span, .cover-content, .cover-identities, .meeting-cover-content, .cover-confidentiality, .section-content, .closing-content, [data-component-role], img, svg, canvas, video'
@@ -773,6 +897,20 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
           };
           const navClear = !regions.some((node) => intersects(nav, node));
           const presentClear = !regions.some((node) => intersects(present, node));
+          const editCollisionTargets = [
+            ...active.querySelectorAll('[data-type-role], button, a, input, textarea, select'),
+            nav,
+            present
+          ].filter((node) => {
+            const style = getComputedStyle(node);
+            return style.visibility !== 'hidden' && style.display !== 'none' &&
+              parseFloat(style.opacity || '1') > .01;
+          });
+          const editRect = edit.getBoundingClientRect();
+          const editUsable = editRect.width >= 34 && editRect.height >= 34 &&
+            parseFloat(editStyle.opacity || '1') > .2 &&
+            editStyle.pointerEvents !== 'none';
+          const editClear = !editCollisionTargets.some((node) => intersects(edit, node));
           const dots = [...nav.querySelectorAll('.nav-dot')];
           const dotsUsable = dots.length === document.querySelectorAll('.slide').length && dots.every((button) => {
             const rect = button.getBoundingClientRect(); const style = getComputedStyle(button);
@@ -801,7 +939,7 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
               navStyle.visibility !== 'hidden' && navStyle.display !== 'none' &&
               nav.getBoundingClientRect().width > 0 && dotsUsable && activeDots.length === 1 &&
               parseFloat(presentStyle.opacity) > .2 && presentStyle.pointerEvents !== 'none' &&
-              navClear && presentClear,
+              editUsable && navClear && presentClear && editClear,
             motionContained
           };
         }"""
@@ -824,8 +962,6 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
     escape_exit = not page.evaluate("() => document.body.classList.contains('presenting')")
 
     reload_page()
-    page.locator("[data-edit-hotzone]").hover(position={"x": 5, "y": 70})
-    page.wait_for_timeout(250)
     edit_revealed = bool(
         page.locator('[data-action="edit"]').evaluate(
             "(node) => parseFloat(getComputedStyle(node).opacity) > .2 && getComputedStyle(node).pointerEvents !== 'none'"
@@ -1203,6 +1339,18 @@ def run_browser_qa(
                         title_balanced=bool(measured["titleBalanced"]),
                         occupancy=round(float(measured["occupancy"]), 4),
                         empty_grid_slots=int(measured["emptyGridSlots"]),
+                        text_paint_overflow=tuple(
+                            str(value) for value in measured["textPaintOverflow"]
+                        ),
+                        text_paint_overlaps=tuple(
+                            str(value) for value in measured["textPaintOverlaps"]
+                        ),
+                        metric_value_line_counts=tuple(
+                            int(value) for value in measured["metricValueLineCounts"]
+                        ),
+                        measurement_limit_exceeded=bool(
+                            measured["measurementLimitExceeded"]
+                        ),
                         nonblank_pixels=nonblank,
                         type_role_sizes=tuple(
                             (
@@ -1263,15 +1411,20 @@ def run_browser_qa(
                                 slide_id=slide.slide_id,
                             )
                         )
-                    expected_title_floor = (
-                        brand.type_roles["cover-title"]
-                        if slide.role == "cover"
-                        else brand.type_roles["page-title"]
-                    )
-                    if slide.title_font_size < expected_title_floor:
-                        issues.append(
-                            Issue("title_type_floor", "slide title is below its type floor", slide_id=slide.slide_id)
+                    if slide.role != "closing" or slide.title_line_count > 0:
+                        expected_title_floor = (
+                            brand.type_roles["cover-title"]
+                            if slide.role == "cover"
+                            else brand.type_roles["page-title"]
                         )
+                        if slide.title_font_size < expected_title_floor:
+                            issues.append(
+                                Issue(
+                                    "title_type_floor",
+                                    "slide title is below its type floor",
+                                    slide_id=slide.slide_id,
+                                )
+                            )
                     if slide.title_line_count > 2:
                         issues.append(
                             Issue("title_line_overflow", "slide title exceeds two lines", slide_id=slide.slide_id)
@@ -1321,6 +1474,41 @@ def run_browser_qa(
                     if slide.overlap:
                         issues.append(
                             Issue("element_overlap", "title, logo, content, or footer regions overlap", slide_id=slide.slide_id)
+                        )
+                    for detail in slide.text_paint_overflow:
+                        issues.append(
+                            Issue(
+                                "text_paint_overflow",
+                                f"text paint leaves or is clipped by its semantic boundary: {detail}",
+                                slide_id=slide.slide_id,
+                            )
+                        )
+                    for detail in slide.text_paint_overlaps:
+                        issues.append(
+                            Issue(
+                                "text_paint_overlap",
+                                f"semantic text paint overlaps: {detail}",
+                                slide_id=slide.slide_id,
+                            )
+                        )
+                    if any(
+                        line_count != 1
+                        for line_count in slide.metric_value_line_counts
+                    ):
+                        issues.append(
+                            Issue(
+                                "metric_value_wrap",
+                                "metric values must remain on one line",
+                                slide_id=slide.slide_id,
+                            )
+                        )
+                    if slide.measurement_limit_exceeded:
+                        issues.append(
+                            Issue(
+                                "qa_measurement_limit",
+                                "slide exceeds the 500 semantic text node measurement limit",
+                                slide_id=slide.slide_id,
+                            )
                         )
                     if slide.safe_area_violation:
                         issues.append(

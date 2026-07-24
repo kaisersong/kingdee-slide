@@ -48,8 +48,13 @@ python3 scripts/browser_qa.py deck.html --report deck.browser.json --work-dir de
 - 所有 `standard` 和 `meeting-report` 生成任务的 `type_strategy` 均固定为 `split-before-shrink`；它是默认布局政策，不是仅在发生拥挤后才填写的异常值。
 - 标题最多两行，并按语义短语平衡换行；稀疏页使用宽布局，密集页拆分，避免无效留白。
 - `two-column` 和 `grid` 至少需要两个同级组件；单个 `info-cards` 即使包含多张卡片仍是一个组件，必须使用 `wide`。
+- `metrics` 的数值和单位必须保持单行，同页使用统一字号档位；5 至 6 项固定使用 `3×2`，不得排成 5 或 6 个单行窄卡。超过 6 项先拆页，Browser QA 报 `metric_value_wrap` 时必须重新生成。
+- `simple-table` 的 8 行短表默认保留一页并使用 `24px` 正文；只有超过明确容量或 Browser QA 证明真实溢出时才拆页和增加“（续）”，不得机械套用通用 6 项上限。
+- 源材料明确提供至少 2 个同量纲、同粒度的分类数值时，优先使用带 `source_refs` 的 `bar-chart`；2 至 6 个互斥且共同构成整体的分类值可使用 `donut-chart`，总数只能由分类值求和。角色交叉等重叠分类不得使用环形图，优先用 `metrics`；步骤、阶段、依赖或责任关系优先使用 `process`、`timeline` 或 `matrix`。不得从单一汇总值反推分类或为了视觉丰富造数。
 - 用户图片按原始或解码后字节数处理：`<= 512 KiB` 内联 Base64，超过阈值写入 `<deck>.assets`；MP4/WebM 永不内联，WebVTT 字幕为保证 `file://` 播放而以内联 `data:text/vtt;base64` 交付。不得下载远程媒体或静默转码。
 - sidecar 模式必须同时交付 HTML 和完整 `.assets/`，并禁用会丢失外置媒体的单 HTML Save；详细目录、输入字段、格式和搬迁规则见 `references/media.md`。
-- `legal: true` 只在 standard 中显式启用固定法律页；合法末页结构是 `closing -> legal`，法律正文不得由用户自由改写。
-- Browser QA 必须覆盖溢出、重叠、非空像素、封面角色、`data-type-role` 字号、深色表面、导航、播放、编辑和无 JavaScript 回退。
+- standard + `group-standard-2024` 省略 `legal` 时默认生成固定法律页；显式 `legal: false` 才关闭。其他 brand 省略时保持 false，meeting-report 不受影响。合法末页结构是 `closing -> legal`，法律正文不得由用户自由改写。
+- 集团 standard 致谢页不再放任何标题、副标题、KPI 或内容组件，只保留官方背景、Thanks 字标和既有版权页脚、保密标识、页码。
+- 编辑按钮必须在打开 HTML 后常显且可点击，保存按钮只在编辑态出现；不得依赖透明热区或隐藏侧栏。
+- Browser QA 必须覆盖容器与文字绘制溢出、文字重叠、指标单行、非空像素、封面角色、`data-type-role` 字号、深色表面、导航、播放、编辑和无 JavaScript 回退。
 - 本技能只交付 HTML 或便携 HTML 媒体包；导出发生在有效交付物之后，且仍由 `$kai-html-export` 完成。

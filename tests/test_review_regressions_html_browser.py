@@ -483,6 +483,101 @@ def test_pipeline_retries_declared_layout_without_changing_fact_text(tmp_path: P
     assert "layout_retry_applied" in result.report.codes
 
 
+def test_pipeline_splits_single_metrics_component_on_geometry_and_paint_overflow(
+    tmp_path: Path,
+):
+    source = tmp_path / "input.yaml"
+    output = tmp_path / "deck.html"
+    write_input(
+        source,
+        standard_input(
+            components=[
+                {
+                    "kind": "metrics",
+                    "data": {
+                        "items": [
+                            {"label": f"指标 {index}", "value": f"{index}万元"}
+                            for index in range(1, 7)
+                        ]
+                    },
+                }
+            ],
+        ),
+    )
+    attempts = 0
+
+    def wrap_once(_: Path) -> ValidationReport:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return ValidationReport(
+                (
+                    Issue("browser_overflow", "force metric split", slide_id="slide-03"),
+                    Issue(
+                        "text_paint_overflow",
+                        "force metric paint overflow",
+                        slide_id="slide-03",
+                    ),
+                )
+            )
+        return ValidationReport()
+
+    result = generate_file("standard", source, output, browser_runner=wrap_once)
+
+    assert result.ok, result.report.to_dict()
+    assert attempts == 2
+    assert result.deck is not None
+    content = [slide for slide in result.deck.slides if slide.role == "content"]
+    assert [len(slide.components[0].data["items"]) for slide in content] == [3, 3]
+    assert [slide.id for slide in content] == ["slide-03", "slide-03-retry-02"]
+    assert [slide.title for slide in content] == ["聚焦客户价值", "聚焦客户价值（续）"]
+
+
+def test_pipeline_splits_single_table_component_only_after_browser_overflow(
+    tmp_path: Path,
+):
+    source = tmp_path / "input.yaml"
+    output = tmp_path / "deck.html"
+    rows = [[f"伙伴 {index}", f"{index * 10}万元"] for index in range(1, 9)]
+    write_input(
+        source,
+        standard_input(
+            components=[
+                {
+                    "kind": "simple-table",
+                    "data": {"columns": ["伙伴", "金额"], "rows": rows},
+                    "source_refs": [],
+                }
+            ],
+        ),
+    )
+    attempts = 0
+
+    def overflow_once(path: Path) -> ValidationReport:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            soup = BeautifulSoup(path.read_text(encoding="utf-8"), "html.parser")
+            assert len(soup.select('[data-role="content"]')) == 1
+            return ValidationReport(
+                (Issue("browser_overflow", "force table split", slide_id="slide-03"),)
+            )
+        return ValidationReport()
+
+    result = generate_file("standard", source, output, browser_runner=overflow_once)
+
+    assert result.ok, result.report.to_dict()
+    assert attempts == 2
+    assert result.deck is not None
+    content = [slide for slide in result.deck.slides if slide.role == "content"]
+    assert [len(slide.components[0].data["rows"]) for slide in content] == [4, 4]
+    assert all(
+        slide.components[0].data["columns"] == ["伙伴", "金额"]
+        for slide in content
+    )
+    assert [slide.title for slide in content] == ["聚焦客户价值", "聚焦客户价值（续）"]
+
+
 def test_retry_validation_failure_returns_a_report_instead_of_raising(
     tmp_path: Path,
     monkeypatch,
@@ -528,7 +623,7 @@ def test_retry_validation_failure_returns_a_report_instead_of_raising(
     assert not output.exists()
 
 
-def test_pipeline_geometry_retry_is_bounded_to_two_rounds(tmp_path: Path):
+def test_pipeline_geometry_retry_is_bounded_to_three_rounds(tmp_path: Path):
     source = tmp_path / "input.yaml"
     output = tmp_path / "deck.html"
     output.write_text("LAST SUCCESSFUL HTML", encoding="utf-8")
@@ -554,7 +649,7 @@ def test_pipeline_geometry_retry_is_bounded_to_two_rounds(tmp_path: Path):
     result = generate_file("standard", source, output, browser_runner=always_fail)
 
     assert not result.ok
-    assert attempts == 3
+    assert attempts == 4
     assert output.read_text(encoding="utf-8") == "LAST SUCCESSFUL HTML"
     assert result.deck is not None
     assert json.dumps(result.deck.to_dict(), ensure_ascii=False).count("事实甲") == 1

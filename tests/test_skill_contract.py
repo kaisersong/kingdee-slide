@@ -70,6 +70,12 @@ def test_skill_states_non_negotiable_delivery_gates():
         "render_deck",
         "退出码为 `0`",
         "Do not hand-edit",
+        "3×2",
+        "bar-chart",
+        "donut-chart",
+        "8 行",
+        "致谢页",
+        "常显",
     )
     for phrase in required_phrases:
         assert phrase in body
@@ -100,7 +106,15 @@ def test_progressive_references_cover_brand_content_and_scenario_ownership():
     assert "icon-grid" in brand
     assert "image-mosaic" in brand
     assert "source_trace" in content
+    assert "同量纲" in content
+    assert "source_refs" in content
+    assert "3×2" in content
+    assert "8 行" in content
+    assert "致谢页" in content
     assert "`two-column` 和 `grid` 至少需要两个同级组件" in standard
+    assert "`bar-chart`" in standard
+    assert "`donut-chart`" in standard
+    assert "省略 `legal`" in standard
     assert "normalize -> plan -> validate" in authoring
     assert "data:text/vtt;base64" in media
     assert "media-manifest.json" in media
