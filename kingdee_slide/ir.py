@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import json
 import math
+import re
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
@@ -45,6 +46,20 @@ FORBIDDEN_NESTED_FIELDS = frozenset(
     }
 )
 TRACE_TRANSFORMS = frozenset({"copy", "dedupe", "merge", "summarize"})
+STABLE_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+COMPONENT_COLLECTION_FIELDS: dict[str, tuple[str, ...]] = {
+    "bullet-list": ("items",),
+    "info-cards": ("items",),
+    "metrics": ("items",),
+    "bar-chart": ("items",),
+    "donut-chart": ("items",),
+    "comparison": ("items",),
+    "process": ("steps",),
+    "timeline": ("items",),
+    "matrix": ("items",),
+    "icon-grid": ("items",),
+    "icon-feature-list": ("items",),
+}
 
 
 def _as_tuple(value: Sequence[Any] | None) -> tuple[Any, ...]:
@@ -68,6 +83,13 @@ def _reject_nested_injection(value: Any, *, root: bool = False) -> None:
 def _require_text(value: Any, path: str, *, allow_empty: bool = False) -> None:
     if not isinstance(value, str) or (not allow_empty and not value.strip()):
         raise ContractError(f"{path} must be a non-empty string")
+
+
+def _validate_stable_id(value: Any, path: str) -> None:
+    if not isinstance(value, str) or not value:
+        raise ContractError(f"missing identity: {path}")
+    if not STABLE_ID_PATTERN.fullmatch(value):
+        raise ContractError(f"invalid identity: {path}")
 
 
 def _validate_object(
@@ -99,7 +121,7 @@ def _validate_text_item(
         item = _validate_object(
             value,
             path,
-            allowed=frozenset({"label", "value"}),
+            allowed=frozenset({"id", "label", "value"}),
             required=frozenset({"label", "value"}),
         )
         _require_text(item["label"], f"{path}.label")
@@ -108,7 +130,7 @@ def _validate_text_item(
     item = _validate_object(
         value,
         path,
-        allowed=frozenset({"title", "text", "description"}),
+        allowed=frozenset({"id", "title", "text", "description"}),
         required=frozenset({"title"}) if required_title else frozenset(),
     )
     if required_title:
@@ -182,7 +204,7 @@ def _validate_component_payload(kind: str, payload: Mapping[str, Any]) -> None:
             item = _validate_object(
                 raw_item,
                 path,
-                allowed=frozenset({"label", "value", "display"}),
+                allowed=frozenset({"id", "label", "value", "display"}),
                 required=frozenset({"label", "value"}),
             )
             _require_text(item["label"], f"{path}.label")
@@ -249,11 +271,11 @@ def _validate_component_payload(kind: str, payload: Mapping[str, Any]) -> None:
         for index, raw_item in enumerate(items):
             path = f"{kind} item {index + 1}"
             allowed = (
-                frozenset({"icon", "title"})
+                frozenset({"id", "icon", "title"})
                 if kind == "icon-grid"
-                else frozenset({"icon", "title", "text"})
+                else frozenset({"id", "icon", "title", "text"})
             )
-            required = allowed
+            required = allowed - {"id"}
             item = _validate_object(raw_item, path, allowed=allowed, required=required)
             for key in required:
                 _require_text(item[key], f"{path}.{key}")
@@ -322,6 +344,7 @@ class Component:
     kind: str
     data: dict[str, Any] = field(default_factory=dict)
     source_refs: tuple[str, ...] = ()
+    id: str = ""
 
     def __post_init__(self) -> None:
         if self.kind not in COMPONENT_FIELDS:
@@ -372,11 +395,14 @@ class Component:
         object.__setattr__(self, "source_refs", tuple(self.source_refs))
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "kind": self.kind,
             "data": copy.deepcopy(self.data),
             "source_refs": list(self.source_refs),
         }
+        if self.id:
+            payload["id"] = self.id
+        return payload
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "Component":
@@ -384,6 +410,7 @@ class Component:
             kind=str(data["kind"]),
             data=dict(data.get("data", {})),
             source_refs=tuple(str(item) for item in data.get("source_refs", ())),
+            id=str(data.get("id", "")),
         )
 
 
@@ -397,6 +424,7 @@ class Slide:
     components: tuple[Component, ...] = ()
     notes: str = ""
     source_refs: tuple[str, ...] = ()
+    semantic_key: str = ""
 
     def __post_init__(self) -> None:
         if self.role not in PAGE_ROLES:
@@ -407,7 +435,7 @@ class Slide:
         object.__setattr__(self, "source_refs", tuple(self.source_refs))
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "id": self.id,
             "role": self.role,
             "title": self.title,
@@ -417,6 +445,9 @@ class Slide:
             "notes": self.notes,
             "source_refs": list(self.source_refs),
         }
+        if self.semantic_key:
+            payload["semantic_key"] = self.semantic_key
+        return payload
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "Slide":
@@ -431,7 +462,49 @@ class Slide:
             ),
             notes=str(data.get("notes", "")),
             source_refs=tuple(str(item) for item in data.get("source_refs", ())),
+            semantic_key=str(data.get("semantic_key", "")),
         )
+
+
+def validate_structured_identity(deck: "KingdeeDeck") -> None:
+    identities: dict[str, str] = {}
+
+    def require_unique(value: Any, path: str) -> None:
+        _validate_stable_id(value, path)
+        if value in identities:
+            raise ContractError(
+                f"duplicate identity: {value}; {path} conflicts with {identities[value]}"
+            )
+        identities[value] = path
+
+    for slide_index, slide in enumerate(deck.slides):
+        require_unique(slide.id, f"slides[{slide_index}].id")
+        require_unique(slide.semantic_key, f"slides[{slide_index}].semantic_key")
+        for component_index, component in enumerate(slide.components):
+            component_path = f"slides[{slide_index}].components[{component_index}]"
+            require_unique(component.id, f"{component_path}.id")
+            if component.kind == "simple-table":
+                raise ContractError(
+                    "unsupported structured identity: "
+                    f"{component_path}.data (simple-table rows and columns lack item IDs)"
+                )
+            for field_name in COMPONENT_COLLECTION_FIELDS.get(component.kind, ()):
+                collection_path = f"{component_path}.data.{field_name}"
+                items = component.data.get(field_name)
+                if not isinstance(items, list):
+                    raise ContractError(
+                        f"invalid structured collection identity: {collection_path} must be an array"
+                    )
+                for item_index, item in enumerate(items):
+                    item_path = f"{collection_path}[{item_index}]"
+                    if not isinstance(item, Mapping):
+                        raise ContractError(
+                            f"invalid structured collection identity: {item_path} must be an object"
+                        )
+                    require_unique(
+                        item.get("id"),
+                        f"{item_path}.id",
+                    )
 
 
 @dataclass(frozen=True)

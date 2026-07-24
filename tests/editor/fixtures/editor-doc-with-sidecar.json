@@ -1,0 +1,64 @@
+{
+  "format": "kingdee-slide",
+  "schemaVersion": 1,
+  "documentId": "sidecar-demo",
+  "revision": 0,
+  "documentHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "staticSnapshotHash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "integrityHash": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "runtimeVersion": "1.0.0",
+  "policyVersion": 1,
+  "brandContractDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "brandProfile": "group-standard-2024",
+  "scenario": "standard",
+  "metadata": {
+    "title": "Sidecar 演示",
+    "classification": "04-internal",
+    "_classification_source": "explicit"
+  },
+  "policyRef": {
+    "id": "kingdee-editor-policy-v1",
+    "digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  },
+  "provenance": {},
+  "assets": [
+    {
+      "id": "asset-quarterly-video",
+      "kind": "video",
+      "url": "./sidecar-demo.assets/bundle-001/video.mp4",
+      "contentHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sizeBytes": 123456,
+      "bundleId": "bundle-001",
+      "manifestRef": "./sidecar-demo.assets/bundle-001/manifest.json",
+      "sidecar": true
+    }
+  ],
+  "slides": [
+    {
+      "id": "slide-demo",
+      "semanticKey": "sidecar-demo",
+      "role": "content",
+      "layout": "wide",
+      "title": {
+        "value": "Sidecar 演示",
+        "binding": "slide-demo.title",
+        "policyRef": "content-title"
+      },
+      "subtitle": null,
+      "components": [
+        {
+          "id": "component-video",
+          "type": "video",
+          "binding": "component-video",
+          "policyRef": "video-data-v1",
+          "data": {"assetId": "asset-quarterly-video"},
+          "sourceRefs": []
+        }
+      ],
+      "notes": "",
+      "sourceRefs": []
+    }
+  ],
+  "sources": [],
+  "extensions": {}
+}

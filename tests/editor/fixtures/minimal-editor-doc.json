@@ -1,0 +1,94 @@
+{
+  "format": "kingdee-slide",
+  "schemaVersion": 1,
+  "documentId": "quarterly-review-2026h1",
+  "revision": 0,
+  "documentHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "staticSnapshotHash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "integrityHash": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "runtimeVersion": "1.0.0",
+  "policyVersion": 1,
+  "brandContractDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+  "brandProfile": "group-standard-2024",
+  "scenario": "standard",
+  "metadata": {
+    "title": "季度经营复盘",
+    "classification": "04-internal",
+    "_classification_source": "explicit"
+  },
+  "policyRef": {
+    "id": "kingdee-editor-policy-v1",
+    "digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  },
+  "provenance": {},
+  "slides": [
+    {
+      "id": "slide-performance",
+      "semanticKey": "performance-summary",
+      "role": "content",
+      "layout": "wide",
+      "title": {
+        "value": "增长来自聚焦",
+        "binding": "slide-performance.title",
+        "policyRef": "content-title"
+      },
+      "subtitle": null,
+      "components": [
+        {
+          "id": "component-kpis",
+          "type": "metrics",
+          "binding": "component-kpis",
+          "policyRef": "metrics-data-v1",
+          "data": {
+            "items": [
+              {"id": "metric-revenue", "label": "营收", "value": "100"}
+            ]
+          },
+          "sourceRefs": ["source-quarterly-review"]
+        },
+        {
+          "id": "component-channel-chart",
+          "type": "bar-chart",
+          "binding": "component-channel-chart",
+          "policyRef": "bar-chart-data-v1",
+          "data": {
+            "items": [
+              {"id": "bar-isv", "label": "ISV", "value": 18},
+              {"id": "bar-channel", "label": "渠道", "value": 12}
+            ]
+          },
+          "sourceRefs": ["source-quarterly-review"]
+        },
+        {
+          "id": "component-payment-chart",
+          "type": "donut-chart",
+          "binding": "component-payment-chart",
+          "policyRef": "donut-chart-data-v1",
+          "data": {
+            "items": [
+              {"id": "donut-paid", "label": "已收款", "value": 8},
+              {"id": "donut-pending", "label": "待收款", "value": 3}
+            ]
+          },
+          "sourceRefs": ["source-quarterly-review"]
+        }
+      ],
+      "notes": "",
+      "sourceRefs": ["source-quarterly-review"]
+    }
+  ],
+  "sources": [
+    {
+      "id": "source-quarterly-review",
+      "fieldPath": "sections[0].title",
+      "sourceExcerpt": "季度经营复盘",
+      "transform": "copy",
+      "legacyTransform": null,
+      "verified": true,
+      "qualifiers": [],
+      "missing": false
+    }
+  ],
+  "assets": [],
+  "extensions": {}
+}
