@@ -6,10 +6,10 @@
   "documentHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "staticSnapshotHash": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
   "integrityHash": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
-  "runtimeVersion": "1.0.0",
+  "runtimeVersion": "0.0.0-test",
   "policyVersion": 1,
-  "brandContractDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
-  "brandProfile": "group-standard-2024",
+  "brandContractDigest": "sha256:7ffa98d870d873f8ae24680835037001cb86015f7bda2d8a8dbd9a3abc9edc12",
+  "brandProfile": "test-only-brand-v1",
   "scenario": "standard",
   "metadata": {
     "title": "Sidecar 演示",
@@ -17,10 +17,21 @@
     "_classification_source": "explicit"
   },
   "policyRef": {
-    "id": "kingdee-editor-policy-v1",
-    "digest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    "id": "test-only-editor-policy-v1",
+    "digest": "sha256:4ddeeaeb487b32ea0fee49e602144d3539b5c5ac79458762ebc13e55430fde0d"
   },
-  "provenance": {},
+  "provenance": {
+    "state": "verified",
+    "browserCheck": "pass",
+    "generatedAt": "2026-07-24T00:00:00Z",
+    "generatedBy": "kingdee-slide",
+    "lastVerifiedAt": "2026-07-24T00:00:00Z",
+    "lastVerifiedDocumentHash": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "lastVerifiedArtifactHash": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+    "editedAt": null,
+    "editCount": 0,
+    "changedBindings": []
+  },
   "assets": [
     {
       "id": "asset-quarterly-video",
@@ -36,7 +47,7 @@
   "slides": [
     {
       "id": "slide-demo",
-      "semanticKey": "sidecar-demo",
+      "semanticKey": "sidecar-preview",
       "role": "content",
       "layout": "wide",
       "title": {

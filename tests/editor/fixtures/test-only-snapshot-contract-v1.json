@@ -1,0 +1,253 @@
+{
+  "contractVersion": 1,
+  "canonicalization": {
+    "algorithm": "RFC8785-JCS",
+    "version": 1,
+    "numberSerialization": "ECMAScript-Number",
+    "unicodeNormalization": "NFC",
+    "newlineNormalization": "CRLF-or-CR-to-LF",
+    "safeIntegerMin": -9007199254740991,
+    "safeIntegerMax": 9007199254740991
+  },
+  "snapshotSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "contractVersion",
+      "slides"
+    ],
+    "properties": {
+      "contractVersion": {
+        "const": 1
+      },
+      "slides": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "role",
+            "layout",
+            "components",
+            "bindings",
+            "derived",
+            "locked",
+            "attributes"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/stableId"
+            },
+            "role": {
+              "enum": [
+                "cover",
+                "agenda",
+                "section",
+                "content",
+                "closing",
+                "legal"
+              ]
+            },
+            "layout": {
+              "$ref": "#/$defs/stableId"
+            },
+            "components": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "type"
+                ],
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/stableId"
+                  },
+                  "type": {
+                    "enum": [
+                      "statement",
+                      "bullet-list",
+                      "info-cards",
+                      "metrics",
+                      "bar-chart",
+                      "donut-chart",
+                      "comparison",
+                      "process",
+                      "timeline",
+                      "matrix",
+                      "quote",
+                      "image",
+                      "video",
+                      "icon-grid",
+                      "icon-feature-list"
+                    ]
+                  }
+                }
+              }
+            },
+            "bindings": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "path",
+                  "policyRef",
+                  "value"
+                ],
+                "properties": {
+                  "path": {
+                    "$ref": "#/$defs/binding"
+                  },
+                  "policyRef": {
+                    "$ref": "#/$defs/stableId"
+                  },
+                  "value": {}
+                }
+              }
+            },
+            "derived": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "path",
+                  "derivedFrom",
+                  "value"
+                ],
+                "properties": {
+                  "path": {
+                    "$ref": "#/$defs/binding"
+                  },
+                  "derivedFrom": {
+                    "$ref": "#/$defs/binding"
+                  },
+                  "value": {}
+                }
+              }
+            },
+            "locked": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "key",
+                  "text"
+                ],
+                "properties": {
+                  "key": {
+                    "$ref": "#/$defs/stableId"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "attributes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "path",
+                  "name",
+                  "value"
+                ],
+                "properties": {
+                  "path": {
+                    "$ref": "#/$defs/binding"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "$defs": {
+      "stableId": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+      },
+      "binding": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+      }
+    }
+  },
+  "attributeAllowlist": [
+    "id",
+    "data-role",
+    "data-layout",
+    "data-surface",
+    "data-component-id",
+    "data-component-role",
+    "data-type-role",
+    "data-cover-field",
+    "data-kd-binding",
+    "data-kd-derived-from",
+    "data-kd-policy",
+    "role",
+    "aria-label"
+  ],
+  "reservedSelectors": [
+    "script#kingdee-doc",
+    "[data-kd-static-root]",
+    "[data-kd-fallback-root]",
+    "[data-kd-editor-root]"
+  ],
+  "reservedIds": [
+    "kingdee-doc",
+    "kingdee-static",
+    "kingdee-fallback",
+    "kingdee-editor"
+  ],
+  "dataKdAttributes": [
+    "data-kd-binding",
+    "data-kd-derived-from",
+    "data-kd-policy",
+    "data-kd-static-root",
+    "data-kd-fallback-root",
+    "data-kd-editor-root",
+    "data-kd-asset-id"
+  ],
+  "supportedCombinations": [
+    {
+      "schemaVersion": 1,
+      "policyVersion": 1,
+      "runtimeVersion": "0.0.0-test",
+      "brandProfile": "test-only-brand-v1",
+      "scenario": "standard"
+    },
+    {
+      "schemaVersion": 1,
+      "policyVersion": 1,
+      "runtimeVersion": "0.0.0-test",
+      "brandProfile": "test-only-brand-v1",
+      "scenario": "meeting-report"
+    }
+  ],
+  "goldenVectors": [
+    {
+      "name": "empty-slide-list",
+      "snapshot": {
+        "contractVersion": 1,
+        "slides": []
+      },
+      "canonical": "{\"contractVersion\":1,\"slides\":[]}",
+      "sha256": "c9561d234b9f81db2defb3aa0e5b64bb09364782cd6b1a1c5bdb1657dda9234f"
+    }
+  ]
+}
