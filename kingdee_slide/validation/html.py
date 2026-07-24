@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import base64
+import binascii
 import re
+from collections import Counter
+from urllib.parse import unquote_to_bytes
 
 from bs4 import BeautifulSoup
 
@@ -24,6 +28,9 @@ LOCAL_PATH_RE = re.compile(r"/(?:Users|home)/[^\s<'\"]+")
 UNRESOLVED_RE = re.compile(r"\b(?:undefined|null|\[object Object\])\b", re.IGNORECASE)
 CSS_URL_RE = re.compile(r"url\(\s*(['\"]?)(.*?)\1\s*\)", re.IGNORECASE)
 CSS_IMPORT_RE = re.compile(r"@import\s+(?:url\()?\s*['\"]?([^'\")\s;]+)", re.IGNORECASE)
+DATA_URI_RE = re.compile(r"data:[^\"'\s)]+", re.IGNORECASE)
+ARTIFACT_PAYLOAD_WARNING_BYTES = 3 * 1024 * 1024
+DUPLICATE_INLINE_WARNING_BYTES = 128 * 1024
 
 
 def _unsafe_image_source(value: str) -> bool:
@@ -39,12 +46,67 @@ def _external_reference(value: str) -> bool:
     return bool(normalized) and not normalized.startswith(("data:", "#"))
 
 
+def _decoded_data_uri_size(value: str) -> int:
+    try:
+        header, payload = value.split(",", 1)
+    except ValueError:
+        return 0
+    try:
+        if header.lower().endswith(";base64"):
+            return len(base64.b64decode(payload, validate=True))
+        return len(unquote_to_bytes(payload))
+    except (ValueError, binascii.Error):
+        return 0
+
+
 def validate_html_text(
     html_text: str,
     expected_deck: KingdeeDeck | None = None,
 ) -> ValidationReport:
     soup = BeautifulSoup(html_text, "html.parser")
     issues: list[Issue] = []
+    encoded_size = len(html_text.encode("utf-8"))
+    if encoded_size > ARTIFACT_PAYLOAD_WARNING_BYTES:
+        issues.append(
+            Issue(
+                "artifact_payload_large",
+                (
+                    f"HTML payload is {encoded_size} bytes; "
+                    f"warning threshold is {ARTIFACT_PAYLOAD_WARNING_BYTES}"
+                ),
+                "warning",
+                details={"encoded_html_bytes": encoded_size},
+            )
+        )
+    data_uris = DATA_URI_RE.findall(html_text)
+    counts = Counter(data_uris)
+    duplicate_bytes = sum(
+        (count - 1) * _decoded_data_uri_size(uri)
+        for uri, count in counts.items()
+        if count > 1
+    )
+    if duplicate_bytes > DUPLICATE_INLINE_WARNING_BYTES:
+        unique_bytes = sum(_decoded_data_uri_size(uri) for uri in counts)
+        total_bytes = sum(
+            count * _decoded_data_uri_size(uri)
+            for uri, count in counts.items()
+        )
+        issues.append(
+            Issue(
+                "duplicate_inline_asset",
+                (
+                    f"duplicate inline payload wastes {duplicate_bytes} decoded bytes"
+                ),
+                "warning",
+                details={
+                    "data_uri_count": len(data_uris),
+                    "unique_data_uri_count": len(counts),
+                    "decoded_bytes_total": total_bytes,
+                    "unique_decoded_bytes": unique_bytes,
+                    "duplicated_bytes": duplicate_bytes,
+                },
+            )
+        )
     if len(soup.find_all("html")) != 1:
         issues.append(Issue("html_document_count", "exactly one html document is required"))
 

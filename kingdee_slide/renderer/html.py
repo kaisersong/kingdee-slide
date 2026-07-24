@@ -86,14 +86,43 @@ def render_deck(validated: ValidatedDeck) -> str:
         "source_trace_missing",
         "source_unverified",
     }
-    if not deck.source_trace:
-        trace_status = "missing"
-    elif any(
-        not trace.verified or trace.missing for trace in deck.source_trace
-    ) or any(issue.code in trace_issue_codes for issue in validated.report.issues):
-        trace_status = "unverified"
+    if deck.scenario == "standard":
+        trace_coverage = str(
+            deck.metadata.get("source_trace_coverage", "missing")
+        )
+        if trace_coverage not in {"complete", "partial", "missing"}:
+            trace_coverage = "partial"
+        fact_assurance = str(
+            deck.metadata.get("source_fact_assurance", "unverified")
+        )
+        if fact_assurance not in {
+            "rendered-source",
+            "primary-source-verified",
+            "unverified",
+        }:
+            fact_assurance = "unverified"
+        trace_status = trace_coverage
     else:
-        trace_status = "verified"
+        if not deck.source_trace:
+            trace_status = "missing"
+        elif any(
+            not trace.verified or trace.missing for trace in deck.source_trace
+        ) or any(issue.code in trace_issue_codes for issue in validated.report.issues):
+            trace_status = "unverified"
+        else:
+            trace_status = "verified"
+        trace_coverage = (
+            "missing"
+            if trace_status == "missing"
+            else "partial"
+            if trace_status == "unverified"
+            else "complete"
+        )
+        fact_assurance = (
+            "primary-source-verified"
+            if trace_status == "verified"
+            else "unverified"
+        )
     media_manifest = str(deck.metadata.get("media_manifest", ""))
     media_attributes = (
         f' data-media-manifest="{html.escape(media_manifest)}"'
@@ -117,7 +146,7 @@ def render_deck(validated: ValidatedDeck) -> str:
 {render_styles(brand)}
 </style>
 </head>
-<body data-export-progress="true" data-preset="Kingdee" data-scenario="{html.escape(deck.scenario)}" data-deck-id="{html.escape(deck.deck_id)}" data-policy-version="1" data-brand-contract="{html.escape(brand.id)}" data-classification="{html.escape(str(deck.metadata.get('classification', '')))}" data-source-trace-status="{trace_status}" data-deck-sha256="{validated.digest}" data-structure-sha256="{structure_digest}"{media_attributes}>
+<body data-export-progress="true" data-preset="Kingdee" data-scenario="{html.escape(deck.scenario)}" data-deck-id="{html.escape(deck.deck_id)}" data-policy-version="1" data-brand-contract="{html.escape(brand.id)}" data-classification="{html.escape(str(deck.metadata.get('classification', '')))}" data-source-trace-status="{trace_status}" data-source-trace-coverage="{trace_coverage}" data-source-fact-assurance="{fact_assurance}" data-deck-sha256="{validated.digest}" data-structure-sha256="{structure_digest}"{media_attributes}>
 <main class="deck-viewport" aria-label="Kingdee presentation">
   <div class="deck-stage">{slides}</div>
 </main>

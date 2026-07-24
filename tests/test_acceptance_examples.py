@@ -82,7 +82,16 @@ def test_shipped_examples_pass_strict_four_viewport_acceptance(
     content_slides = [slide for slide in result.deck.slides if slide.role == "content"]
     assert content_slides
     if scenario == "standard":
-        assert all(slide.layout == "wide" for slide in content_slides)
+        assert all(
+            slide.layout == "wide" for slide in content_slides
+            if len(slide.components) == 1
+        )
+        assert len(
+            {
+                tuple(component.kind for component in slide.components)
+                for slide in content_slides
+            }
+        ) >= 3
     else:
         assert {f"slide-topic-{index:02d}" for index in range(1, 4)}.issubset(
             {slide.id for slide in content_slides}

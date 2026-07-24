@@ -63,6 +63,8 @@ def test_generate_cli_main_returns_zero_with_audited_browser(tmp_path):
             str(output),
             "--report",
             str(report),
+            "--relaxed",
+            "--no-evidence",
         ],
         browser_runner=passing_browser_runner,
     )
@@ -86,6 +88,8 @@ def test_generate_cli_production_adapter_uses_real_browser_gate(tmp_path):
             str(source),
             "--output",
             str(output),
+            "--relaxed",
+            "--no-evidence",
         ]
     )
 

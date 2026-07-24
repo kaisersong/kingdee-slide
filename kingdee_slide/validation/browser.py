@@ -44,6 +44,8 @@ class BrowserSlideResult:
     title_balanced: bool
     occupancy: float
     empty_grid_slots: int
+    semantic_occupancy: float = 0.0
+    surface_to_semantic_ratio: float = 0.0
     text_paint_overflow: tuple[str, ...] = ()
     text_paint_overlaps: tuple[str, ...] = ()
     metric_value_line_counts: tuple[int, ...] = ()
@@ -52,6 +54,9 @@ class BrowserSlideResult:
     type_role_sizes: tuple[tuple[str, tuple[float, ...]], ...] = ()
     dark_surface_violations: tuple[str, ...] = ()
     media_failures: tuple[str, ...] = ()
+    collisions: tuple[dict[str, Any], ...] = ()
+    cjk_heading_widows: tuple[dict[str, Any], ...] = ()
+    oversized_assets: tuple[dict[str, Any], ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -72,7 +77,17 @@ class BrowserSlideResult:
             "framed_in_viewport": self.framed_in_viewport,
             "title_balanced": self.title_balanced,
             "occupancy": self.occupancy,
+            "surface_occupancy": self.occupancy,
+            "semantic_occupancy": self.semantic_occupancy,
+            "surface_to_semantic_ratio": self.surface_to_semantic_ratio,
             "empty_grid_slots": self.empty_grid_slots,
+            "collisions": [dict(collision) for collision in self.collisions],
+            "cjk_heading_widows": [
+                dict(widow) for widow in self.cjk_heading_widows
+            ],
+            "oversized_assets": [
+                dict(asset) for asset in self.oversized_assets
+            ],
             "text_paint_overflow": list(self.text_paint_overflow),
             "text_paint_overlaps": list(self.text_paint_overlaps),
             "metric_value_line_counts": list(self.metric_value_line_counts),
@@ -192,6 +207,30 @@ MEASURE_SLIDE_JS = r"""
   const slide = slides[index];
   const slideRect = slide.getBoundingClientRect();
   const canvasScale = slideRect.width / Math.max(1, slide.offsetWidth);
+  const stableSelector = (node) => {
+    if (node.id) return `#${CSS.escape(node.id)}`;
+    if (node.matches('[data-component-role]')) {
+      return `[data-component-role="${CSS.escape(node.dataset.componentRole || '')}"]`;
+    }
+    const preferredClass = [
+      'brand-logo', 'brand-motion', 'page-title', 'content-area', 'page-footer',
+      'cover-content', 'cover-identities', 'meeting-cover-content',
+      'cover-confidentiality', 'section-content', 'closing-content',
+      'nav-dots', 'edit-actions', 'progress-bar'
+    ].find((className) => node.classList.contains(className));
+    if (preferredClass === 'page-footer') return '.page-footer';
+    if (preferredClass) return `.${preferredClass}`;
+    if (node.parentElement?.classList.contains('page-footer')) {
+      const siblings = [...node.parentElement.children].filter(
+        (candidate) => candidate.tagName === node.tagName
+      );
+      return `.page-footer > ${node.tagName.toLowerCase()}:nth-of-type(${siblings.indexOf(node) + 1})`;
+    }
+    const className = [...node.classList][0];
+    return className
+      ? `${node.tagName.toLowerCase()}.${CSS.escape(className)}`
+      : node.tagName.toLowerCase();
+  };
   const content = slide.querySelector('.content-area');
   const components = [...slide.querySelectorAll('[data-component-role]')];
   const componentRoles = components.map((node) => node.dataset.componentRole || '');
@@ -225,6 +264,51 @@ MEASURE_SLIDE_JS = r"""
       }
       const widths = [...lines.values()].map((bounds) => bounds.right - bounds.left);
       titleBalanced = widths.length < 2 || widths.at(-1) / Math.max(...widths) >= 0.35;
+    }
+  }
+  const cjkHeadingWidows = [];
+  const cjkPattern = /^[\u3400-\u9fff\uf900-\ufaff]$/u;
+  const headingNodes = [...slide.querySelectorAll(
+    '.cover-title, .page-title, .section-title, .closing-title, .legal-title, [data-type-role="heading"]'
+  )];
+  for (const heading of headingNodes) {
+    const style = getComputedStyle(heading);
+    if (
+      style.display === 'none' ||
+      style.visibility === 'hidden' ||
+      parseFloat(style.opacity || '1') <= .01
+    ) continue;
+    const lines = new Map();
+    const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT);
+    let textNode = walker.nextNode();
+    while (textNode) {
+      for (let offset = 0; offset < textNode.length;) {
+        const character = String.fromCodePoint(textNode.data.codePointAt(offset));
+        const nextOffset = offset + character.length;
+        const range = document.createRange();
+        range.setStart(textNode, offset);
+        range.setEnd(textNode, nextOffset);
+        const rect = range.getBoundingClientRect();
+        if (rect.width > .1 && rect.height > .1) {
+          const key = Math.round(rect.top / Math.max(1, canvasScale));
+          lines.set(key, `${lines.get(key) || ''}${character}`);
+        }
+        offset = nextOffset;
+      }
+      textNode = walker.nextNode();
+    }
+    const renderedLines = [...lines.entries()]
+      .sort((left, right) => left[0] - right[0])
+      .map((entry) => entry[1].trim())
+      .filter(Boolean);
+    const lastLine = renderedLines.at(-1) || '';
+    if (renderedLines.length > 1 && cjkPattern.test(lastLine)) {
+      cjkHeadingWidows.push({
+        selector: stableSelector(heading),
+        text: heading.textContent.trim().replace(/\s+/g, ' '),
+        lastLine,
+        lineCount: renderedLines.length
+      });
     }
   }
   const bodySelector = [
@@ -419,18 +503,68 @@ MEASURE_SLIDE_JS = r"""
     const safeBottom = slideRect.top + slideRect.height * (460 / 720);
     if (meetingRect.bottom > safeBottom + 1) safeAreaViolation = true;
   }
+  const contentRegionNodes = [
+    ...slide.querySelectorAll(
+      '.brand-logo, .brand-motion, .page-title, .content-area, .page-footer span, ' +
+      '.cover-content, .cover-identities, .meeting-cover-content, ' +
+      '.cover-confidentiality, .section-content, .closing-content, [data-component-role]'
+    )
+  ];
+  const runtimeRegionNodes = [
+    ...document.querySelectorAll(
+      '.nav-dots, .edit-actions, #present-btn, #present-exit, .progress-bar'
+    )
+  ];
   const regions = [
-    ...slide.querySelectorAll('.brand-logo, .brand-motion, .page-title, .content-area, .page-footer span, .cover-content, .cover-identities, .meeting-cover-content, .cover-confidentiality, .section-content, .closing-content, [data-component-role]'),
-    ...document.querySelectorAll('.nav-dots, #present-btn, .progress-bar')
-  ].filter((node) => {
+    ...contentRegionNodes.map((node) => ({node, runtime: false})),
+    ...runtimeRegionNodes.map((node) => ({node, runtime: true}))
+  ].filter(({node}) => {
     const style = getComputedStyle(node);
-    return style.visibility !== 'hidden' && style.display !== 'none' && parseFloat(style.opacity || '1') > 0.01;
+    const rect = node.getBoundingClientRect();
+    return style.visibility !== 'hidden' &&
+      style.display !== 'none' &&
+      parseFloat(style.opacity || '1') > .01 &&
+      rect.width > .1 &&
+      rect.height > .1;
   });
-  const overlap = regions.some((left, leftIndex) => regions.slice(leftIndex + 1).some((right) => {
-    if (left.contains(right) || right.contains(left)) return false;
-    const a = left.getBoundingClientRect(); const b = right.getBoundingClientRect();
-    return Math.min(a.right, b.right) - Math.max(a.left, b.left) > 2 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 2;
-  }));
+  const rectRecord = (rect) => ({
+    left: Math.round(rect.left * 10) / 10,
+    top: Math.round(rect.top * 10) / 10,
+    right: Math.round(rect.right * 10) / 10,
+    bottom: Math.round(rect.bottom * 10) / 10,
+    width: Math.round(rect.width * 10) / 10,
+    height: Math.round(rect.height * 10) / 10
+  });
+  const collisions = [];
+  for (let leftIndex = 0; leftIndex < regions.length; leftIndex += 1) {
+    const left = regions[leftIndex];
+    for (const right of regions.slice(leftIndex + 1)) {
+      if (left.node.contains(right.node) || right.node.contains(left.node)) continue;
+      const leftRect = left.node.getBoundingClientRect();
+      const rightRect = right.node.getBoundingClientRect();
+      const width = Math.min(leftRect.right, rightRect.right) -
+        Math.max(leftRect.left, rightRect.left);
+      const height = Math.min(leftRect.bottom, rightRect.bottom) -
+        Math.max(leftRect.top, rightRect.top);
+      if (width <= 2 || height <= 2) continue;
+      collisions.push({
+        kind: left.runtime || right.runtime
+          ? 'runtime_control_overlap'
+          : 'content_element_overlap',
+        viewport: `${innerWidth}x${innerHeight}`,
+        selectors: [stableSelector(left.node), stableSelector(right.node)],
+        rects: {
+          left: rectRecord(leftRect),
+          right: rectRecord(rightRect)
+        },
+        overlap: {
+          width: Math.round(width * 10) / 10,
+          height: Math.round(height * 10) / 10
+        }
+      });
+    }
+  }
+  const overlap = collisions.length > 0;
   const unionArea = (rectangles) => {
     if (!rectangles.length) return 0;
     const xs = [...new Set(rectangles.flatMap((rect) => [rect.left, rect.right]))].sort((a, b) => a - b);
@@ -454,6 +588,8 @@ MEASURE_SLIDE_JS = r"""
     return area;
   };
   let occupancy = 1;
+  let semanticOccupancy = 0;
+  let surfaceToSemanticRatio = 0;
   let emptyGridSlots = 0;
   if (content) {
     const contentRect = content.getBoundingClientRect();
@@ -469,6 +605,28 @@ MEASURE_SLIDE_JS = r"""
       };
     }).filter((rect) => rect.right > rect.left && rect.bottom > rect.top);
     occupancy = Math.min(1, unionArea(rectangles) / area);
+    const clipToContent = (rect) => ({
+      left: Math.max(rect.left, contentRect.left),
+      right: Math.min(rect.right, contentRect.right),
+      top: Math.max(rect.top, contentRect.top),
+      bottom: Math.min(rect.bottom, contentRect.bottom)
+    });
+    const semanticRectangles = textRecords
+      .flatMap((record) => record.rectangles)
+      .map(clipToContent)
+      .filter((rect) => rect.right > rect.left && rect.bottom > rect.top);
+    for (const node of content.querySelectorAll('img, video, [data-semantic-mark], .bar-chart-fill, .donut-chart-plot')) {
+      const style = getComputedStyle(node);
+      if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity || '1') <= .01) continue;
+      const clipped = clipToContent(node.getBoundingClientRect());
+      if (clipped.right > clipped.left && clipped.bottom > clipped.top) {
+        semanticRectangles.push(clipped);
+      }
+    }
+    semanticOccupancy = Math.min(1, unionArea(semanticRectangles) / area);
+    surfaceToSemanticRatio = semanticOccupancy > .0001
+      ? occupancy / semanticOccupancy
+      : (occupancy > 0 ? 999 : 0);
     const gridStyle = getComputedStyle(content);
     const trackSizes = (value) => String(value).split(/\s+/)
       .map((token) => parseFloat(token))
@@ -514,6 +672,7 @@ MEASURE_SLIDE_JS = r"""
   const visible = getComputedStyle(slide).visibility !== 'hidden' && slideRect.width > 0 && slideRect.height > 0;
   const framed = slideRect.left >= -1 && slideRect.top >= -1 && slideRect.right <= innerWidth + 1 && slideRect.bottom <= innerHeight + 1;
   const mediaFailures = [];
+  const oversizedAssets = [];
   const mediaSource = (node, attribute = 'src') => {
     const value = attribute === 'src'
       ? (node.currentSrc || node.getAttribute(attribute) || '')
@@ -524,6 +683,29 @@ MEASURE_SLIDE_JS = r"""
   for (const image of slide.querySelectorAll('img')) {
     if (!image.complete || image.naturalWidth < 1) {
       mediaFailures.push(`image:${image.complete ? 'error' : 'pending'}:${mediaSource(image)}`);
+      continue;
+    }
+    const renderedWidth = image.clientWidth;
+    const renderedHeight = image.clientHeight;
+    if (renderedWidth > 0 && renderedHeight > 0) {
+      const pixelRatio = (
+        image.naturalWidth * image.naturalHeight
+      ) / (renderedWidth * renderedHeight);
+      if (pixelRatio > 16) {
+        oversizedAssets.push({
+          selector: stableSelector(image),
+          source: mediaSource(image),
+          natural: {
+            width: image.naturalWidth,
+            height: image.naturalHeight
+          },
+          rendered: {
+            width: renderedWidth,
+            height: renderedHeight
+          },
+          pixelRatio: Math.round(pixelRatio * 100) / 100
+        });
+      }
     }
   }
   for (const video of slide.querySelectorAll('video')) {
@@ -560,8 +742,13 @@ MEASURE_SLIDE_JS = r"""
     componentRoles,
     overflow,
     overlap,
+    collisions,
+    cjkHeadingWidows,
+    oversizedAssets,
     safeAreaViolation,
     occupancy,
+    semanticOccupancy,
+    surfaceToSemanticRatio,
     emptyGridSlots,
     textPaintOverflow: [...textPaintOverflow],
     textPaintOverlaps: [...textPaintOverlaps],
@@ -788,7 +975,7 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
         second_dot.click()
         dot_navigation = bool(
             page.evaluate("() => window.kingdee.slides.index === 1")
-            and second_dot.get_attribute("aria-current") == "step"
+            and second_dot.get_attribute("aria-current") == "page"
             and second_dot.evaluate("(node) => document.activeElement === node")
         )
     else:
@@ -912,11 +1099,19 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
             editStyle.pointerEvents !== 'none';
           const editClear = !editCollisionTargets.some((node) => intersects(edit, node));
           const dots = [...nav.querySelectorAll('.nav-dot')];
-          const dotsUsable = dots.length === document.querySelectorAll('.slide').length && dots.every((button) => {
+          const visibleDots = dots.filter((button) => !button.hidden);
+          const hiddenDots = dots.filter((button) => button.hidden);
+          const visibleDotsUsable = visibleDots.length > 0 && visibleDots.every((button) => {
             const rect = button.getBoundingClientRect(); const style = getComputedStyle(button);
-            return rect.width >= 28 && rect.height >= 28 && style.pointerEvents !== 'none';
+            return rect.width >= 28 && rect.height >= 28 &&
+              style.pointerEvents !== 'none' && button.tabIndex === 0;
           });
-          const activeDots = dots.filter((dot) => dot.getAttribute('aria-current') === 'step');
+          const hiddenDotsInert = hiddenDots.every((button) =>
+            button.tabIndex === -1 && button.getBoundingClientRect().width === 0
+          );
+          const dotsUsable = dots.length === document.querySelectorAll('.slide').length &&
+            visibleDotsUsable && hiddenDotsInert;
+          const activeDots = dots.filter((dot) => dot.getAttribute('aria-current') === 'page');
           const cover = document.querySelector('[data-role="cover"]');
           const motion = cover ? cover.querySelector('.brand-motion') : null;
           const logos = cover ? cover.querySelectorAll('.brand-motion, .brand-logo') : [];
@@ -1339,6 +1534,25 @@ def run_browser_qa(
                         title_balanced=bool(measured["titleBalanced"]),
                         occupancy=round(float(measured["occupancy"]), 4),
                         empty_grid_slots=int(measured["emptyGridSlots"]),
+                        semantic_occupancy=round(
+                            float(measured.get("semanticOccupancy", 0.0)),
+                            4,
+                        ),
+                        surface_to_semantic_ratio=round(
+                            float(measured.get("surfaceToSemanticRatio", 0.0)),
+                            4,
+                        ),
+                        collisions=tuple(
+                            dict(value) for value in measured.get("collisions", ())
+                        ),
+                        cjk_heading_widows=tuple(
+                            dict(value)
+                            for value in measured.get("cjkHeadingWidows", ())
+                        ),
+                        oversized_assets=tuple(
+                            dict(value)
+                            for value in measured.get("oversizedAssets", ())
+                        ),
                         text_paint_overflow=tuple(
                             str(value) for value in measured["textPaintOverflow"]
                         ),
@@ -1471,9 +1685,51 @@ def run_browser_qa(
                         issues.append(
                             Issue("browser_overflow", "slide content overflows its geometry", slide_id=slide.slide_id)
                         )
-                    if slide.overlap:
+                    for collision in slide.collisions:
+                        collision_kind = str(
+                            collision.get("kind", "content_element_overlap")
+                        )
+                        selectors = collision.get("selectors", ())
                         issues.append(
-                            Issue("element_overlap", "title, logo, content, or footer regions overlap", slide_id=slide.slide_id)
+                            Issue(
+                                collision_kind,
+                                "rendered regions overlap: "
+                                + " <> ".join(str(value) for value in selectors),
+                                slide_id=slide.slide_id,
+                                details=dict(collision),
+                            )
+                        )
+                    for widow in slide.cjk_heading_widows:
+                        issues.append(
+                            Issue(
+                                "cjk_heading_widow",
+                                "heading leaves one CJK character on its final line",
+                                slide_id=slide.slide_id,
+                                details={
+                                    "selector": str(widow.get("selector", "")),
+                                    "text": str(widow.get("text", "")),
+                                    "last_line": str(widow.get("lastLine", "")),
+                                    "line_count": int(widow.get("lineCount", 0)),
+                                },
+                            )
+                        )
+                    for asset in slide.oversized_assets:
+                        issues.append(
+                            Issue(
+                                "oversized_rendered_asset",
+                                "source image pixel area exceeds rendered area by more than 16x",
+                                severity="warning",
+                                slide_id=slide.slide_id,
+                                details={
+                                    "selector": str(asset.get("selector", "")),
+                                    "source": str(asset.get("source", "")),
+                                    "natural": dict(asset.get("natural", {})),
+                                    "rendered": dict(asset.get("rendered", {})),
+                                    "pixel_ratio": float(
+                                        asset.get("pixelRatio", 0.0)
+                                    ),
+                                },
+                            )
                         )
                     for detail in slide.text_paint_overflow:
                         issues.append(

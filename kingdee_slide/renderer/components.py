@@ -45,7 +45,7 @@ def _render_bullet_list(
         f'{_text(item.get("text", item.get("title", "")))}</li>'
         for item in _items(component)
     )
-    return f'<ul class="bullet-list" data-density-box>{items}</ul>'
+    return f'<ul class="bullet-list-items" data-density-box>{items}</ul>'
 
 
 def _render_cards(
@@ -54,14 +54,20 @@ def _render_cards(
     __: IconUrls,
     ___: str,
 ) -> str:
+    values = _items(component)
     cards = "".join(
         '<article class="info-card" data-density-box>'
         f'<h3 class="editable" data-type-role="heading">{_text(item.get("title", ""))}</h3>'
         f'<p class="editable" data-type-role="body">{_text(item.get("text", item.get("description", "")))}</p>'
         "</article>"
-        for item in _items(component)
+        for item in values
     )
-    return f'<div class="card-grid">{cards}</div>'
+    count = len(values)
+    layout = "2x2" if count == 4 else f"{count}-column"
+    return (
+        f'<div class="card-grid" data-card-count="{count}" '
+        f'data-card-layout="{layout}">{cards}</div>'
+    )
 
 
 def _render_metrics(
@@ -280,7 +286,7 @@ def _render_quote(
     ___: str,
 ) -> str:
     return (
-        '<figure class="quote" data-density-box>'
+        '<figure class="quote-body" data-density-box>'
         f'<blockquote class="editable" data-type-role="body">{_text(component.data.get("text", ""))}</blockquote>'
         f'<figcaption class="editable" data-type-role="caption">{_text(component.data.get("attribution", ""))}</figcaption>'
         "</figure>"
@@ -407,6 +413,7 @@ def _render_icon_feature_list(
     surface: str,
 ) -> str:
     variant = "dark" if surface == "dark" else "light"
+    values = _items(component)
     items = "".join(
         '<article class="icon-feature-item" data-density-box>'
         f'{_picture(str(item["icon"]), str(item["title"]), variant, icon_urls)}'
@@ -414,9 +421,12 @@ def _render_icon_feature_list(
         f'<h3 class="editable" data-type-role="heading">{_text(item["title"])}</h3>'
         f'<p class="editable" data-type-role="body">{_text(item["text"])}</p>'
         "</div></article>"
-        for item in _items(component)
+        for item in values
     )
-    return f'<div class="icon-feature-list">{items}</div>'
+    return (
+        f'<div class="icon-feature-list icon-feature-count-{len(values)}" '
+        f'data-feature-count="{len(values)}">{items}</div>'
+    )
 
 
 RENDERERS = {
