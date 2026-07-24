@@ -58,7 +58,7 @@ GEOMETRY_RETRY_CODES = frozenset(
     {
         "occupancy_underuse",
         "browser_overflow",
-        "element_overlap",
+        "content_element_overlap",
         "empty_grid_slot",
         "metric_value_wrap",
         "text_paint_overflow",
@@ -162,7 +162,40 @@ def _artifact_metadata_report(html_text: str) -> ValidationReport:
             )
         )
     trace_status = str(body.get("data-source-trace-status", ""))
-    if trace_status == "missing":
+    if scenario == "standard":
+        trace_coverage = str(body.get("data-source-trace-coverage", ""))
+        fact_assurance = str(body.get("data-source-fact-assurance", ""))
+        if trace_coverage == "missing":
+            issues.append(
+                Issue("source_trace_missing", "artifact has no source trace", "warning")
+            )
+        elif trace_coverage != "complete":
+            issues.append(
+                Issue(
+                    "source_unverified",
+                    (
+                        "artifact source trace coverage is "
+                        f"{trace_coverage or '<missing>'}"
+                    ),
+                    "warning",
+                )
+            )
+        if fact_assurance not in {
+            "rendered-source",
+            "primary-source-verified",
+            "unverified",
+        }:
+            issues.append(
+                Issue(
+                    "source_unverified",
+                    (
+                        "artifact source fact assurance is "
+                        f"{fact_assurance or '<missing>'}"
+                    ),
+                    "warning",
+                )
+            )
+    elif trace_status == "missing":
         issues.append(
             Issue("source_trace_missing", "artifact has no source trace", "warning")
         )
@@ -175,6 +208,13 @@ def _artifact_metadata_report(html_text: str) -> ValidationReport:
             )
         )
     return ValidationReport(tuple(issues))
+
+
+def _scenario_preflight(scenario: Any, model: Any, deck: KingdeeDeck) -> ValidationReport:
+    report = scenario.validate(model, deck)
+    if not isinstance(report, ValidationReport):
+        raise ContractError("scenario validate must return ValidationReport")
+    return report
 
 
 def _write_report(
@@ -556,6 +596,7 @@ def generate_file(
     *,
     strict: bool = False,
     report_path: str | Path | None = None,
+    media_source_root: str | Path | None = None,
     browser_runner: BrowserRunner = production_browser_runner,
 ) -> PipelineResult:
     output = Path(output_path)
@@ -579,7 +620,11 @@ def generate_file(
             scenario.validate_input(raw)
             prepared_media = prepare_media_input(
                 raw,
-                source_root=Path(input_path).expanduser().parent,
+                source_root=(
+                    Path(media_source_root).expanduser()
+                    if media_source_root is not None
+                    else Path(input_path).expanduser().parent
+                ),
                 output_root=output.expanduser().parent,
                 output_name=output.name,
             )
@@ -587,6 +632,8 @@ def generate_file(
             media_bundle = prepared_media.bundle
             if scenario_id == "meeting-report":
                 model = scenario.normalize(raw, strict_trace=strict)
+            elif scenario_id == "standard":
+                model = scenario.normalize(raw, strict=strict)
             else:
                 model = scenario.normalize(raw)
         except InputSchemaError as exc:
@@ -613,6 +660,9 @@ def generate_file(
 
         try:
             deck = scenario.plan(model)
+            preflight = _scenario_preflight(scenario, model, deck)
+            if scenario_id == "standard" and not preflight.ok:
+                return _failure(preflight, report_path, deck)
             validated = validate_deck_or_raise(
                 deck,
                 scenario=scenario,
@@ -663,6 +713,9 @@ def generate_file(
                 return PipelineResult(report, None, deck)
             deck = retried
             try:
+                preflight = _scenario_preflight(scenario, model, deck)
+                if scenario_id == "standard" and not preflight.ok:
+                    return _failure(preflight, report_path, deck)
                 validated = validate_deck_or_raise(
                     deck,
                     scenario=scenario,

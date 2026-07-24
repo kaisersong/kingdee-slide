@@ -39,19 +39,75 @@ class SlidePresentation {
   }
   setupNavDots() {
     this.navDots.replaceChildren();
-    this.slides.forEach((_, position) => {
+    this.slides.forEach((slide, position) => {
       const dot = document.createElement('button');
       dot.type = 'button';
       dot.className = 'nav-dot';
       dot.setAttribute('data-slide-index', String(position));
-      dot.setAttribute('aria-label', `Go to slide ${position + 1}`);
+      const title = (
+        slide.getAttribute('data-slide-title') ||
+        slide.querySelector('.cover-title, .page-title, .section-title, .closing-title, .legal-title')?.textContent ||
+        `第 ${position + 1} 页`
+      ).trim();
+      dot.setAttribute('aria-label', `第 ${position + 1} 页：${title}`);
       dot.addEventListener('click', () => this.show(position));
       this.navDots.appendChild(dot);
+    });
+  }
+  updateNavWindow() {
+    const dots = [...this.navDots.querySelectorAll('.nav-dot')];
+    this.navDots.querySelectorAll('.nav-ellipsis').forEach((node) => node.remove());
+    const visible = new Set();
+    const navWidth = Math.min(316, Math.max(0, window.innerWidth - 224));
+    const requiredWidth = (positions) => {
+      const ordered = [...positions].sort((left, right) => left - right);
+      const gaps = ordered.slice(0, -1).filter(
+        (position, orderedIndex) => ordered[orderedIndex + 1] - position > 1
+      ).length;
+      return positions.size * 28 + gaps * 18;
+    };
+    const windowAtRadius = (radius) => {
+      const candidate = new Set([0, dots.length - 1]);
+      for (
+        let position = this.index - radius;
+        position <= this.index + radius;
+        position += 1
+      ) {
+        if (position >= 0 && position < dots.length) candidate.add(position);
+      }
+      return candidate;
+    };
+    if (dots.length <= 12 && dots.length * 28 <= navWidth) {
+      dots.forEach((_, position) => visible.add(position));
+    } else {
+      for (let radius = 2; radius >= 0; radius -= 1) {
+        const candidate = windowAtRadius(radius);
+        if (requiredWidth(candidate) <= navWidth) {
+          candidate.forEach((position) => visible.add(position));
+          break;
+        }
+      }
+      if (!visible.size) visible.add(this.index);
+    }
+    dots.forEach((dot, position) => {
+      const shown = visible.has(position);
+      dot.hidden = !shown;
+      dot.tabIndex = shown ? 0 : -1;
+    });
+    const ordered = [...visible].sort((left, right) => left - right);
+    ordered.slice(0, -1).forEach((position, orderedIndex) => {
+      if (ordered[orderedIndex + 1] - position <= 1) return;
+      const ellipsis = document.createElement('span');
+      ellipsis.className = 'nav-ellipsis';
+      ellipsis.setAttribute('aria-hidden', 'true');
+      ellipsis.textContent = '…';
+      dots[position].after(ellipsis);
     });
   }
   fit() {
     const scale = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
     document.documentElement.style.setProperty('--deck-scale', String(scale));
+    this.updateNavWindow();
   }
   show(index) {
     this.index = Math.max(0, Math.min(index, this.slides.length - 1));
@@ -64,9 +120,14 @@ class SlidePresentation {
     this.presentCounter.textContent = `${this.index + 1} / ${this.slides.length}`;
     this.progress.style.width = `${((this.index + 1) / this.slides.length) * 100}%`;
     this.navDots.querySelectorAll('.nav-dot').forEach((dot, position) => {
-      if (position === this.index) dot.setAttribute('aria-current', 'step');
+      if (position === this.index) dot.setAttribute('aria-current', 'page');
       else dot.removeAttribute('aria-current');
     });
+    this.updateNavWindow();
+    const focused = document.activeElement;
+    if (focused?.classList?.contains('nav-dot') && focused.hidden) {
+      this.navDots.querySelector(`.nav-dot[data-slide-index="${this.index}"]`)?.focus();
+    }
   }
   navigationBlocked(event) {
     return document.body.classList.contains('editing') || isInteractiveTarget(event.target);
@@ -206,7 +267,11 @@ function setupEditorChrome() {
 function saveFile() {
   if (document.body.hasAttribute('data-media-manifest')) return false;
   const clone = document.documentElement.cloneNode(true);
-  clone.querySelector('body').classList.remove('editing', 'presenting', 'present-controls-visible');
+  const clonedBody = clone.querySelector('body');
+  clonedBody.classList.remove('editing', 'presenting', 'present-controls-visible');
+  clonedBody.setAttribute('data-source-trace-status', 'edited-unvalidated');
+  clonedBody.setAttribute('data-source-trace-coverage', 'partial');
+  clonedBody.setAttribute('data-source-fact-assurance', 'unverified');
   clone.querySelector('.deck-stage').style.removeProperty('transform');
   clone.style.removeProperty('--deck-scale');
   clone.querySelectorAll('[contenteditable]').forEach((node) => node.removeAttribute('contenteditable'));
@@ -221,9 +286,10 @@ function saveFile() {
   const progress = clone.querySelector('[data-progress]');
   if (progress) progress.style.width = `${100 / clone.querySelectorAll('.slide').length}%`;
   clone.querySelectorAll('.nav-dot').forEach((dot, index) => {
-    if (index === 0) dot.setAttribute('aria-current', 'step');
+    if (index === 0) dot.setAttribute('aria-current', 'page');
     else dot.removeAttribute('aria-current');
   });
+  clone.querySelectorAll('.nav-ellipsis').forEach((node) => node.remove());
   const editToggle = clone.querySelector('[data-action="edit"]');
   if (editToggle) {
     editToggle.classList.remove('active');
