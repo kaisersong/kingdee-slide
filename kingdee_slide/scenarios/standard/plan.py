@@ -3,10 +3,13 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any, Iterable
 
+from kingdee_slide.errors import ContractError
 from kingdee_slide.ir import Component, KingdeeDeck, Slide
 from kingdee_slide.validation.density import load_density_policy, split_items_by_density
 
+from .layout_contract import infer_standard_layout
 from .model import StandardModel, StandardSlideSpec
+from .policy import source_fact_assurance, source_trace_coverage
 
 
 def _chunked(values: list[object], size: int) -> Iterable[list[object]]:
@@ -14,7 +17,9 @@ def _chunked(values: list[object], size: int) -> Iterable[list[object]]:
         yield values[index : index + size]
 
 
-def _split_spec(spec: StandardSlideSpec) -> tuple[StandardSlideSpec, ...]:
+def _split_spec(
+    spec: StandardSlideSpec, *, strict: bool = False
+) -> tuple[StandardSlideSpec, ...]:
     if len(spec.components) == 1:
         component = spec.components[0]
         item_field = {
@@ -39,6 +44,11 @@ def _split_spec(spec: StandardSlideSpec) -> tuple[StandardSlideSpec, ...]:
             else:
                 chunks = ()
             if len(chunks) > 1:
+                if strict:
+                    raise ContractError(
+                        "strict standard automatic split cannot preserve explicit "
+                        "source and intent mapping"
+                    )
                 return tuple(
                     replace(
                         spec,
@@ -55,6 +65,11 @@ def _split_spec(spec: StandardSlideSpec) -> tuple[StandardSlideSpec, ...]:
                 )
     component_limit = int(load_density_policy()["bands"]["regular_max_items"])
     if len(spec.components) > component_limit:
+        if strict:
+            raise ContractError(
+                "strict standard automatic split cannot preserve explicit "
+                "source and intent mapping"
+            )
         return tuple(
             replace(
                 spec,
@@ -73,25 +88,7 @@ def _item_text(value: Any) -> str:
 
 
 def _layout(spec: StandardSlideSpec) -> str:
-    count = len(spec.components)
-    if count <= 1 and spec.layout in {"two-column", "grid"}:
-        return "wide"
-    if spec.layout in {
-        "wide",
-        "two-column",
-        "grid",
-        "stacked",
-        "image-grid",
-        "image-mosaic",
-        "media-left",
-        "media-right",
-    }:
-        return spec.layout
-    if count <= 1:
-        return "wide"
-    if count == 2:
-        return "two-column"
-    return "grid"
+    return infer_standard_layout(spec.layout, spec.components)
 
 
 def plan_standard(model: StandardModel) -> KingdeeDeck:
@@ -121,7 +118,7 @@ def plan_standard(model: StandardModel) -> KingdeeDeck:
     for section in model.sections:
         add("section", section.title, subtitle=section.subtitle)
         for source_spec in section.slides:
-            for spec in _split_spec(source_spec):
+            for spec in _split_spec(source_spec, strict=model.strict):
                 add(
                     "content",
                     spec.title,
@@ -135,13 +132,23 @@ def plan_standard(model: StandardModel) -> KingdeeDeck:
         "closing",
         str(model.closing.get("title", "谢谢")),
         subtitle=str(model.closing.get("subtitle", "")),
+        notes=str(model.closing.get("notes", "")),
+        source_refs=tuple(model.closing.get("source_refs", ())),
     )
     if model.legal:
         add("legal", "法律声明")
+    metadata = {
+        **model.metadata,
+        "source_trace_coverage": source_trace_coverage(model),
+        "source_fact_assurance": source_fact_assurance(model),
+        "source_registry": [entry.to_dict() for entry in model.source_registry],
+    }
+    if model.presentation_contract is not None:
+        metadata["presentation_contract"] = model.presentation_contract.to_dict()
     return KingdeeDeck(
         deck_id=str(model.metadata.get("deck_id", "kingdee-standard")),
         scenario="standard",
-        metadata=model.metadata,
+        metadata=metadata,
         slides=tuple(slides),
         source_trace=model.source_trace,
     )

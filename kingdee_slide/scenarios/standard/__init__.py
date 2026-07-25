@@ -24,8 +24,10 @@ class StandardScenario:
         self,
         raw: Mapping[str, Any],
         source_context: Mapping[str, Any] | None = None,
+        *,
+        strict: bool = False,
     ) -> StandardModel:
-        return normalize_standard(raw, source_context)
+        return normalize_standard(raw, source_context, strict=strict)
 
     def plan(self, model: StandardModel) -> KingdeeDeck:
         return plan_standard(model)
@@ -37,8 +39,12 @@ class StandardScenario:
 STANDARD_SCENARIO = StandardScenario()
 
 
-def build_deck(raw: Mapping[str, Any]) -> KingdeeDeck:
-    return STANDARD_SCENARIO.plan(STANDARD_SCENARIO.normalize(raw))
+def build_deck(
+    raw: Mapping[str, Any],
+    *,
+    strict: bool = False,
+) -> KingdeeDeck:
+    return STANDARD_SCENARIO.plan(STANDARD_SCENARIO.normalize(raw, strict=strict))
 
 
 __all__ = ["STANDARD_SCENARIO", "StandardScenario", "build_deck", "normalize_standard", "plan_standard"]

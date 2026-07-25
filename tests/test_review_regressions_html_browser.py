@@ -444,7 +444,17 @@ def test_visible_shared_shell_overlapping_footer_is_fatal(tmp_path: Path):
     result = run_browser_qa(output, viewports=[(1280, 720)])
 
     assert not result.ok
-    assert "element_overlap" in result.report.codes
+    issue = next(
+        issue
+        for issue in result.report.issues
+        if issue.code == "runtime_control_overlap"
+    )
+    assert issue.details["viewport"] == "1280x720"
+    assert ".nav-dots" in issue.details["selectors"]
+    assert any(".page-footer" in selector for selector in issue.details["selectors"])
+    assert set(issue.details["rects"]) == {"left", "right"}
+    assert issue.details["overlap"]["width"] > 2
+    assert issue.details["overlap"]["height"] > 2
 
 
 def test_pipeline_retries_declared_layout_without_changing_fact_text(tmp_path: Path):

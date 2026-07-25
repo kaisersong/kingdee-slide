@@ -87,9 +87,11 @@ button, input, textarea {{ font: inherit; }}
 .component > * {{ flex: 1 1 auto; min-height: 0; }}
 .statement {{ padding: 42px 48px; align-items: center; border-left: 6px solid var(--kd-blue); background: var(--kd-card); }}
 .statement-text {{ margin: 0; font-size: 30px; line-height: 1.5; font-weight: 600; }}
-.bullet-list {{ width: 100%; min-height: 240px; margin: 0; padding: 30px 40px 30px 62px; background: var(--kd-card); font-size: var(--type-body); line-height: 1.55; }}
-.bullet-list li + li {{ margin-top: 16px; }}
+.component.bullet-list {{ background: var(--kd-card); }}
+.bullet-list-items {{ width: 100%; min-height: 240px; margin: 0; padding: 30px 40px 30px 62px; font-size: var(--type-body); line-height: 1.55; }}
+.bullet-list-items li + li {{ margin-top: 16px; }}
 .card-grid, .metric-grid, .comparison-grid, .matrix-grid {{ width: 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 18px; }}
+.card-grid[data-card-layout="2x2"] {{ grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); }}
 .metric-grid {{ grid-auto-rows: minmax(0, 1fr); }}
 .metrics-count-1 {{ grid-template-columns: 1fr; }}
 .metrics-count-2 {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
@@ -142,9 +144,10 @@ button, input, textarea {{ font: inherit; }}
 .content-area[data-layout="wide"] .process .sequence-count-2 .sequence-step, .content-area[data-layout="wide"] .process .sequence-count-3 .sequence-step, .content-area[data-layout="wide"] .process .sequence-count-4 .sequence-step, .content-area[data-layout="wide"] .process .sequence-count-5 .sequence-step, .content-area[data-layout="wide"] .process .sequence-count-6 .sequence-step {{ min-height: 0; grid-template-columns: 1fr; align-content: center; text-align: center; }}
 .content-area[data-layout="wide"] .timeline .sequence {{ grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }}
 .content-area[data-layout="wide"] .timeline .sequence-step {{ grid-template-columns: 1fr; align-content: center; text-align: center; }}
-.quote {{ width: 100%; min-height: 320px; margin: 0; padding: 42px 50px; border-left: 6px solid var(--kd-gold); background: var(--kd-card); }}
-.quote blockquote {{ margin: 0; font-size: 30px; line-height: 1.5; }}
-.quote figcaption {{ margin-top: 20px; color: var(--kd-muted); font-size: var(--type-caption); }}
+.component.quote {{ border-left: 6px solid var(--kd-gold); background: var(--kd-card); }}
+.quote-body {{ width: 100%; min-height: 320px; margin: 0; padding: 42px 50px; }}
+.quote-body blockquote {{ margin: 0; font-size: 30px; line-height: 1.5; }}
+.quote-body figcaption {{ margin-top: 20px; color: var(--kd-muted); font-size: var(--type-caption); }}
 .image-block {{ width: 100%; height: 100%; margin: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 10px; }}
 .image-block img {{ width: 100%; height: 100%; object-fit: contain; }}
 .image-block figcaption {{ color: var(--kd-muted); font-size: 16px; text-align: center; }}
@@ -198,17 +201,19 @@ button, input, textarea {{ font: inherit; }}
 .icon-picture img {{ width: 100%; height: 100%; object-fit: contain; }}
 .icon-grid-item > span {{ font-size: 22px; font-weight: 700; }}
 .icon-feature-list {{ width: 100%; display: grid; gap: 18px; }}
+.icon-feature-count-4 {{ grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); }}
 .icon-feature-item {{ min-height: 118px; padding: 24px 28px; display: grid; grid-template-columns: 72px 1fr; gap: 24px; align-items: center; border: 1px solid var(--kd-border); border-radius: 6px; background: var(--kd-card); }}
 .icon-feature-copy h3 {{ margin: 0 0 8px; font-size: var(--type-heading); }}
 .icon-feature-copy p {{ margin: 0; font-size: var(--type-body); line-height: 1.45; }}
-.page-footer {{ position: absolute; left: {geometry['content_left']}px; right: {geometry['content_right']}px; bottom: {geometry['footer_bottom']}px; display: flex; justify-content: space-between; gap: 24px; color: var(--kd-muted); font-size: var(--type-footer); }}
+.page-footer {{ position: absolute; left: max({geometry['content_left']}px, 104px); right: max({geometry['content_right']}px, 104px); bottom: {geometry['footer_bottom']}px; display: flex; justify-content: space-between; gap: 24px; color: var(--kd-muted); font-size: var(--type-footer); }}
 .sr-only {{ position: fixed; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }}
 .progress-bar {{ position: fixed; z-index: 21; top: 0; left: 0; width: 0; height: 3px; background: var(--kd-blue); opacity: .72; transition: width .2s ease; }}
-.nav-dots {{ position: fixed; z-index: 22; left: 50%; bottom: 10px; display: flex; max-width: calc(100% - 112px); overflow-x: auto; align-items: center; transform: translateX(-50%); scrollbar-width: none; }}
+.nav-dots {{ position: fixed; z-index: 22; left: 50%; bottom: 10px; display: flex; max-width: min(316px, calc(100% - 224px)); overflow: hidden; align-items: center; justify-content: center; transform: translateX(-50%); }}
 .nav-dots::-webkit-scrollbar {{ display: none; }}
 .nav-dot {{ position: relative; flex: 0 0 28px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 14px; background: transparent; cursor: pointer; }}
+.nav-ellipsis {{ display: grid; flex: 0 0 18px; width: 18px; height: 28px; place-items: center; color: var(--kd-muted); font-size: 14px; }}
 .nav-dot::before {{ position: absolute; top: 50%; left: 50%; width: 6px; height: 6px; border-radius: 999px; background: rgba(147,197,253,.62); content: ""; transform: translate(-50%,-50%); transition: width .2s ease, background .2s ease; }}
-.nav-dot[aria-current="step"]::before {{ width: 28px; background: var(--kd-blue); }}
+.nav-dot[aria-current="page"]::before {{ width: 28px; background: var(--kd-blue); }}
 .nav-dot:focus-visible {{ outline: 2px solid white; outline-offset: 1px; box-shadow: 0 0 0 4px rgba(42,113,236,.62); }}
 .edit-actions {{ position: fixed; z-index: 25; left: 12px; bottom: 12px; display: flex; gap: 6px; pointer-events: auto; }}
 .edit-toggle, .edit-save {{ display: grid; width: 34px; height: 34px; padding: 0; place-items: center; border: 1px solid rgba(42,113,236,.24); border-radius: 50%; color: var(--kd-muted); background: rgba(255,255,255,.94); box-shadow: 0 2px 12px rgba(16,34,63,.12); cursor: pointer; font: 700 18px/1 var(--kd-font); opacity: 1; pointer-events: auto; transition: background .2s ease, color .2s ease; }}

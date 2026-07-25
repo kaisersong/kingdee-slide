@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import json
 from pathlib import Path
 
@@ -95,7 +96,109 @@ def test_intentionally_underused_content_is_rejected(tmp_path):
 
     assert not result.ok
     assert "occupancy_underuse" in result.report.codes
-    assert "element_overlap" in result.report.codes
+    assert "content_element_overlap" in result.report.codes
+    overlap = next(
+        issue
+        for issue in result.report.issues
+        if issue.code == "content_element_overlap"
+    )
+    assert overlap.details["viewport"] == "1280x720"
+    assert len(overlap.details["selectors"]) == 2
+    assert set(overlap.details["rects"]) == {"left", "right"}
+    assert overlap.details["overlap"]["width"] > 2
+    assert overlap.details["overlap"]["height"] > 2
+    slide = next(
+        slide
+        for slide in result.slides
+        if slide.slide_id == overlap.slide_id
+    )
+    serialized = slide.to_dict()
+    assert serialized["overlap"] is True
+    assert any(
+        collision["kind"] == "content_element_overlap"
+        for collision in serialized["collisions"]
+    )
+
+
+def test_browser_qa_detects_single_cjk_character_on_last_heading_line(tmp_path):
+    source = tmp_path / "standard.yaml"
+    output = tmp_path / "cjk-widow.html"
+    write_standard_input(source)
+    generated = generate_file(
+        "standard", source, output, browser_runner=passing_browser_runner
+    )
+    assert generated.ok
+    html = output.read_text(encoding="utf-8").replace(
+        '<h2 class="page-title editable" data-type-role="page-title">'
+        "重点业务保持增长</h2>",
+        '<h2 class="page-title editable" data-type-role="page-title">'
+        "甲乙丙丁戊己</h2>",
+        1,
+    )
+    output.write_text(
+        html.replace(
+            "</style>",
+            ".content .page-title{width:5em!important;max-width:none!important;"
+            "text-wrap:wrap!important}</style>",
+            1,
+        ),
+        encoding="utf-8",
+    )
+
+    result = run_browser_qa(output, viewports=[(1280, 720)])
+
+    assert not result.ok
+    issue = next(
+        issue for issue in result.report.issues if issue.code == "cjk_heading_widow"
+    )
+    assert issue.slide_id
+    assert issue.details["text"] == "甲乙丙丁戊己"
+    assert issue.details["last_line"] == "己"
+
+
+def test_browser_qa_warns_when_source_image_is_far_larger_than_rendered_size(
+    tmp_path,
+):
+    source = tmp_path / "standard.yaml"
+    output = tmp_path / "oversized-image.html"
+    write_standard_input(source)
+    generated = generate_file(
+        "standard", source, output, browser_runner=passing_browser_runner
+    )
+    assert generated.ok
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200">'
+        '<rect width="1200" height="1200" fill="#2a71ec"/></svg>'
+    )
+    uri = "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
+    html = output.read_text(encoding="utf-8").replace(
+        '<div class="content-area" data-layout="wide">',
+        f'<div class="content-area" data-layout="wide">'
+        f'<img class="qa-oversized" src="{uri}" alt="QA">',
+        1,
+    )
+    output.write_text(
+        html.replace(
+            "</style>",
+            ".qa-oversized{position:absolute;width:20px;height:20px;"
+            "left:400px;top:200px}</style>",
+            1,
+        ),
+        encoding="utf-8",
+    )
+
+    result = run_browser_qa(output, viewports=[(1280, 720)])
+
+    issue = next(
+        issue
+        for issue in result.report.issues
+        if issue.code == "oversized_rendered_asset"
+        and issue.details["natural"]["width"] == 1200
+    )
+    assert issue.severity == "warning"
+    assert issue.details["natural"] == {"width": 1200, "height": 1200}
+    assert issue.details["rendered"] == {"width": 20, "height": 20}
+    assert issue.details["pixel_ratio"] > 16
 
 
 def test_browser_qa_detects_hidden_leaf_text_clipping(tmp_path):
