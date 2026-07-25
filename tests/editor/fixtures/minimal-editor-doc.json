@@ -55,7 +55,7 @@
               {"id": "metric-revenue", "label": "营收", "value": "100"}
             ]
           },
-          "sourceRefs": ["source-quarterly-review"]
+          "sourceRefs": []
         },
         {
           "id": "component-channel-chart",
@@ -68,7 +68,7 @@
               {"id": "bar-channel", "label": "渠道", "value": 12}
             ]
           },
-          "sourceRefs": ["source-quarterly-review"]
+          "sourceRefs": []
         },
         {
           "id": "component-payment-chart",
@@ -81,7 +81,7 @@
               {"id": "donut-pending", "label": "待收款", "value": 3}
             ]
           },
-          "sourceRefs": ["source-quarterly-review"]
+          "sourceRefs": []
         }
       ],
       "notes": "",
@@ -91,8 +91,8 @@
   "sources": [
     {
       "id": "source-quarterly-review",
-      "fieldPath": "sections[0].title",
-      "sourceExcerpt": "季度经营复盘",
+      "fieldPath": "sections[0].headline",
+      "sourceExcerpt": "增长来自聚焦",
       "transform": "copy",
       "legacyTransform": null,
       "verified": true,

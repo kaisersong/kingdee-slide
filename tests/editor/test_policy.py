@@ -653,6 +653,7 @@ def test_private_authority_seams_are_not_exported():
             "integrity_hash",
             "resolve_editor_policy",
             "serialize_editor_doc_script_data",
+            "source_binding_map",
             "static_snapshot_hash",
             "validate_editor_doc",
         },

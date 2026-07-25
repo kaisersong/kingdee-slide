@@ -219,6 +219,25 @@ def test_source_refs_must_resolve_and_be_unique(source_refs: list[str]):
         _validate(document)
 
 
+def test_schema_rejects_source_records_not_referenced_by_any_owner():
+    document = _fixture()
+    document["slides"][0]["sourceRefs"] = []
+
+    with pytest.raises(ContractError, match="unreferenced|source"):
+        _validate(document)
+
+
+def test_schema_rejects_component_source_refs_without_registered_leaf():
+    document = _fixture()
+    document["slides"][0]["components"][0]["data"] = {"nested": {"value": 18}}
+    document["slides"][0]["components"][0]["sourceRefs"] = [
+        "source-quarterly-review"
+    ]
+
+    with pytest.raises(ContractError, match="leaf|source"):
+        _validate(document)
+
+
 @pytest.mark.parametrize(
     ("component_type", "policy_ref"),
     [
@@ -321,17 +340,9 @@ def test_changed_bindings_are_unique_and_resolve_to_registered_leaf_bindings():
         _validate(component_root)
 
 
-def test_generated_leaf_binding_composition_collisions_fail_closed():
+def test_non_bindable_component_field_segments_stay_locked():
     document = _fixture()
     document["slides"][0]["components"] = [
-        {
-            "id": "comp.a",
-            "type": "metrics",
-            "binding": "comp.a",
-            "policyRef": "metrics-data-v1",
-            "data": {"b": 1},
-            "sourceRefs": [],
-        },
         {
             "id": "comp",
             "type": "metrics",
@@ -341,8 +352,15 @@ def test_generated_leaf_binding_composition_collisions_fail_closed():
             "sourceRefs": [],
         },
     ]
+    document["provenance"]["changedBindings"] = [
+        {
+            "binding": "comp.a.b",
+            "beforeHash": "sha256:" + ("1" * 64),
+            "afterHash": "sha256:" + ("2" * 64),
+        }
+    ]
 
-    with pytest.raises(ContractError, match="ambiguous leaf binding|duplicate binding"):
+    with pytest.raises(ContractError, match="changedBindings|unknown binding|leaf"):
         _validate(document)
 
 

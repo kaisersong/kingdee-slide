@@ -15,6 +15,7 @@ from jsonschema.exceptions import SchemaError, ValidationError
 from kingdee_slide.errors import ContractError
 
 from .hashes import _normalize_json, canonical_json_bytes
+from .source_map import iter_component_leaf_bindings, source_binding_map
 from .types import EditorDoc
 
 
@@ -238,39 +239,6 @@ def _lexical_asset_url_key(value: str) -> str:
     )
 
 
-def _register_component_leaf_candidates(
-    data: Mapping[str, Any],
-    *,
-    component_binding: str,
-    path: str,
-    register_leaf_binding,
-) -> None:
-    def register_candidate(candidate: str, owner_path: str) -> None:
-        if _STABLE_ID.fullmatch(candidate):
-            register_leaf_binding(candidate, owner_path)
-
-    for field, nested in data.items():
-        field_path = f"{path}.{field}"
-        if not isinstance(nested, (Mapping, list)):
-            register_candidate(f"{component_binding}.{field}", field_path)
-            continue
-        if field != "items" or not isinstance(nested, list):
-            continue
-        for item_index, item in enumerate(nested):
-            if not isinstance(item, Mapping) or "id" not in item:
-                continue
-            item_id = item["id"]
-            if not isinstance(item_id, str):
-                continue
-            for leaf_name, leaf_value in item.items():
-                if leaf_name == "id" or isinstance(leaf_value, (Mapping, list)):
-                    continue
-                register_candidate(
-                    f"{component_binding}.items.{item_id}.{leaf_name}",
-                    f"{field_path}[{item_index}].{leaf_name}",
-                )
-
-
 def _validate_editor_doc(
     value: Mapping[str, Any],
     policy_registry: Mapping[str, Any],
@@ -430,12 +398,12 @@ def _validate_editor_doc(
                 path=f"{component_path}.data",
                 register_identity=register_identity,
             )
-            _register_component_leaf_candidates(
+            for leaf_binding, leaf_path in iter_component_leaf_bindings(
                 data,
                 component_binding=component["binding"],
                 path=f"{component_path}.data",
-                register_leaf_binding=register_leaf_binding,
-            )
+            ):
+                register_leaf_binding(leaf_binding, leaf_path)
             if component_type in {"image", "video"}:
                 asset_id = data.get("assetId")
                 if not isinstance(asset_id, str) or asset_id not in asset_by_id:
@@ -464,6 +432,7 @@ def _validate_editor_doc(
             )
 
     _validate_extensions(normalized["extensions"])
+    source_binding_map(normalized)
     return normalized
 
 
