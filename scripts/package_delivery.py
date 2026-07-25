@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
 import shutil
 import tempfile
+import threading
 import zipfile
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -21,6 +24,7 @@ from kingdee_slide.delivery import verify_delivery_bundle  # noqa: E402
 
 
 PACKAGE_MANIFEST = "package-manifest.json"
+_PROCESS_ARCHIVE_LOCK = threading.Lock()
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -40,6 +44,39 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _fsync_directory(path: Path) -> None:
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+@contextmanager
+def _archive_lock(archive: Path):
+    lock_root = Path(tempfile.gettempdir()) / f"kingdee-slide-locks-{os.getuid()}"
+    lock_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if (
+        lock_root.is_symlink()
+        or not lock_root.is_dir()
+        or lock_root.stat().st_uid != os.getuid()
+    ):
+        raise OSError("archive lock directory is unsafe")
+    lock_key = hashlib.sha256(
+        os.fsencode(str(archive.resolve(strict=False)))
+    ).hexdigest()
+    lock_path = lock_root / f"{lock_key}.archive.lock"
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    with _PROCESS_ARCHIVE_LOCK:
+        descriptor = os.open(lock_path, flags, 0o600)
+        with os.fdopen(descriptor, "a+b") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
 def _load_manifest(path: Path) -> dict[str, Any]:
     payload = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
@@ -55,15 +92,19 @@ def _manifest_evidence_files(
     sources = manifest.get("sources")
     reports = manifest.get("reports")
     screenshots = manifest.get("screenshots")
+    media_sources = manifest.get("media_sources")
     if not isinstance(sources, list):
         raise ValueError("delivery manifest sources must be an array")
     if not isinstance(reports, dict):
         raise ValueError("delivery manifest reports must be an object")
     if not isinstance(screenshots, list):
         raise ValueError("delivery manifest screenshots must be an array")
+    if not isinstance(media_sources, list):
+        raise ValueError("delivery manifest media_sources must be an array")
     entries.extend(sources)
     entries.extend(reports.values())
     entries.extend(screenshots)
+    entries.extend(media_sources)
 
     files = [root / "delivery-manifest.json"]
     for entry in entries:
@@ -156,6 +197,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     evidence_root = manifest_path.parent
     temporary: Path | None = None
     verification_root: Path | None = None
+    backup: Path | None = None
+    retain_backup = False
     try:
         archive_resolved = archive.resolve(strict=False)
         if archive_resolved == artifact.resolve(strict=False):
@@ -303,13 +346,39 @@ def main(argv: Sequence[str] | None = None) -> int:
             )
         shutil.rmtree(verification_root)
         verification_root = None
-        os.replace(temporary, archive)
-        temporary = None
-        directory = os.open(archive.parent, os.O_RDONLY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        with _archive_lock(archive):
+            if archive.is_symlink() or (
+                archive.exists() and not archive.is_file()
+            ):
+                raise ValueError("archive output must be a regular file")
+            if archive.exists():
+                descriptor, backup_name = tempfile.mkstemp(
+                    prefix=f".{archive.name}.",
+                    suffix=".backup",
+                    dir=archive.parent,
+                )
+                os.close(descriptor)
+                backup = Path(backup_name)
+                shutil.copy2(archive, backup)
+                with backup.open("rb") as handle:
+                    os.fsync(handle.fileno())
+                _fsync_directory(archive.parent)
+            os.replace(temporary, archive)
+            temporary = None
+            try:
+                _fsync_directory(archive.parent)
+            except OSError:
+                try:
+                    if backup is not None:
+                        os.replace(backup, archive)
+                        backup = None
+                    else:
+                        archive.unlink(missing_ok=True)
+                    _fsync_directory(archive.parent)
+                except OSError:
+                    retain_backup = backup is not None
+                    raise
+                raise
 
         payload = {
             "ok": True,
@@ -340,6 +409,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             temporary.unlink(missing_ok=True)
         if verification_root is not None:
             shutil.rmtree(verification_root, ignore_errors=True)
+        if backup is not None and not retain_backup:
+            try:
+                backup.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 if __name__ == "__main__":

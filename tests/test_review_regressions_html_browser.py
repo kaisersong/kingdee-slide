@@ -448,6 +448,11 @@ def test_visible_shared_shell_overlapping_footer_is_fatal(tmp_path: Path):
         issue
         for issue in result.report.issues
         if issue.code == "runtime_control_overlap"
+        and ".nav-dots" in issue.details.get("selectors", ())
+        and any(
+            ".page-footer" in selector
+            for selector in issue.details.get("selectors", ())
+        )
     )
     assert issue.details["viewport"] == "1280x720"
     assert ".nav-dots" in issue.details["selectors"]

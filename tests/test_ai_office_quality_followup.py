@@ -47,6 +47,30 @@ def _browser_payload(
         key: runtime_value
         for key in BrowserRuntimeResult().to_dict()
     }
+
+    def slide_payload(
+        slide_id: str,
+        width: int,
+        height: int,
+    ) -> dict[str, object]:
+        return {
+            "slide_id": slide_id,
+            "state_measurements": [
+                {
+                    "state": state,
+                    "viewport": f"{width}x{height}",
+                    "overflow": False,
+                    "overlap": False,
+                    "safe_area_violation": False,
+                    "framed_in_viewport": True,
+                    "visible": True,
+                    "text_length": 1,
+                    "collisions": [],
+                }
+                for state in ("normal", "editing", "presenting")
+            ],
+        }
+
     return {
         "ok": True,
         "issues": [],
@@ -60,7 +84,10 @@ def _browser_payload(
                 "width": width,
                 "height": height,
                 "runtime": dict(runtime),
-                "slides": [{"slide_id": slide_id} for slide_id in slide_ids],
+                "slides": [
+                    slide_payload(slide_id, width, height)
+                    for slide_id in slide_ids
+                ],
             }
             for width, height in DEFAULT_VIEWPORTS
         ],

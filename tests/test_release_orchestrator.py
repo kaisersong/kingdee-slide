@@ -19,6 +19,7 @@ from test_standard_quality_closure import _complete_standard_input
 
 
 VIEWPORTS = ((1280, 720), (1440, 900), (1920, 1080), (390, 844))
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class FakeBrowserReport:
@@ -59,6 +60,75 @@ def _write_release_input(tmp_path: Path) -> tuple[Path, Path]:
     return source, old_source
 
 
+def _write_two_video_release_input(
+    tmp_path: Path,
+    video_names: tuple[str, str],
+    video_payloads: tuple[bytes, bytes],
+) -> Path:
+    for name, payload in zip(
+        video_names,
+        video_payloads,
+        strict=True,
+    ):
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(payload)
+    old_source = tmp_path / "old-rendered-source.html"
+    old_source.write_text(
+        "<!doctype html><html><body>用户旧版已渲染材料</body></html>",
+        encoding="utf-8",
+    )
+    raw = _complete_standard_input(content_count=2)
+    raw["source_registry"][0]["file_name"] = old_source.name
+    raw["source_registry"][0]["sha256"] = hashlib.sha256(
+        old_source.read_bytes()
+    ).hexdigest()
+    for index, video_name in enumerate(video_names):
+        slide = raw["sections"][0]["slides"][index]
+        body_trace_id = f"trace-body-{index + 1:02d}"
+        media_trace_id = f"trace-media-{index + 1:02d}"
+        alt = f"产品演示 {index + 1}"
+        slide["components"][0] = {
+            "kind": "video",
+            "data": {"file": video_name, "alt": alt},
+            "source_refs": [body_trace_id, media_trace_id],
+        }
+        slide["source_refs"].append(media_trace_id)
+        slide["intent"]["evidence_refs"].append(media_trace_id)
+        body_trace = next(
+            trace
+            for trace in raw["source_trace"]
+            if trace["id"] == body_trace_id
+        )
+        body_trace["field_path"] = (
+            f"sections[0].slides[{index}].components[0].data.alt"
+        )
+        body_trace["field_pointer"] = (
+            f"/sections/0/slides/{index}/components/0/data/alt"
+        )
+        body_trace["source_excerpt"] = alt
+        media_trace = dict(body_trace)
+        media_trace.update(
+            {
+                "id": media_trace_id,
+                "field_path": (
+                    f"sections[0].slides[{index}].components[0].data.src"
+                ),
+                "field_pointer": (
+                    f"/sections/0/slides/{index}/components/0/data/src"
+                ),
+                "source_excerpt": video_name,
+            }
+        )
+        raw["source_trace"].append(media_trace)
+    source = tmp_path / "input.yaml"
+    source.write_text(
+        yaml.safe_dump(raw, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+    return source
+
+
 def _fake_browser(
     artifact: Path,
     *,
@@ -90,7 +160,30 @@ def _fake_browser(
                 "width": width,
                 "height": height,
                 "runtime": dict(runtime),
-                "slides": [{"slide_id": slide_id} for slide_id in slide_ids],
+                "slides": [
+                    {
+                        "slide_id": slide_id,
+                        "state_measurements": [
+                            {
+                                "state": state,
+                                "viewport": f"{width}x{height}",
+                                "overflow": False,
+                                "overlap": False,
+                                "safe_area_violation": False,
+                                "framed_in_viewport": True,
+                                "visible": True,
+                                "text_length": 1,
+                                "collisions": [],
+                            }
+                            for state in (
+                                "normal",
+                                "editing",
+                                "presenting",
+                            )
+                        ],
+                    }
+                    for slide_id in slide_ids
+                ],
             }
         )
     report = (
@@ -140,6 +233,66 @@ def test_release_orchestrator_installs_only_after_complete_evidence(
     assert manifest["artifact_sha256"] == hashlib.sha256(
         output.read_bytes()
     ).hexdigest()
+
+
+def test_release_accepts_safe_relative_registry_file_name(
+    tmp_path: Path,
+) -> None:
+    from kingdee_slide.release import generate_release
+
+    source = ROOT / "examples" / "standard-midyear-report.yaml"
+    raw = yaml.safe_load(source.read_text(encoding="utf-8"))
+    declared_name = raw["source_registry"][0]["file_name"]
+    output = tmp_path / "published" / "deck.html"
+
+    result = generate_release(
+        "standard",
+        source,
+        output,
+        browser_qa_runner=_fake_browser,
+    )
+
+    assert result.ok, result.report.to_dict()
+    assert result.manifest_path is not None
+    manifest = json.loads(result.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["sources"][0]["file_name"] == declared_name
+    assert verify_delivery_bundle(output).ok
+
+
+@pytest.mark.parametrize(
+    "file_name",
+    (
+        "/absolute/source.md",
+        "C:/absolute/source.md",
+        "../source.md",
+        "sources/../source.md",
+        "sources/./source.md",
+        "sources//source.md",
+        "./source.md",
+        "sources\\..\\source.md",
+        "~/source.md",
+    ),
+)
+def test_release_rejects_unsafe_registry_file_name_even_with_explicit_source(
+    tmp_path: Path,
+    file_name: str,
+) -> None:
+    from kingdee_slide.release import _source_paths_from_input
+
+    source, registered = _write_release_input(tmp_path)
+    raw = yaml.safe_load(source.read_text(encoding="utf-8"))
+    raw["source_registry"][0]["file_name"] = file_name
+    source.write_text(
+        yaml.safe_dump(raw, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="safe relative"):
+        _source_paths_from_input(
+            source,
+            {"old-html": registered},
+            scenario_id="standard",
+        )
 
 
 def test_release_browser_failure_preserves_previous_output_and_evidence(
@@ -513,6 +666,8 @@ def test_release_installs_and_relocates_external_media_sidecar(
     )
     assert repeated.ok, repeated.report.to_dict()
     assert verify_delivery_bundle(output).ok
+    video.unlink()
+    assert verify_delivery_bundle(output).ok
 
     relocated = tmp_path / "relocated"
     relocated.mkdir()
@@ -525,3 +680,181 @@ def test_release_installs_and_relocates_external_media_sidecar(
         moved_output.read_text(encoding="utf-8"),
     ).ok
     assert verify_delivery_bundle(moved_output).ok
+
+
+def test_release_preserves_builtin_image_asset_contract(
+    tmp_path: Path,
+) -> None:
+    from kingdee_slide.release import generate_release
+
+    source, _ = _write_release_input(tmp_path)
+    raw = yaml.safe_load(source.read_text(encoding="utf-8"))
+    component = raw["sections"][0]["slides"][0]["components"][0]
+    component["kind"] = "image"
+    component["data"] = {"asset": "kingdee-blue"}
+    body_trace = next(
+        trace
+        for trace in raw["source_trace"]
+        if trace["id"] == "trace-body-01"
+    )
+    body_trace["field_path"] = (
+        "sections[0].slides[0].components[0].data.asset"
+    )
+    body_trace["field_pointer"] = (
+        "/sections/0/slides/0/components/0/data/asset"
+    )
+    body_trace["source_excerpt"] = "kingdee-blue"
+    source.write_text(
+        yaml.safe_dump(raw, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+    output = tmp_path / "published" / "deck.html"
+
+    released = generate_release(
+        "standard",
+        source,
+        output,
+        browser_qa_runner=_fake_browser,
+    )
+
+    assert released.ok, released.report.to_dict()
+    assert released.manifest_path is not None
+    manifest = json.loads(released.manifest_path.read_text(encoding="utf-8"))
+    assert manifest["media"] == []
+    assert manifest["media_sources"] == []
+    assert verify_delivery_bundle(output).ok
+
+
+def test_release_binds_same_basename_distinct_media_by_content(
+    tmp_path: Path,
+) -> None:
+    from kingdee_slide.release import generate_release
+
+    first = (
+        b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2mp41first"
+    )
+    second = (
+        b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2mp41second"
+    )
+    source = _write_two_video_release_input(
+        tmp_path,
+        ("a/demo.mp4", "b/demo.mp4"),
+        (first, second),
+    )
+    output = tmp_path / "published" / "deck.html"
+
+    released = generate_release(
+        "standard",
+        source,
+        output,
+        browser_qa_runner=_fake_browser,
+    )
+
+    assert released.ok, released.report.to_dict()
+    assert released.manifest_path is not None
+    soup = BeautifulSoup(output.read_text(encoding="utf-8"), "html.parser")
+    urls = [str(video["src"]) for video in soup.select("video[src]")]
+    assert len(urls) == 2
+    assert urls[0] != urls[1]
+    assert hashlib.sha256(first).hexdigest() in urls[0]
+    assert hashlib.sha256(second).hexdigest() in urls[1]
+    manifest = json.loads(released.manifest_path.read_text(encoding="utf-8"))
+    assert len(manifest["media_sources"]) == 2
+    assert {
+        entry["field_pointer"] for entry in manifest["media_sources"]
+    } == {
+        "/sections/0/slides/0/components/0/data/file",
+        "/sections/0/slides/1/components/0/data/file",
+    }
+    assert verify_delivery_bundle(output).ok
+
+
+def test_release_accepts_deduplicated_media_asset_aliases(
+    tmp_path: Path,
+) -> None:
+    from kingdee_slide.release import generate_release
+
+    media_bytes = (
+        b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2mp41same"
+    )
+    video_names = ("first.mp4", "second.mp4")
+    for name in video_names:
+        (tmp_path / name).write_bytes(media_bytes)
+    old_source = tmp_path / "old-rendered-source.html"
+    old_source.write_text(
+        "<!doctype html><html><body>用户旧版已渲染材料</body></html>",
+        encoding="utf-8",
+    )
+    raw = _complete_standard_input(content_count=2)
+    raw["source_registry"][0]["file_name"] = old_source.name
+    raw["source_registry"][0]["sha256"] = hashlib.sha256(
+        old_source.read_bytes()
+    ).hexdigest()
+    for index, video_name in enumerate(video_names):
+        slide = raw["sections"][0]["slides"][index]
+        body_trace_id = f"trace-body-{index + 1:02d}"
+        media_trace_id = f"trace-media-{index + 1:02d}"
+        alt = f"产品演示 {index + 1}"
+        slide["components"][0] = {
+            "kind": "video",
+            "data": {"file": video_name, "alt": alt},
+            "source_refs": [body_trace_id, media_trace_id],
+        }
+        slide["source_refs"].append(media_trace_id)
+        slide["intent"]["evidence_refs"].append(media_trace_id)
+        body_trace = next(
+            trace
+            for trace in raw["source_trace"]
+            if trace["id"] == body_trace_id
+        )
+        body_trace["field_path"] = (
+            f"sections[0].slides[{index}].components[0].data.alt"
+        )
+        body_trace["field_pointer"] = (
+            f"/sections/0/slides/{index}/components/0/data/alt"
+        )
+        body_trace["source_excerpt"] = alt
+        media_trace = dict(body_trace)
+        media_trace.update(
+            {
+                "id": media_trace_id,
+                "field_path": (
+                    f"sections[0].slides[{index}].components[0].data.src"
+                ),
+                "field_pointer": (
+                    f"/sections/0/slides/{index}/components/0/data/src"
+                ),
+                "source_excerpt": video_name,
+            }
+        )
+        raw["source_trace"].append(media_trace)
+    source = tmp_path / "input.yaml"
+    source.write_text(
+        yaml.safe_dump(raw, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+    output = tmp_path / "published" / "deck.html"
+
+    released = generate_release(
+        "standard",
+        source,
+        output,
+        browser_qa_runner=_fake_browser,
+    )
+
+    assert released.ok, released.report.to_dict()
+    assert released.manifest_path is not None
+    manifest = json.loads(released.manifest_path.read_text(encoding="utf-8"))
+    media_manifest_entry = next(
+        entry
+        for entry in manifest["media"]
+        if entry["role"] == "media-manifest"
+    )
+    media_manifest_path = (
+        released.manifest_path.parent / media_manifest_entry["path"]
+    ).resolve()
+    media_manifest = json.loads(
+        media_manifest_path.read_text(encoding="utf-8")
+    )
+    assert len(media_manifest["assets"]) == 1
+    assert verify_delivery_bundle(output).ok

@@ -89,8 +89,8 @@ delivery/
 ## 验证与交付
 
 ```bash
-python3 scripts/generate.py --scenario standard --input report-source/report.yaml --output delivery/经营汇报.html --report delivery/经营汇报.validation.json
+python3 scripts/generate.py --scenario standard --input report-source/report.yaml --output delivery/经营汇报.html
 python3 scripts/browser_qa.py delivery/经营汇报.html --report delivery/经营汇报.browser.json --work-dir delivery/经营汇报-screenshots
 ```
 
-Browser QA 必须逐页确认图片 `complete && naturalWidth > 0`、视频 `readyState >= HAVE_METADATA` 且具有有效时长和画面尺寸、没有 `MediaError`、海报可加载、字幕 track 为 `LOADED` 且至少解析出一个 cue。Browser QA 报告中的 `evidence.media.final_verified` 也必须为 true。交付前还要把 HTML 和 `.assets` 复制到一个新目录，在保持文件名和同级结构的前提下再次从 `file://` 验证。
+生产命令不接受 `--report`；正式 generate/browser/final 报告位于已安装的 content-addressed evidence 中。Browser QA 必须逐页确认图片 `complete && naturalWidth > 0`、视频 `readyState >= HAVE_METADATA` 且具有有效时长和画面尺寸、没有 `MediaError`、海报可加载、字幕 track 为 `LOADED` 且至少解析出一个 cue。Browser QA 报告中的 `evidence.media.final_verified` 也必须为 true。交付前还要把 HTML 和 `.assets` 复制到一个新目录，在保持文件名和同级结构的前提下再次从 `file://` 验证。

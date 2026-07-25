@@ -3,8 +3,10 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import multiprocessing
 import os
 import zipfile
+from contextlib import contextmanager
 from pathlib import Path
 
 import kingdee_slide.delivery as delivery
@@ -146,6 +148,130 @@ def test_package_cli_atomically_writes_a_self_verifying_archive(
     assert verified.ok, verified.report.to_dict()
 
 
+def test_package_cli_rolls_back_previous_zip_when_directory_fsync_fails(
+    tmp_path: Path,
+    monkeypatch,
+    capsys,
+) -> None:
+    output, _ = _installed_delivery(tmp_path)
+    archive = tmp_path / "deck.delivery.zip"
+    previous = b"previous-known-good-zip"
+    archive.write_bytes(previous)
+    cli = _load_script("package_delivery")
+    real_replace = cli.os.replace
+    real_fsync = cli.os.fsync
+    archive_replaced = False
+    failure_injected = False
+
+    def recording_replace(source, target):
+        nonlocal archive_replaced
+        result = real_replace(source, target)
+        if Path(target) == archive:
+            archive_replaced = True
+        return result
+
+    def fail_first_post_replace_fsync(descriptor):
+        nonlocal failure_injected
+        if archive_replaced and not failure_injected:
+            failure_injected = True
+            raise OSError("forced archive directory fsync failure")
+        return real_fsync(descriptor)
+
+    monkeypatch.setattr(cli.os, "replace", recording_replace)
+    monkeypatch.setattr(cli.os, "fsync", fail_first_post_replace_fsync)
+
+    code = cli.main([str(output), "--output", str(archive)])
+
+    payload = json.loads(capsys.readouterr().out)
+    assert failure_injected
+    assert code == 1
+    assert payload["ok"] is False
+    assert archive.read_bytes() == previous
+
+
+def test_package_cli_serializes_archive_commit_and_rollback(
+    tmp_path: Path,
+) -> None:
+    output, _ = _installed_delivery(tmp_path)
+    archive = tmp_path / "deck.delivery.zip"
+    previous = b"previous-known-good-zip"
+    archive.write_bytes(previous)
+    context = multiprocessing.get_context("fork")
+    first_waiting_to_fail = context.Event()
+    allow_first_failure = context.Event()
+    second_attempted_lock = context.Event()
+    second_acquired_lock = context.Event()
+    results = context.Queue()
+
+    def first_writer() -> None:
+        cli = _load_script("package_delivery")
+        real_replace = cli.os.replace
+        real_fsync_directory = cli._fsync_directory
+        archive_replaced = False
+        failure_injected = False
+
+        def recording_replace(source, target):
+            nonlocal archive_replaced
+            result = real_replace(source, target)
+            if Path(target) == archive:
+                archive_replaced = True
+            return result
+
+        def fail_post_replace_fsync(path):
+            nonlocal failure_injected
+            if archive_replaced and not failure_injected:
+                failure_injected = True
+                first_waiting_to_fail.set()
+                if not allow_first_failure.wait(timeout=10):
+                    raise RuntimeError("timed out waiting to inject rollback")
+                raise OSError("forced first writer directory fsync failure")
+            return real_fsync_directory(path)
+
+        cli.os.replace = recording_replace
+        cli._fsync_directory = fail_post_replace_fsync
+        results.put(("first", cli.main([str(output), "--output", str(archive)])))
+
+    def second_writer() -> None:
+        cli = _load_script("package_delivery")
+        real_archive_lock = cli._archive_lock
+
+        @contextmanager
+        def observed_archive_lock(path):
+            second_attempted_lock.set()
+            with real_archive_lock(path):
+                second_acquired_lock.set()
+                yield
+
+        cli._archive_lock = observed_archive_lock
+        results.put(("second", cli.main([str(output), "--output", str(archive)])))
+
+    first = context.Process(target=first_writer)
+    second = context.Process(target=second_writer)
+    try:
+        first.start()
+        assert first_waiting_to_fail.wait(timeout=10)
+        second.start()
+        assert second_attempted_lock.wait(timeout=10)
+        assert not second_acquired_lock.wait(timeout=0.5)
+        allow_first_failure.set()
+        first.join(timeout=10)
+        second.join(timeout=10)
+    finally:
+        allow_first_failure.set()
+        for process in (first, second):
+            if process.is_alive():
+                process.terminate()
+                process.join(timeout=5)
+
+    assert first.exitcode == 0
+    assert second.exitcode == 0
+    assert second_acquired_lock.is_set()
+    codes = dict(results.get(timeout=2) for _ in range(2))
+    assert codes == {"first": 1, "second": 0}
+    with zipfile.ZipFile(archive) as package_file:
+        assert "package-manifest.json" in package_file.namelist()
+
+
 def test_package_cli_includes_external_media_sidecar(
     tmp_path: Path,
     capsys,
@@ -161,6 +287,10 @@ def test_package_cli_includes_external_media_sidecar(
     with zipfile.ZipFile(archive) as package:
         names = set(package.namelist())
         assert any(name.startswith("deck.assets/") for name in names)
+        assert any(
+            "/media-sources/" in name and name.endswith(".mp4")
+            for name in names
+        )
         extracted = tmp_path / "media-extracted"
         package.extractall(extracted)
     verified = delivery.verify_delivery_bundle(extracted / "deck.html")

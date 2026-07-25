@@ -74,6 +74,221 @@ def test_browser_qa_saves_nonblank_screenshots_and_json(browser_result):
     assert payload["runtime"]["editing_input_guard"] is True
 
 
+def test_browser_qa_serializes_all_geometry_audit_states(browser_result):
+    content = next(
+        slide
+        for slide in browser_result.viewports[0].slides
+        if slide.role == "content"
+    )
+    measurements = content.to_dict()["state_measurements"]
+
+    assert [measurement["state"] for measurement in measurements] == [
+        "normal",
+        "editing",
+        "presenting",
+    ]
+    assert all(
+        {
+            "state",
+            "viewport",
+            "overflow",
+            "overlap",
+            "safe_area_violation",
+            "framed_in_viewport",
+            "visible",
+            "text_length",
+            "collisions",
+        }.issubset(measurement)
+        for measurement in measurements
+    )
+    assert all(
+        collision["state"] == measurement["state"]
+        for measurement in measurements
+        for collision in measurement["collisions"]
+    )
+
+
+def test_browser_qa_rejects_editing_and_presenting_only_collisions(tmp_path):
+    source = tmp_path / "state-collisions.yaml"
+    output = tmp_path / "state-collisions.html"
+    write_standard_input(source)
+    generated = generate_file(
+        "standard", source, output, browser_runner=passing_browser_runner
+    )
+    assert generated.ok, generated.report.to_dict()
+    output.write_text(
+        output.read_text(encoding="utf-8").replace(
+            "</style>",
+            """
+body.editing .edit-actions {
+  left: 300px !important;
+  top: 220px !important;
+  bottom: auto !important;
+  width: 360px !important;
+  height: 220px !important;
+}
+body.presenting.present-controls-visible #present-exit {
+  left: 360px !important;
+  top: 240px !important;
+  right: auto !important;
+  width: 320px !important;
+  height: 180px !important;
+}
+</style>
+""",
+            1,
+        ),
+        encoding="utf-8",
+    )
+
+    result = run_browser_qa(output, viewports=[(1280, 720)])
+
+    state_collisions = [
+        issue
+        for issue in result.report.issues
+        if issue.code == "runtime_control_overlap"
+        and issue.details.get("state") in {"editing", "presenting"}
+    ]
+    assert {issue.details["state"] for issue in state_collisions} == {
+        "editing",
+        "presenting",
+    }
+    assert all(
+        issue.details["viewport"] == "1280x720"
+        and len(issue.details["selectors"]) == 2
+        and set(issue.details["rects"]) == {"left", "right"}
+        and issue.details["overlap"]["width"] > 2
+        and issue.details["overlap"]["height"] > 2
+        for issue in state_collisions
+    )
+    selector_pairs = {
+        (
+            issue.details["state"],
+            tuple(issue.details["selectors"]),
+        )
+        for issue in state_collisions
+    }
+    assert (
+        "editing",
+        (".content-area", ".edit-actions"),
+    ) in selector_pairs
+    assert (
+        "presenting",
+        (".content-area", "#present-exit"),
+    ) in selector_pairs
+
+
+@pytest.mark.parametrize(
+    "hidden_declaration",
+    (
+        "display: none !important;",
+        "visibility: hidden !important;",
+        "opacity: 0 !important;",
+    ),
+)
+def test_browser_qa_rejects_state_only_hidden_slides(
+    tmp_path,
+    hidden_declaration,
+):
+    source = tmp_path / "state-visibility.yaml"
+    output = tmp_path / "state-visibility.html"
+    write_standard_input(source)
+    generated = generate_file(
+        "standard", source, output, browser_runner=passing_browser_runner
+    )
+    assert generated.ok, generated.report.to_dict()
+    output.write_text(
+        output.read_text(encoding="utf-8").replace(
+            "</style>",
+            """
+body.editing:not(.presenting) section.slide.active,
+body.presenting:not(.editing) section.slide.active {
+  %s
+}
+</style>
+"""
+            % hidden_declaration,
+            1,
+        ),
+        encoding="utf-8",
+    )
+
+    result = run_browser_qa(output, viewports=[(1280, 720)])
+
+    hidden_states = {
+        issue.details.get("state")
+        for issue in result.report.issues
+        if issue.code == "slide_invisible"
+        and issue.details.get("viewport") == "1280x720"
+    }
+    assert hidden_states == {"editing", "presenting"}
+
+
+def test_browser_qa_rejects_state_only_transparent_slide_ancestor(
+    tmp_path,
+):
+    source = tmp_path / "ancestor-state-visibility.yaml"
+    output = tmp_path / "ancestor-state-visibility.html"
+    write_standard_input(source)
+    generated = generate_file(
+        "standard", source, output, browser_runner=passing_browser_runner
+    )
+    assert generated.ok, generated.report.to_dict()
+    output.write_text(
+        output.read_text(encoding="utf-8").replace(
+            "</style>",
+            """
+body.editing:not(.presenting) .deck-stage,
+body.presenting:not(.editing) .deck-stage {
+  opacity: 0 !important;
+}
+</style>
+""",
+            1,
+        ),
+        encoding="utf-8",
+    )
+
+    result = run_browser_qa(output, viewports=[(1280, 720)])
+
+    hidden_states = {
+        issue.details.get("state")
+        for issue in result.report.issues
+        if issue.code == "slide_invisible"
+        and issue.details.get("viewport") == "1280x720"
+    }
+    assert hidden_states == {"editing", "presenting"}
+
+
+def test_browser_runtime_rejects_transparent_slide_ancestor(
+    tmp_path,
+):
+    source = tmp_path / "ancestor-runtime-visibility.yaml"
+    output = tmp_path / "ancestor-runtime-visibility.html"
+    write_standard_input(source)
+    generated = generate_file(
+        "standard", source, output, browser_runner=passing_browser_runner
+    )
+    assert generated.ok, generated.report.to_dict()
+    output.write_text(
+        output.read_text(encoding="utf-8").replace(
+            "</style>",
+            ".deck-stage { opacity: 0 !important; }</style>",
+            1,
+        ),
+        encoding="utf-8",
+    )
+
+    result = run_browser_qa(output, viewports=[(1280, 720)])
+
+    assert result.runtime.first_slide_visible is False
+    assert any(
+        issue.code == "slide_invisible"
+        and issue.details.get("state") == "normal"
+        for issue in result.report.issues
+    )
+
+
 def test_intentionally_underused_content_is_rejected(tmp_path):
     source = tmp_path / "standard.yaml"
     output = tmp_path / "underused.html"

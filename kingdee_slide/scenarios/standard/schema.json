@@ -289,7 +289,19 @@
         "properties": {
           "id": {"type": "string"},
           "kind": {"type": "string"},
-          "file_name": {"type": "string"},
+          "file_name": {
+            "type": "string",
+            "minLength": 1,
+            "allOf": [
+              {"not": {"pattern": "^/"}},
+              {"not": {"pattern": "^[A-Za-z]:"}},
+              {"not": {"pattern": "^~"}},
+              {"not": {"pattern": "//"}},
+              {"not": {"pattern": "/$"}},
+              {"not": {"pattern": "(^|/)\\.{1,2}(/|$)"}},
+              {"not": {"pattern": "\\\\"}}
+            ]
+          },
           "sha256": {"type": "string"},
           "assurance": {
             "enum": [

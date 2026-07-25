@@ -21,7 +21,7 @@ presentation_contract:
 source_registry:
   - id: source-doc
     kind: rendered-source
-    file_name: source.html
+    file_name: sources/source.html
     sha256: 64位小写SHA-256
     assurance: rendered-source
 sections:
@@ -59,6 +59,10 @@ source_trace:
     source_id: source-doc
     locator: {page: 1}
 ```
+
+`source_registry.file_name` 是相对于输入文件目录的安全相对路径，可以包含
+`sources/` 等子目录。不得使用绝对路径、Windows 盘符、`~`、反斜杠、空路径段，
+也不得包含 `.` 或 `..` 路径段。
 
 `verified: true` 只表示该映射已由生成流程核对；最终 HTML 另行输出：
 

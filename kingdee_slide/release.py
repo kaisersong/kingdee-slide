@@ -20,6 +20,9 @@ from kingdee_slide.delivery import (
 )
 from kingdee_slide.io import load_structured, write_json_atomic
 from kingdee_slide.pipeline import generate_file, validate_artifact_file
+from kingdee_slide.source_registry import (
+    require_safe_relative_source_file_name,
+)
 from kingdee_slide.validation.issues import Issue, ValidationReport
 
 
@@ -112,6 +115,7 @@ def _source_paths_from_input(
         expected_hash = str(item.get("sha256", "")).strip().lower()
         if not source_id or not file_name:
             raise ValueError("source_registry requires id and file_name")
+        require_safe_relative_source_file_name(file_name)
         if source_id in result:
             raise ValueError(f"source_registry id is duplicated: {source_id}")
         candidate = (
@@ -387,6 +391,7 @@ def generate_release(
             },
             screenshot_paths=screenshot_paths,
             run_id=current_run_id,
+            media_source_root=source.parent,
         )
         installed: DeliveryResult = install_delivery_bundle(bundle, output)
         if not installed.ok:

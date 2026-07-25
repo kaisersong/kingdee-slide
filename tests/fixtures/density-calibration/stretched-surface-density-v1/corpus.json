@@ -1,0 +1,186 @@
+{
+  "version": "stretched-surface-density-v1",
+  "viewport": "1280x720",
+  "thresholds": {
+    "surface_occupancy_min": 0.85,
+    "semantic_occupancy_max": 0.04,
+    "surface_to_semantic_ratio_min": 16.0
+  },
+  "applicable_roles": [
+    "info-cards",
+    "metrics",
+    "process",
+    "quote"
+  ],
+  "cases": [
+    {
+      "slide_id": "density-statement",
+      "title": "Statement 正常基准",
+      "component": {
+        "kind": "statement",
+        "data": {
+          "text": "单一判断允许使用完整 wide 表面，不能仅因文字短就被当成拉伸空卡。"
+        }
+      },
+      "expected_numeric_candidate": false,
+      "expected_warning": false
+    },
+    {
+      "slide_id": "density-quote-filled",
+      "title": "Quote 充实基准",
+      "component": {
+        "kind": "quote",
+        "data": {
+          "text": "组织先统一权限、数据、流程与业务上下文，再让智能体围绕真实任务连续执行，才能把单点提效沉淀为可复用能力。",
+          "attribution": "校准材料"
+        }
+      },
+      "expected_numeric_candidate": false,
+      "expected_warning": false
+    },
+    {
+      "slide_id": "density-quote-sparse",
+      "title": "Quote 稀疏负例",
+      "component": {
+        "kind": "quote",
+        "data": {
+          "text": "短",
+          "attribution": ""
+        }
+      },
+      "expected_numeric_candidate": true,
+      "expected_warning": true
+    },
+    {
+      "slide_id": "density-image",
+      "title": "Image 正常基准",
+      "component": {
+        "kind": "image",
+        "data": {
+          "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4MDAiIGhlaWdodD0iNDUwIj48cmVjdCB3aWR0aD0iODAwIiBoZWlnaHQ9IjQ1MCIgZmlsbD0iIzE3NzFFQiIvPjwvc3ZnPg==",
+          "alt": "蓝色校准画面",
+          "caption": "完整图片面积属于 semantic content"
+        }
+      },
+      "expected_numeric_candidate": false,
+      "expected_warning": false
+    },
+    {
+      "slide_id": "density-metrics-filled",
+      "title": "Metrics 充实基准",
+      "component": {
+        "kind": "metrics",
+        "data": {
+          "items": [
+            {"label": "覆盖组织", "value": "128家"},
+            {"label": "连续任务", "value": "36项"},
+            {"label": "复用模板", "value": "24个"},
+            {"label": "验证节点", "value": "18个"}
+          ]
+        }
+      },
+      "expected_numeric_candidate": false,
+      "expected_warning": false
+    },
+    {
+      "slide_id": "density-metrics-sparse",
+      "title": "Metrics 稀疏负例",
+      "component": {
+        "kind": "metrics",
+        "data": {
+          "items": [
+            {"label": "量", "value": "1"}
+          ]
+        }
+      },
+      "expected_numeric_candidate": true,
+      "expected_warning": true
+    },
+    {
+      "slide_id": "density-process-filled",
+      "title": "Process 充实基准",
+      "component": {
+        "kind": "process",
+        "data": {
+          "steps": [
+            {"title": "登记来源", "text": "固化材料与字段映射"},
+            {"title": "生成结构", "text": "选择与语义一致的组件"},
+            {"title": "浏览器复验", "text": "覆盖视口与运行时状态"},
+            {"title": "安装证据", "text": "绑定产物、报告与截图"}
+          ]
+        }
+      },
+      "expected_numeric_candidate": false,
+      "expected_warning": false
+    },
+    {
+      "slide_id": "density-process-sparse",
+      "title": "Process 稀疏负例",
+      "component": {
+        "kind": "process",
+        "data": {
+          "steps": [
+            {"title": "甲", "text": "一"},
+            {"title": "乙", "text": "二"}
+          ]
+        }
+      },
+      "expected_numeric_candidate": true,
+      "expected_warning": true
+    },
+    {
+      "slide_id": "density-cards-filled",
+      "title": "Cards 充实基准",
+      "component": {
+        "kind": "info-cards",
+        "data": {
+          "items": [
+            {
+              "title": "统一业务上下文",
+              "text": "把权限、数据与流程放进同一受控运行环境，支持连续任务。"
+            },
+            {
+              "title": "沉淀规模化方法",
+              "text": "复用经过验证的业务模板，并持续记录来源、执行和交付证据。"
+            }
+          ]
+        }
+      },
+      "expected_numeric_candidate": false,
+      "expected_warning": false
+    },
+    {
+      "slide_id": "density-cards-sparse",
+      "title": "Cards 稀疏负例",
+      "component": {
+        "kind": "info-cards",
+        "data": {
+          "items": [
+            {"title": "短", "text": "少"}
+          ]
+        }
+      },
+      "expected_numeric_candidate": true,
+      "expected_warning": true
+    },
+    {
+      "slide_id": "density-list-dense",
+      "title": "Dense list 正常基准",
+      "component": {
+        "kind": "bullet-list",
+        "data": {
+          "items": [
+            {"text": "统一登记来源、hash 与字段映射，避免证据在验证期间漂移。"},
+            {"text": "按页面主张选择组件，不为视觉丰富虚构指标或关系。"},
+            {"text": "覆盖 canonical viewports 与 normal、editing、presenting 状态。"},
+            {"text": "记录容器、文字、碰撞、媒体与可访问性测量详情。"},
+            {"text": "所有 warning 保留在 evidence 中并接受人工审阅。"},
+            {"text": "通过最终复验后再原子安装 HTML 与关联证据。"}
+          ]
+        }
+      },
+      "expected_numeric_candidate": false,
+      "expected_warning": false
+    }
+  ]
+}

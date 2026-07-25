@@ -399,6 +399,23 @@ def _retry_layout(
     return replace(deck, slides=tuple(slides)) if changed else None
 
 
+def _source_mapping_shape(deck: KingdeeDeck) -> tuple[object, ...]:
+    return tuple(
+        (
+            slide.id,
+            slide.role,
+            slide.title,
+            slide.subtitle,
+            tuple(slide.source_refs),
+            tuple(
+                (component.kind, component.data, tuple(component.source_refs))
+                for component in slide.components
+            ),
+        )
+        for slide in deck.slides
+    )
+
+
 def _write_temporary_html(path: Path, html_text: str) -> None:
     with path.open("w", encoding="utf-8") as handle:
         handle.write(html_text)
@@ -711,6 +728,26 @@ def generate_file(
             if retried is None:
                 report = _write_report(report_path, report)
                 return PipelineResult(report, None, deck)
+            if strict and scenario_id == "standard" and (
+                _source_mapping_shape(retried) != _source_mapping_shape(deck)
+            ):
+                return _failure(
+                    report.merge(
+                        ValidationReport(
+                            (
+                                Issue(
+                                    "strict_retry_source_mapping_changed",
+                                    (
+                                        "strict geometry retry cannot change "
+                                        "slide, component, or source mapping shape"
+                                    ),
+                                ),
+                            )
+                        )
+                    ),
+                    report_path,
+                    deck,
+                )
             deck = retried
             try:
                 preflight = _scenario_preflight(scenario, model, deck)
@@ -755,6 +792,9 @@ def generate_file(
         if not report.ok:
             return PipelineResult(_write_report(report_path, report), None, deck)
         evidence = artifact_evidence(output, html_text, origin="generate")
+        coverage_matrix = deck.metadata.get("source_trace_coverage_matrix")
+        if isinstance(coverage_matrix, dict):
+            evidence["source_trace_coverage_matrix"] = coverage_matrix
         media = media_evidence(output, html_text)
         if media is not None:
             evidence["media"] = media

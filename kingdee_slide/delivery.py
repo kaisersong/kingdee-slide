@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import fcntl
 import hashlib
 import json
@@ -9,22 +10,90 @@ import shutil
 import tempfile
 from collections.abc import Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
+from urllib.parse import urlsplit
 
 from bs4 import BeautifulSoup
 
-from kingdee_slide.io import write_json_atomic
-from kingdee_slide.media import parse_manifest_reference, validate_media_package
+from kingdee_slide.io import load_structured, write_json_atomic
+from kingdee_slide.ir import KingdeeDeck
+from kingdee_slide.media import (
+    parse_manifest_reference,
+    prepare_media_input,
+    validate_media_package,
+)
+from kingdee_slide.renderer.html import render_deck
+from kingdee_slide.scenarios.standard import STANDARD_SCENARIO
+from kingdee_slide.source_registry import (
+    require_safe_relative_source_file_name,
+)
 from kingdee_slide.validation.browser import BrowserRuntimeResult, DEFAULT_VIEWPORTS
+from kingdee_slide.validation.ir import validate_deck_or_raise
 from kingdee_slide.validation.issues import Issue, ValidationReport
+from kingdee_slide.validation.structure import effective_layout, html_structure
 
 
 MANIFEST_NAME = "delivery-manifest.json"
+DELIVERY_SCHEMA_VERSION = 2
 REQUIRED_REPORTS = frozenset({"generate", "browser", "final"})
 SAFE_NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")
+MANIFEST_FIELDS = frozenset(
+    {
+        "schema_version",
+        "run_id",
+        "artifact_sha256",
+        "scenario",
+        "deck_id",
+        "generated_at",
+        "viewports",
+        "artifact",
+        "input",
+        "sources",
+        "reports",
+        "screenshots",
+        "media",
+        "media_sources",
+    }
+)
+SUPPORTED_SCENARIOS = frozenset({"standard", "meeting-report"})
+ENTRY_COMMON_FIELDS = frozenset(
+    {"path", "sha256", "bytes", "run_id", "artifact_sha256", "role"}
+)
+ENTRY_FIELDS = {
+    "artifact": ENTRY_COMMON_FIELDS,
+    "input": ENTRY_COMMON_FIELDS,
+    "source": ENTRY_COMMON_FIELDS | {"source_id", "file_name"},
+    "report": ENTRY_COMMON_FIELDS | {"report"},
+    "screenshot": ENTRY_COMMON_FIELDS,
+    "media": ENTRY_COMMON_FIELDS | {"bundle_id"},
+    "media_source": ENTRY_COMMON_FIELDS
+    | {
+        "field_pointer",
+        "media_role",
+        "source_name",
+        "declared_value_sha256",
+    },
+}
+ISSUE_FIELDS = frozenset(
+    {"code", "message", "severity", "slide_id", "details"}
+)
+GEOMETRY_AUDIT_STATES = ("normal", "editing", "presenting")
+STATE_MEASUREMENT_FIELDS = frozenset(
+    {
+        "state",
+        "viewport",
+        "overflow",
+        "overlap",
+        "safe_area_violation",
+        "framed_in_viewport",
+        "visible",
+        "text_length",
+        "collisions",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -46,6 +115,15 @@ class DeliveryResult:
     @property
     def ok(self) -> bool:
         return self.report.ok
+
+
+@dataclass(frozen=True)
+class _MediaSourceEvidence:
+    field_pointer: str
+    media_role: str
+    source_name: str
+    declared_value_sha256: str
+    path: Path
 
 
 def _sha256(path: Path) -> str:
@@ -151,6 +229,25 @@ def _artifact_slide_ids(path: Path) -> tuple[str, ...]:
     return slide_ids
 
 
+def _artifact_identity(path: Path) -> tuple[str, str]:
+    try:
+        body = BeautifulSoup(
+            path.read_text(encoding="utf-8"),
+            "html.parser",
+        ).body
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ValueError(f"artifact must be readable UTF-8 HTML: {path}") from exc
+    if body is None:
+        raise ValueError("artifact must contain a body element")
+    scenario = body.get("data-scenario")
+    deck_id = body.get("data-deck-id")
+    if not isinstance(scenario, str) or not scenario:
+        raise ValueError("artifact must declare data-scenario")
+    if not isinstance(deck_id, str) or not deck_id:
+        raise ValueError("artifact must declare data-deck-id")
+    return scenario, deck_id
+
+
 def _artifact_media_reference(path: Path) -> tuple[str, str] | None:
     try:
         body = BeautifulSoup(
@@ -169,6 +266,311 @@ def _media_failure_message(report: ValidationReport) -> str:
     )
 
 
+def _json_pointer(tokens: Sequence[str | int]) -> str:
+    return "/" + "/".join(
+        str(token).replace("~", "~0").replace("/", "~1")
+        for token in tokens
+    )
+
+
+def _media_source_specs(
+    raw: Mapping[str, Any],
+) -> tuple[tuple[str, str, str, str], ...]:
+    specs: list[tuple[str, str, str, str]] = []
+
+    def add(
+        data: Mapping[str, Any],
+        path: tuple[str | int, ...],
+        field: str,
+        role: str,
+    ) -> None:
+        value = data.get(field)
+        if not isinstance(value, str) or not value.strip():
+            return
+        normalized = value.replace("\\", "/")
+        source_name = PurePosixPath(normalized).name
+        specs.append(
+            (_json_pointer((*path, field)), role, value, source_name)
+        )
+
+    def visit(value: Any, path: tuple[str | int, ...] = ()) -> None:
+        if isinstance(value, Mapping):
+            kind = value.get("kind")
+            data = value.get("data")
+            if kind == "image" and isinstance(data, Mapping):
+                add(data, (*path, "data"), "file", "image")
+                return
+            if kind == "video" and isinstance(data, Mapping):
+                add(data, (*path, "data"), "file", "video")
+                add(data, (*path, "data"), "poster_file", "poster")
+                add(data, (*path, "data"), "captions_file", "captions")
+                return
+            for key, nested in value.items():
+                visit(nested, (*path, str(key)))
+        elif isinstance(value, list):
+            for index, nested in enumerate(value):
+                visit(nested, (*path, index))
+
+    visit(raw)
+    return tuple(specs)
+
+
+def _resolved_media_sources(
+    raw: Mapping[str, Any],
+    *,
+    source_root: Path,
+    evidence: Sequence[_MediaSourceEvidence] | None = None,
+) -> tuple[_MediaSourceEvidence, ...]:
+    specs = _media_source_specs(raw)
+    if evidence is not None:
+        by_pointer = {
+            item.field_pointer: item
+            for item in evidence
+        }
+        if (
+            len(by_pointer) != len(evidence)
+            or set(by_pointer) != {pointer for pointer, _, _, _ in specs}
+        ):
+            raise ValueError(
+                "standard media source evidence does not match the input"
+            )
+        resolved: list[_MediaSourceEvidence] = []
+        for pointer, role, raw_value, source_name in specs:
+            item = by_pointer[pointer]
+            if (
+                item.media_role != role
+                or item.source_name != source_name
+                or item.declared_value_sha256
+                != hashlib.sha256(
+                    raw_value.encode("utf-8")
+                ).hexdigest()
+            ):
+                raise ValueError(
+                    "standard media source metadata does not match the input"
+                )
+            resolved.append(
+                replace(
+                    item,
+                    path=_require_regular_file(
+                        item.path,
+                        f"media source {pointer}",
+                    ),
+                )
+            )
+        return tuple(resolved)
+
+    resolved = []
+    for pointer, role, raw_path, source_name in specs:
+        candidate = Path(raw_path).expanduser()
+        if not candidate.is_absolute():
+            candidate = source_root / candidate
+        resolved.append(
+            _MediaSourceEvidence(
+                pointer,
+                role,
+                source_name,
+                hashlib.sha256(raw_path.encode("utf-8")).hexdigest(),
+                _require_regular_file(
+                    candidate,
+                    f"media source {pointer}",
+                ),
+            )
+        )
+    return tuple(resolved)
+
+
+def _set_json_pointer(
+    payload: dict[str, Any],
+    pointer: str,
+    value: str,
+) -> None:
+    tokens = [
+        token.replace("~1", "/").replace("~0", "~")
+        for token in pointer.removeprefix("/").split("/")
+    ]
+    target: Any = payload
+    for token in tokens[:-1]:
+        target = (
+            target[int(token)]
+            if isinstance(target, list)
+            else target[token]
+        )
+    final = tokens[-1]
+    if isinstance(target, list):
+        target[int(final)] = value
+    else:
+        target[final] = value
+
+
+def _prepared_standard_delivery_input(
+    raw: Mapping[str, Any],
+    artifact_path: Path,
+    *,
+    media_sources: Sequence[_MediaSourceEvidence],
+) -> dict[str, Any]:
+    payload = copy.deepcopy(dict(raw))
+    for item in media_sources:
+        _set_json_pointer(payload, item.field_pointer, str(item.path))
+    prepared = prepare_media_input(
+        payload,
+        source_root=artifact_path.parent,
+        output_root=artifact_path.parent,
+        output_name=artifact_path.name,
+    )
+    actual_reference = _artifact_media_reference(artifact_path)
+    if prepared.bundle is None:
+        if actual_reference is not None:
+            raise ValueError(
+                "artifact media package does not match the standard input"
+            )
+        return prepared.payload
+    expected_reference = (
+        prepared.bundle.sidecar_name,
+        prepared.bundle.bundle_id,
+    )
+    if actual_reference != expected_reference:
+        raise ValueError(
+            "artifact media package does not match the standard input"
+        )
+    actual_manifest = _load_json_object(
+        (
+            artifact_path.parent
+            / prepared.bundle.sidecar_name
+            / prepared.bundle.bundle_id
+            / "media-manifest.json"
+        ),
+        "artifact media manifest",
+    )
+    if actual_manifest != prepared.bundle.manifest_payload:
+        raise ValueError(
+            "artifact media manifest does not match the standard input"
+        )
+    return prepared.payload
+
+
+def _reachable_layouts(slide: Any) -> tuple[str, ...]:
+    current = effective_layout(slide)
+    layouts = [current]
+    for _ in range(2):
+        if current == "wide" and len(slide.components) > 1:
+            current = "two-column"
+        elif current in {"two-column", "grid"}:
+            current = "stacked"
+        else:
+            break
+        layouts.append(current)
+    return tuple(layouts)
+
+
+def _validate_standard_artifact_content(
+    artifact_path: Path,
+    deck: KingdeeDeck,
+    model: Any,
+) -> None:
+    try:
+        html_text = artifact_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ValueError("standard artifact content cannot be read") from exc
+    soup = BeautifulSoup(html_text, "html.parser")
+    body = soup.body
+    structures = html_structure(soup.select("section.slide"))
+    if body is None or len(structures) != len(deck.slides):
+        raise ValueError(
+            "standard artifact content does not match the planned deck"
+        )
+    if body.get("data-deck-id") != deck.deck_id:
+        raise ValueError(
+            "standard input deck_id does not match artifact"
+        )
+    slides = []
+    for slide, structure in zip(deck.slides, structures, strict=True):
+        if (
+            structure["id"] != slide.id
+            or structure["role"] != slide.role
+            or tuple(structure["component_roles"])
+            != tuple(component.kind for component in slide.components)
+            or structure["layout"] not in _reachable_layouts(slide)
+        ):
+            raise ValueError(
+                "standard artifact content does not match the planned deck"
+            )
+        slides.append(
+            slide
+            if structure["layout"] == effective_layout(slide)
+            else replace(slide, layout=structure["layout"])
+        )
+    final_deck = replace(deck, slides=tuple(slides))
+    validated = validate_deck_or_raise(
+        final_deck,
+        scenario=STANDARD_SCENARIO,
+        model=model,
+    )
+    if body.get("data-deck-sha256") != validated.digest:
+        raise ValueError(
+            "standard artifact content digest does not match the input"
+        )
+    if render_deck(validated) != html_text:
+        raise ValueError(
+            "standard artifact content does not match the planned render"
+        )
+
+
+def _standard_delivery_contract(
+    input_path: Path,
+    artifact_path: Path,
+    *,
+    media_sources: Sequence[_MediaSourceEvidence] | None = None,
+    media_source_root: Path | None = None,
+) -> tuple[dict[str, Any], dict[str, dict[str, str]], str]:
+    try:
+        raw = load_structured(input_path)
+        if not isinstance(raw, Mapping):
+            raise ValueError("standard delivery input root must be an object")
+        resolved_media = _resolved_media_sources(
+            raw,
+            source_root=media_source_root or input_path.parent,
+            evidence=media_sources,
+        )
+        prepared = _prepared_standard_delivery_input(
+            raw,
+            artifact_path,
+            media_sources=resolved_media,
+        )
+        model = STANDARD_SCENARIO.normalize(prepared, strict=True)
+        deck = STANDARD_SCENARIO.plan(model)
+        validation = STANDARD_SCENARIO.validate(model, deck)
+        coverage_matrix = deck.metadata["source_trace_coverage_matrix"]
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(
+            f"standard delivery input cannot produce a coverage matrix: {exc}"
+        ) from exc
+    if not isinstance(coverage_matrix, dict):
+        raise ValueError(
+            "standard delivery input must produce a coverage matrix"
+        )
+    if coverage_matrix.get("result") != "complete":
+        raise ValueError(
+            "standard delivery coverage matrix must be complete"
+        )
+    if not model.normalization_report.ok or not validation.ok:
+        raise ValueError(
+            "standard delivery input does not pass scenario validation"
+        )
+    _validate_standard_artifact_content(artifact_path, deck, model)
+    registry = {
+        entry.id: {
+            "file_name": entry.file_name,
+            "sha256": entry.sha256,
+        }
+        for entry in model.source_registry
+    }
+    if not registry or len(registry) != len(model.source_registry):
+        raise ValueError(
+            "standard delivery input must contain a unique source registry"
+        )
+    return coverage_matrix, registry, deck.deck_id
+
+
 def _validate_report_payload(
     payload: dict[str, Any],
     *,
@@ -176,8 +578,31 @@ def _validate_report_payload(
     run_id: str,
     artifact_sha256: str,
     expected_slide_ids: tuple[str, ...] = (),
+    expected_viewports: tuple[tuple[int, int], ...] = tuple(DEFAULT_VIEWPORTS),
+    expected_coverage_matrix: Mapping[str, Any] | None = None,
 ) -> None:
-    if payload.get("ok") is not True:
+    issues = payload.get("issues")
+    if (
+        not isinstance(issues, list)
+        or any(
+            not isinstance(issue, Mapping)
+            or set(issue) != ISSUE_FIELDS
+            or not isinstance(issue.get("code"), str)
+            or not issue["code"]
+            or not isinstance(issue.get("message"), str)
+            or not issue["message"]
+            or issue.get("severity") not in {"fatal", "warning"}
+            or (
+                issue.get("slide_id") is not None
+                and not isinstance(issue.get("slide_id"), str)
+            )
+            or not isinstance(issue.get("details"), dict)
+            for issue in issues
+        )
+    ):
+        raise ValueError(f"{name} report issues do not match the schema")
+    has_fatal = any(issue["severity"] == "fatal" for issue in issues)
+    if payload.get("ok") is not True or has_fatal:
         raise ValueError(f"{name} report must have ok=true")
     evidence = payload.get("evidence")
     if not isinstance(evidence, dict):
@@ -186,6 +611,15 @@ def _validate_report_payload(
         raise ValueError(f"{name} report run_id does not match delivery")
     if evidence.get("artifact_sha256") != artifact_sha256:
         raise ValueError(f"{name} report artifact hash does not match delivery")
+    if (
+        name == "generate"
+        and expected_coverage_matrix is not None
+        and evidence.get("source_trace_coverage_matrix")
+        != expected_coverage_matrix
+    ):
+        raise ValueError(
+            "generate report coverage matrix does not match the standard input"
+        )
     if name != "browser":
         return
     viewports = payload.get("viewports")
@@ -195,11 +629,11 @@ def _validate_report_payload(
         or not all(isinstance(item, dict) for item in viewports)
     ):
         raise ValueError("browser report must contain all canonical viewports")
-    actual_viewports = {
+    actual_viewports = tuple(
         (item.get("width"), item.get("height"))
         for item in viewports
-    }
-    if actual_viewports != set(DEFAULT_VIEWPORTS):
+    )
+    if actual_viewports != expected_viewports:
         raise ValueError("browser report must contain all canonical viewports")
     expected_runtime_fields = set(BrowserRuntimeResult().to_dict())
 
@@ -223,6 +657,57 @@ def _validate_report_payload(
         )
         if slide_ids != expected_slide_ids:
             raise ValueError("browser report slides do not match artifact")
+        viewport_label = f"{viewport['width']}x{viewport['height']}"
+        assert isinstance(slides, list)
+        for slide in slides:
+            measurements = slide.get("state_measurements")
+            if (
+                not isinstance(measurements, list)
+                or len(measurements) != len(GEOMETRY_AUDIT_STATES)
+                or [
+                    measurement.get("state")
+                    for measurement in measurements
+                    if isinstance(measurement, Mapping)
+                ]
+                != list(GEOMETRY_AUDIT_STATES)
+            ):
+                raise ValueError(
+                    "browser report must contain every geometry state"
+                )
+            for measurement in measurements:
+                if (
+                    not isinstance(measurement, Mapping)
+                    or set(measurement) != STATE_MEASUREMENT_FIELDS
+                    or measurement.get("viewport") != viewport_label
+                    or any(
+                        not isinstance(measurement.get(field), bool)
+                        for field in (
+                            "overflow",
+                            "overlap",
+                            "safe_area_violation",
+                            "framed_in_viewport",
+                            "visible",
+                        )
+                    )
+                    or not isinstance(measurement.get("text_length"), int)
+                    or isinstance(measurement.get("text_length"), bool)
+                    or not isinstance(measurement.get("collisions"), list)
+                ):
+                    raise ValueError(
+                        "browser report geometry state is invalid"
+                    )
+                if (
+                    measurement["overflow"]
+                    or measurement["overlap"]
+                    or measurement["safe_area_violation"]
+                    or not measurement["framed_in_viewport"]
+                    or not measurement["visible"]
+                    or measurement["text_length"] <= 0
+                    or measurement["collisions"]
+                ):
+                    raise ValueError(
+                        "browser report geometry state is unsafe"
+                    )
     screenshots = payload.get("screenshots")
     expected_names = {
         f"{width}x{height}-slide-{index:02d}.png"
@@ -262,6 +747,7 @@ def stage_delivery_bundle(
     report_paths: Mapping[str, str | Path],
     screenshot_paths: Sequence[str | Path],
     run_id: str,
+    media_source_root: str | Path | None = None,
 ) -> DeliveryBundle:
     """Create a self-verifying delivery tree without touching the final output."""
 
@@ -278,6 +764,39 @@ def stage_delivery_bundle(
 
     artifact_sha256 = _sha256(artifact_source)
     expected_slide_ids = _artifact_slide_ids(artifact_source)
+    scenario, deck_id = _artifact_identity(artifact_source)
+    if scenario not in SUPPORTED_SCENARIOS:
+        raise ValueError(f"artifact scenario is unsupported: {scenario}")
+    expected_coverage_matrix: dict[str, Any] | None = None
+    standard_registry: dict[str, dict[str, str]] | None = None
+    standard_media_sources: tuple[_MediaSourceEvidence, ...] = ()
+    if scenario == "standard":
+        raw_standard_input = load_structured(input_source)
+        if not isinstance(raw_standard_input, Mapping):
+            raise ValueError("standard delivery input root must be an object")
+        standard_media_sources = _resolved_media_sources(
+            raw_standard_input,
+            source_root=(
+                Path(media_source_root).expanduser()
+                if media_source_root is not None
+                else input_source.parent
+            ),
+        )
+        expected_coverage_matrix, standard_registry, standard_deck_id = (
+            _standard_delivery_contract(
+                input_source,
+                artifact_source,
+                media_sources=standard_media_sources,
+            )
+        )
+        if standard_deck_id != deck_id:
+            raise ValueError(
+                "standard input deck_id does not match artifact"
+            )
+        if set(source_paths) != set(standard_registry):
+            raise ValueError(
+                "standard delivery sources must exactly match source_registry ids"
+            )
     loaded_reports: dict[str, tuple[Path, dict[str, Any]]] = {}
     for raw_name, raw_path in report_paths.items():
         name = _safe_name(raw_name, "report name")
@@ -289,6 +808,7 @@ def stage_delivery_bundle(
             run_id=run_id,
             artifact_sha256=artifact_sha256,
             expected_slide_ids=expected_slide_ids,
+            expected_coverage_matrix=expected_coverage_matrix,
         )
         loaded_reports[name] = (report_source, report_payload)
 
@@ -368,11 +888,43 @@ def stage_delivery_bundle(
         artifact_sha256=artifact_sha256,
         role="input",
     )
+    media_source_entries: list[dict[str, Any]] = []
+    for index, item in enumerate(standard_media_sources, start=1):
+        staged_media_source = (
+            evidence_root
+            / "media-sources"
+            / f"{index:03d}"
+            / item.source_name
+        )
+        _copy_file(item.path, staged_media_source)
+        media_source_entries.append(
+            _entry(
+                staged_media_source,
+                staged_media_source.relative_to(
+                    evidence_root
+                ).as_posix(),
+                run_id=run_id,
+                artifact_sha256=artifact_sha256,
+                role="media-source",
+                field_pointer=item.field_pointer,
+                media_role=item.media_role,
+                source_name=item.source_name,
+                declared_value_sha256=item.declared_value_sha256,
+            )
+        )
 
     source_entries: list[dict[str, Any]] = []
     for raw_source_id, raw_source_path in source_paths.items():
         source_id = _safe_name(raw_source_id, "source id")
         source = _require_regular_file(raw_source_path, f"source {source_id}")
+        declared_file_name = source.name
+        if standard_registry is not None:
+            declared_source = standard_registry[source_id]
+            if _sha256(source) != declared_source["sha256"]:
+                raise ValueError(
+                    f"standard delivery source hash mismatch: {source_id}"
+                )
+            declared_file_name = declared_source["file_name"]
         suffix = source.suffix if source.suffix else ".data"
         staged_source = evidence_root / "sources" / f"{source_id}{suffix}"
         _copy_file(source, staged_source)
@@ -384,7 +936,7 @@ def stage_delivery_bundle(
                 artifact_sha256=artifact_sha256,
                 role="source",
                 source_id=source_id,
-                file_name=source.name,
+                file_name=declared_file_name,
             )
         )
 
@@ -416,13 +968,12 @@ def stage_delivery_bundle(
             )
         )
 
-    body = BeautifulSoup(html, "html.parser").body
     manifest = {
-        "schema_version": 1,
+        "schema_version": DELIVERY_SCHEMA_VERSION,
         "run_id": run_id,
         "artifact_sha256": artifact_sha256,
-        "scenario": str(body.get("data-scenario", "")) if body else "",
-        "deck_id": str(body.get("data-deck-id", "")) if body else "",
+        "scenario": scenario,
+        "deck_id": deck_id,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "viewports": [
             {"width": width, "height": height} for width, height in DEFAULT_VIEWPORTS
@@ -439,9 +990,16 @@ def stage_delivery_bundle(
         "reports": report_entries,
         "screenshots": screenshot_entries,
         "media": media_entries,
+        "media_sources": media_source_entries,
     }
     manifest_path = evidence_root / MANIFEST_NAME
     write_json_atomic(manifest_path, manifest)
+    staged_report = _verify_manifest(manifest_path, staged_artifact)
+    if not staged_report.ok:
+        raise ValueError(
+            "staged delivery bundle is invalid: "
+            + _media_failure_message(staged_report)
+        )
     return DeliveryBundle(
         stage_root=root,
         artifact_path=staged_artifact,
@@ -484,7 +1042,248 @@ def _entries(payload: dict[str, Any]) -> list[tuple[str, Any]]:
         entries.extend(("media", entry) for entry in media)
     else:
         entries.append(("media", media))
+    media_sources = payload.get("media_sources", [])
+    if isinstance(media_sources, list):
+        entries.extend(
+            ("media_source", entry) for entry in media_sources
+        )
+    else:
+        entries.append(("media_source", media_sources))
     return entries
+
+
+def _entry_schema_error(role: str, entry: Mapping[str, Any]) -> str | None:
+    kind = "report" if role.startswith("report:") else role
+    expected_fields = ENTRY_FIELDS.get(kind)
+    if expected_fields is None or set(entry) != expected_fields:
+        return (
+            f"{role} entry fields do not match schema version "
+            f"{DELIVERY_SCHEMA_VERSION}"
+        )
+    raw_sha256 = entry.get("sha256")
+    if (
+        not isinstance(raw_sha256, str)
+        or len(raw_sha256) != 64
+        or any(character not in "0123456789abcdef" for character in raw_sha256)
+    ):
+        return f"{role} entry hash is invalid"
+    if type(entry.get("bytes")) is not int or entry["bytes"] <= 0:
+        return f"{role} entry byte count is invalid"
+
+    expected_role = kind
+    if kind == "media":
+        raw_path = entry.get("path")
+        expected_role = (
+            "media-manifest"
+            if isinstance(raw_path, str)
+            and PurePosixPath(raw_path).name == "media-manifest.json"
+            else "media"
+        )
+    elif kind == "media_source":
+        expected_role = "media-source"
+    if entry.get("role") != expected_role:
+        return f"{role} entry role metadata is invalid"
+
+    if kind == "report":
+        report_name = role.partition(":")[2]
+        if entry.get("report") != report_name:
+            return f"{role} entry report metadata is invalid"
+    elif kind == "source":
+        source_id = entry.get("source_id")
+        try:
+            _safe_name(source_id, "source id")
+        except ValueError:
+            return f"{role} entry source_id metadata is invalid"
+        try:
+            require_safe_relative_source_file_name(entry.get("file_name"))
+        except ValueError:
+            return f"{role} entry file_name metadata is invalid"
+        raw_path = entry.get("path")
+        pure_path = (
+            PurePosixPath(raw_path)
+            if isinstance(raw_path, str) and raw_path
+            else None
+        )
+        if (
+            pure_path is None
+            or pure_path.parent != PurePosixPath("sources")
+            or Path(pure_path.name).stem != source_id
+        ):
+            return f"{role} entry source_id does not match its path"
+    elif kind == "media":
+        try:
+            _safe_name(entry.get("bundle_id"), "media bundle id")
+        except ValueError:
+            return f"{role} entry bundle_id metadata is invalid"
+    elif kind == "media_source":
+        field_pointer = entry.get("field_pointer")
+        if (
+            not isinstance(field_pointer, str)
+            or not field_pointer.startswith("/")
+            or re.search(r"~(?![01])", field_pointer)
+        ):
+            return f"{role} entry field_pointer metadata is invalid"
+        if entry.get("media_role") not in {
+            "image",
+            "video",
+            "poster",
+            "captions",
+        }:
+            return f"{role} entry media_role metadata is invalid"
+        source_name = entry.get("source_name")
+        if (
+            not isinstance(source_name, str)
+            or not source_name
+            or source_name != PurePosixPath(
+                source_name.replace("\\", "/")
+            ).name
+        ):
+            return f"{role} entry source_name metadata is invalid"
+        raw_path = entry.get("path")
+        pure_path = (
+            PurePosixPath(raw_path)
+            if isinstance(raw_path, str) and raw_path
+            else None
+        )
+        if (
+            pure_path is None
+            or len(pure_path.parts) != 3
+            or pure_path.parts[0] != "media-sources"
+            or not re.fullmatch(r"\d{3}", pure_path.parts[1])
+            or pure_path.name != source_name
+        ):
+            return f"{role} entry path metadata is invalid"
+        declared_digest = entry.get("declared_value_sha256")
+        if (
+            not isinstance(declared_digest, str)
+            or len(declared_digest) != 64
+            or any(
+                character not in "0123456789abcdef"
+                for character in declared_digest
+            )
+        ):
+            return (
+                f"{role} entry declared_value_sha256 metadata is invalid"
+            )
+    return None
+
+
+def _provenance_entry(raw_entry: Any) -> Any:
+    if not isinstance(raw_entry, Mapping):
+        return raw_entry
+    return {
+        key: value
+        for key, value in raw_entry.items()
+        if key not in {"run_id", "artifact_sha256"}
+    }
+
+
+def _sorted_provenance_entries(raw_entries: Any) -> Any:
+    return (
+        sorted(
+            (_provenance_entry(entry) for entry in raw_entries),
+            key=lambda entry: json.dumps(
+                entry,
+                ensure_ascii=False,
+                sort_keys=True,
+            ),
+        )
+        if isinstance(raw_entries, list)
+        else raw_entries
+    )
+
+
+def _report_provenance(
+    manifest_root: Path,
+    raw_entry: Any,
+) -> Any:
+    if not isinstance(raw_entry, Mapping):
+        return raw_entry
+    raw_path = raw_entry.get("path")
+    if not isinstance(raw_path, str):
+        return raw_entry
+    report = _load_json_object(
+        manifest_root / raw_path,
+        "delivery provenance report",
+    )
+    normalized = json.loads(json.dumps(report, ensure_ascii=False))
+    origin = normalized.get("origin")
+    if isinstance(origin, str):
+        split_origin = urlsplit(origin)
+        if (
+            split_origin.scheme == "file"
+            and not split_origin.netloc
+            and not split_origin.query
+            and not split_origin.fragment
+        ):
+            normalized["origin"] = {
+                "scheme": "file",
+                "artifact": PurePosixPath(split_origin.path).name,
+            }
+
+    def normalize_absolute_path(value: Any) -> Any:
+        if not isinstance(value, str):
+            return value
+        portable = value.replace("\\", "/")
+        if (
+            portable.startswith("/")
+            or portable.startswith("//")
+            or re.match(r"^[A-Za-z]:/", portable)
+        ):
+            return PurePosixPath(portable).name
+        return value
+
+    screenshots = normalized.get("screenshots")
+    if isinstance(screenshots, list):
+        normalized["screenshots"] = [
+            normalize_absolute_path(item)
+            for item in screenshots
+        ]
+    evidence = normalized.get("evidence")
+    if isinstance(evidence, dict):
+        evidence.pop("run_id", None)
+        artifact_path = evidence.get("artifact_path")
+        if isinstance(artifact_path, str):
+            evidence["artifact_path"] = normalize_absolute_path(
+                artifact_path
+            )
+    return {
+        "path": raw_entry.get("path"),
+        "role": raw_entry.get("role"),
+        "report": raw_entry.get("report"),
+        "payload": normalized,
+    }
+
+
+def _manifest_provenance(
+    payload: Mapping[str, Any],
+    manifest_root: Path,
+) -> dict[str, Any]:
+    raw_reports = payload.get("reports")
+    normalized_reports = (
+        {
+            name: _report_provenance(manifest_root, entry)
+            for name, entry in sorted(raw_reports.items())
+        }
+        if isinstance(raw_reports, Mapping)
+        else raw_reports
+    )
+    return {
+        "schema_version": payload.get("schema_version"),
+        "artifact_sha256": payload.get("artifact_sha256"),
+        "scenario": payload.get("scenario"),
+        "deck_id": payload.get("deck_id"),
+        "input": _provenance_entry(payload.get("input")),
+        "sources": _sorted_provenance_entries(payload.get("sources")),
+        "reports": normalized_reports,
+        "screenshots": _sorted_provenance_entries(
+            payload.get("screenshots")
+        ),
+        "media": _sorted_provenance_entries(payload.get("media")),
+        "media_sources": _sorted_provenance_entries(
+            payload.get("media_sources")
+        ),
+    }
 
 
 def _evidence_tree_report(
@@ -650,10 +1449,53 @@ def _verify_manifest(
     except ValueError as exc:
         return _issue("delivery_manifest_invalid", str(exc))
 
+    if set(payload) != MANIFEST_FIELDS:
+        return _issue(
+            "delivery_manifest_invalid",
+            (
+                "manifest fields do not match schema version "
+                f"{DELIVERY_SCHEMA_VERSION}"
+            ),
+        )
+    if type(payload.get("schema_version")) is not int or (
+        payload["schema_version"] != DELIVERY_SCHEMA_VERSION
+    ):
+        return _issue(
+            "delivery_manifest_invalid",
+            (
+                "manifest schema_version must be "
+                f"{DELIVERY_SCHEMA_VERSION}"
+            ),
+        )
     run_id = payload.get("run_id")
     artifact_sha256 = payload.get("artifact_sha256")
+    scenario = payload.get("scenario")
+    deck_id = payload.get("deck_id")
     if not isinstance(run_id, str) or not run_id:
         return _issue("delivery_manifest_invalid", "manifest run_id is missing")
+    if not isinstance(scenario, str) or scenario not in SUPPORTED_SCENARIOS:
+        return _issue("delivery_manifest_invalid", "manifest scenario is invalid")
+    if not isinstance(deck_id, str) or not deck_id.strip():
+        return _issue("delivery_manifest_invalid", "manifest deck_id is invalid")
+    if not isinstance(payload.get("generated_at"), str) or not payload[
+        "generated_at"
+    ]:
+        return _issue(
+            "delivery_manifest_invalid",
+            "manifest generated_at is invalid",
+        )
+    canonical_viewports = [
+        {"width": width, "height": height} for width, height in DEFAULT_VIEWPORTS
+    ]
+    if payload.get("viewports") != canonical_viewports:
+        return _issue(
+            "delivery_manifest_invalid",
+            "manifest viewports must exactly match the canonical viewports",
+        )
+    manifest_viewports = tuple(
+        (viewport["width"], viewport["height"])
+        for viewport in canonical_viewports
+    )
     if (
         not isinstance(artifact_sha256, str)
         or len(artifact_sha256) != 64
@@ -673,6 +1515,12 @@ def _verify_manifest(
     media_entries = payload.get("media", [])
     if not isinstance(media_entries, list):
         return _issue("delivery_manifest_invalid", "manifest media must be an array")
+    media_source_entries = payload.get("media_sources", [])
+    if not isinstance(media_source_entries, list):
+        return _issue(
+            "delivery_manifest_invalid",
+            "manifest media_sources must be an array",
+        )
 
     try:
         expected_slide_ids = _artifact_slide_ids(artifact_path)
@@ -680,6 +1528,53 @@ def _verify_manifest(
     except ValueError as exc:
         expected_slide_ids = ()
         report = _issue("delivery_artifact_invalid", str(exc))
+    try:
+        artifact_scenario, artifact_deck_id = _artifact_identity(artifact_path)
+        if artifact_scenario != scenario or artifact_deck_id != deck_id:
+            report = report.merge(
+                _issue(
+                    "delivery_binding_mismatch",
+                    "manifest scenario and deck_id do not match the delivered HTML",
+                )
+            )
+    except ValueError as exc:
+        report = report.merge(_issue("delivery_artifact_invalid", str(exc)))
+    source_ids = [
+        entry.get("source_id")
+        for entry in payload["sources"]
+        if isinstance(entry, Mapping)
+    ]
+    if (
+        len(source_ids) == len(payload["sources"])
+        and all(isinstance(source_id, str) for source_id in source_ids)
+        and len(set(source_ids)) != len(source_ids)
+    ):
+        report = report.merge(
+            _issue(
+                "delivery_manifest_invalid",
+                "manifest source ids must be unique",
+            )
+        )
+    media_source_pointers = [
+        entry.get("field_pointer")
+        for entry in media_source_entries
+        if isinstance(entry, Mapping)
+    ]
+    if (
+        len(media_source_pointers) == len(media_source_entries)
+        and all(
+            isinstance(pointer, str)
+            for pointer in media_source_pointers
+        )
+        and len(set(media_source_pointers))
+        != len(media_source_pointers)
+    ):
+        report = report.merge(
+            _issue(
+                "delivery_manifest_invalid",
+                "manifest media source pointers must be unique",
+            )
+        )
     report = report.merge(_evidence_tree_report(manifest_path, payload))
     try:
         media_reference = _artifact_media_reference(artifact_path)
@@ -739,12 +1634,19 @@ def _verify_manifest(
         report = report.merge(
             _issue("delivery_artifact_invalid", f"cannot read artifact media: {exc}")
         )
+    resolved_entries: dict[str, list[tuple[dict[str, Any], Path]]] = {}
+    loaded_report_payloads: dict[str, dict[str, Any]] = {}
     for role, raw_entry in _entries(payload):
         if not isinstance(raw_entry, dict):
             report = report.merge(
                 _issue("delivery_manifest_invalid", f"{role} entry is invalid")
             )
             continue
+        schema_error = _entry_schema_error(role, raw_entry)
+        if schema_error is not None:
+            report = report.merge(
+                _issue("delivery_manifest_invalid", schema_error)
+            )
         if (
             raw_entry.get("run_id") != run_id
             or raw_entry.get("artifact_sha256") != artifact_sha256
@@ -779,21 +1681,151 @@ def _verify_manifest(
                 _issue("delivery_hash_mismatch", f"{role} file hash does not match")
             )
             continue
+        resolved_entries.setdefault(role, []).append((raw_entry, candidate))
         if role.startswith("report:"):
             name = role.partition(":")[2]
             try:
-                report_payload = _load_json_object(candidate, f"{name} report")
-                _validate_report_payload(
-                    report_payload,
-                    name=name,
-                    run_id=run_id,
-                    artifact_sha256=artifact_sha256,
-                    expected_slide_ids=expected_slide_ids,
+                loaded_report_payloads[name] = _load_json_object(
+                    candidate,
+                    f"{name} report",
                 )
             except ValueError as exc:
                 report = report.merge(
                     _issue("delivery_report_invalid", str(exc))
                 )
+
+    expected_coverage_matrix: dict[str, Any] | None = None
+    if scenario == "standard":
+        resolved_inputs = resolved_entries.get("input", [])
+        if len(resolved_inputs) == 1:
+            try:
+                resolved_media_sources = tuple(
+                    _MediaSourceEvidence(
+                        str(entry.get("field_pointer", "")),
+                        str(entry.get("media_role", "")),
+                        str(entry.get("source_name", "")),
+                        str(entry.get("declared_value_sha256", "")),
+                        path,
+                    )
+                    for entry, path in resolved_entries.get(
+                        "media_source",
+                        [],
+                    )
+                )
+                (
+                    expected_coverage_matrix,
+                    standard_registry,
+                    standard_deck_id,
+                ) = (
+                    _standard_delivery_contract(
+                        resolved_inputs[0][1],
+                        artifact_path,
+                        media_sources=resolved_media_sources,
+                    )
+                )
+            except ValueError as exc:
+                standard_registry = None
+                message = str(exc)
+                if (
+                    "artifact content" in message
+                    or "deck_id does not match artifact" in message
+                ):
+                    code = "delivery_binding_mismatch"
+                elif "media source" in message:
+                    code = "delivery_manifest_invalid"
+                else:
+                    code = "delivery_report_invalid"
+                report = report.merge(_issue(code, message))
+            if standard_registry is not None:
+                if standard_deck_id != deck_id:
+                    report = report.merge(
+                        _issue(
+                            "delivery_binding_mismatch",
+                            (
+                                "standard input deck_id does not match "
+                                "the delivered artifact"
+                            ),
+                        )
+                    )
+                raw_source_entries = [
+                    entry
+                    for entry in payload["sources"]
+                    if isinstance(entry, dict)
+                ]
+                sources_by_id = {
+                    entry.get("source_id"): entry
+                    for entry in raw_source_entries
+                    if isinstance(entry.get("source_id"), str)
+                }
+                if (
+                    len(raw_source_entries) != len(payload["sources"])
+                    or len(sources_by_id) != len(raw_source_entries)
+                    or set(sources_by_id) != set(standard_registry)
+                    or any(
+                        entry.get("file_name")
+                        != standard_registry[source_id]["file_name"]
+                        or entry.get("sha256")
+                        != standard_registry[source_id]["sha256"]
+                        for source_id, entry in sources_by_id.items()
+                    )
+                ):
+                    report = report.merge(
+                        _issue(
+                            "delivery_manifest_invalid",
+                            (
+                                "manifest source metadata does not match "
+                                "the standard input registry"
+                            ),
+                        )
+                    )
+
+    browser_payload = loaded_report_payloads.get("browser")
+    if isinstance(browser_payload, dict):
+        raw_report_screenshots = browser_payload.get("screenshots")
+        report_screenshot_paths = (
+            [
+                (PurePosixPath("screenshots") / Path(path).name).as_posix()
+                for path in raw_report_screenshots
+            ]
+            if isinstance(raw_report_screenshots, list)
+            and all(isinstance(path, str) for path in raw_report_screenshots)
+            else []
+        )
+        manifest_screenshot_paths = [
+            entry.get("path")
+            for entry in payload["screenshots"]
+            if isinstance(entry, Mapping)
+        ]
+        if (
+            len(report_screenshot_paths) != len(manifest_screenshot_paths)
+            or set(report_screenshot_paths)
+            != set(manifest_screenshot_paths)
+        ):
+            report = report.merge(
+                _issue(
+                    "delivery_binding_mismatch",
+                    (
+                        "manifest screenshots do not exactly match "
+                        "the browser report"
+                    ),
+                )
+            )
+
+    for name, report_payload in loaded_report_payloads.items():
+        try:
+            _validate_report_payload(
+                report_payload,
+                name=name,
+                run_id=run_id,
+                artifact_sha256=artifact_sha256,
+                expected_slide_ids=expected_slide_ids,
+                expected_viewports=manifest_viewports,
+                expected_coverage_matrix=expected_coverage_matrix,
+            )
+        except ValueError as exc:
+            report = report.merge(
+                _issue("delivery_report_invalid", str(exc))
+            )
     if artifact_path.is_file() and _sha256(artifact_path) != artifact_sha256:
         report = report.merge(
             _issue(
@@ -924,6 +1956,24 @@ def install_delivery_bundle(
                         return _failure(
                             "delivery_evidence_collision",
                             "existing evidence does not match the staged bundle",
+                        )
+                    existing_payload = _load_json_object(
+                        final_evidence / MANIFEST_NAME,
+                        "existing delivery manifest",
+                    )
+                    if _manifest_provenance(
+                        existing_payload,
+                        final_evidence,
+                    ) != _manifest_provenance(
+                        payload,
+                        evidence_temporary,
+                    ):
+                        return _failure(
+                            "delivery_provenance_mismatch",
+                            (
+                                "existing evidence provenance does not match "
+                                "the staged bundle"
+                            ),
                         )
                 else:
                     os.replace(evidence_temporary, final_evidence)

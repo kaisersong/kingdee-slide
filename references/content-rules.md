@@ -14,10 +14,13 @@
 source_registry:
   - id: source-doc
     kind: rendered-source
-    file_name: source.html
+    file_name: sources/source.html
     sha256: 64位小写SHA-256
     assurance: rendered-source
 ```
+
+`file_name` 相对输入文件所在目录解析，允许安全子目录；禁止绝对路径、盘符、
+`~`、反斜杠、空路径段以及 `.` / `..` 路径段。
 
 需要追溯的内容在顶层写 `source_trace`。strict standard 每条至少包含：
 

@@ -224,7 +224,7 @@ body.editing .edit-toggle {{ color: white; border-color: var(--kd-blue); backgro
 #present-btn {{ right: 12px; bottom: 18px; }}
 body:hover #present-btn, #present-btn:focus-visible {{ opacity: 1; pointer-events: auto; }}
 #present-btn:hover {{ background: white; }}
-#present-exit {{ top: 16px; right: 16px; color: white; border-color: rgba(255,255,255,.3); background: rgba(16,34,63,.72); }}
+#present-exit {{ top: 16px; right: clamp(168px, 12.5%, 240px); color: white; border-color: rgba(255,255,255,.3); background: rgba(16,34,63,.72); }}
 #present-counter {{ display: none; position: fixed; z-index: 25; left: 50%; bottom: 20px; color: rgba(255,255,255,.55); transform: translateX(-50%); font: 600 11px/1 var(--kd-font); }}
 body[data-export-progress="false"] .nav-dots, body[data-export-progress="false"] .progress-bar, body[data-export-progress="false"] .edit-actions, body[data-export-progress="false"] #present-btn, body[data-export-progress="false"] #present-exit, body[data-export-progress="false"] #present-counter {{ display: none !important; }}
 body.presenting .nav-dots, body.presenting .progress-bar, body.presenting .edit-actions, body.presenting #present-btn {{ display: none !important; }}

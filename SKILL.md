@@ -31,7 +31,7 @@ python3 scripts/generate.py --scenario standard --input input.yaml --output deck
 python3 scripts/generate.py --scenario meeting-report --input meeting.yaml --output meeting.html
 ```
 
-生产模式默认就是 strict/evidence，不需要再加 `--strict`。流程先在输出目录旁的 staging 中生成，运行完整四视口 Browser QA 和最终复验，绑定同一 `run_id` 与 artifact SHA-256；evidence 的实际普通文件集合必须与 manifest 精确相等，额外文件、符号链接或未登记路径直接失败。随后先安装或复用已验证的 content-addressed `<deck>.evidence/<artifact-sha256>/` 和当前媒体 bundle，最后才原子替换 HTML。相同 artifact 的重复发布或 evidence 已落盘但 HTML 尚未提交的恢复发布会复用完整且有效的不可变 evidence，不会因新 `run_id` 误报碰撞；成功结果返回的 `run_id` 和 Browser report 以实际安装或复用的 evidence 为准。任一输入、来源、报告、截图、媒体、hash 或运行时门禁失败，都不得覆盖上一版 HTML。`--report` 只可选地复制命令摘要，不能代替 evidence 中的三份报告。
+生产模式默认就是 strict/evidence，不需要再加 `--strict`。流程先在输出目录旁的 staging 中生成，运行完整四视口 Browser QA 和最终复验，绑定同一 `run_id` 与 artifact SHA-256；evidence 的实际普通文件集合必须与 manifest 精确相等，额外文件、符号链接或未登记路径直接失败。随后先安装或复用已验证的 content-addressed `<deck>.evidence/<artifact-sha256>/` 和当前媒体 bundle，最后才原子替换 HTML。相同 artifact 的重复发布或 evidence 已落盘但 HTML 尚未提交的恢复发布会复用完整且有效的不可变 evidence，不会因新 `run_id` 误报碰撞；成功结果返回的 `run_id` 和 Browser report 以实际安装或复用的 evidence 为准。任一输入、来源、报告、截图、媒体、hash 或运行时门禁失败，都不得覆盖上一版 HTML。生产模式禁止 `--report`，正式 generate/browser/final 报告只从已安装 evidence 读取；该参数仅供下述 `--relaxed --no-evidence` 诊断路径写开发报告。
 
 这是正式产物的唯一生成入口。禁止直接调用 `build_deck`、`render_deck`、`scripts/browser_qa.py` 的单独结果或自行拼装 HTML 充当最终交付；这些路径不承担完整的证据事务与原子发布。
 
