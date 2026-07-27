@@ -411,6 +411,12 @@ def plan_meeting(
         return _plan_meeting_structured(model)
     if model.deck_id or model.fragment_projection is not None:
         raise ContractError("legacy meeting model contains structured residue")
+    if any(
+        topic.id
+        or any(getattr(topic, attribute) for attribute in ITEM_ATTRIBUTES.values())
+        for topic in model.topics
+    ) or any(request.id or request.topic_ref for request in model.requested_detail_pages):
+        raise ContractError("legacy meeting model contains structured residue")
 
     slides: list[Slide] = [
         Slide(

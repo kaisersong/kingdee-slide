@@ -252,6 +252,45 @@ def test_meeting_detail_negative_intent_matrix_is_fail_closed(excerpt):
         normalize_meeting(raw)
 
 
+def test_meeting_optional_visible_list_present_as_null_is_not_legacy_absence():
+    raw = identity_input()
+    raw["topics"][0]["actions"] = None
+
+    with pytest.raises(ContractError, match="actions.*array"):
+        normalize_meeting(raw)
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda model: object.__setattr__(model.topics[0], "id", "topic-tampered"),
+        lambda model: object.__setattr__(model.topics[0].recommendation_items[0], "id", "item-tampered"),
+        lambda model: object.__setattr__(model.requested_detail_pages[0], "id", "sys.detail"),
+        lambda model: object.__setattr__(model.source_trace[0], "id", "sys.source"),
+    ],
+)
+def test_meeting_current_identity_tamper_rejects_projection_or_ledger(mutate):
+    model = normalize_meeting(identity_input())
+    mutate(model)
+
+    with pytest.raises(ContractError, match="identity|projection|fragment|topics|source_trace|requested"):
+        plan_meeting(model)
+
+
+def test_legacy_planner_rejects_structured_topic_item_and_request_residue():
+    raw = identity_input()
+    raw.pop("identity")
+    raw["meeting"].pop("deck_id")
+    raw["topics"][0].pop("id")
+    raw["topics"][0]["recommendations"] = ["legacy"]
+    raw["requested_detail_pages"] = []
+    legacy = normalize_meeting(raw)
+    object.__setattr__(legacy.topics[0], "id", "topic-residue")
+
+    with pytest.raises(ContractError, match="legacy|residue"):
+        plan_meeting(legacy)
+
+
 def test_meeting_structured_planner_never_calls_legacy_density_splitter(monkeypatch):
     import kingdee_slide.scenarios.meeting_report.plan as plan_module
 

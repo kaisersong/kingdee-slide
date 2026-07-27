@@ -80,8 +80,6 @@ def _validate_identity_items(
     *,
     required: bool,
 ) -> None:
-    if value is None and not required:
-        return
     items = _require_list(value, path)
     if required and not items:
         raise ContractError(f"{path} must be non-empty")
@@ -150,6 +148,8 @@ def _validate_meeting_identity_v1_raw(raw: Mapping[str, Any]) -> None:
         if unknown:
             raise ContractError(f"{topic_path} has unsupported v1 field")
         for field_name in VISIBLE_LIST_FIELDS:
+            if field_name not in topic and field_name != "recommendations":
+                continue
             _validate_identity_items(
                 topic.get(field_name),
                 f"{topic_path}.{field_name}",
