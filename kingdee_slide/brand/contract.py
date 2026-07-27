@@ -476,6 +476,25 @@ def _thaw(value: Any) -> Any:
     return value
 
 
+def _exact_json_equal(actual: Any, expected: Any) -> bool:
+    if type(actual) is not type(expected):
+        return False
+    if isinstance(expected, dict):
+        return (
+            actual.keys() == expected.keys()
+            and all(
+                _exact_json_equal(actual[key], expected[key])
+                for key in expected
+            )
+        )
+    if isinstance(expected, list):
+        return len(actual) == len(expected) and all(
+            _exact_json_equal(actual_item, expected_item)
+            for actual_item, expected_item in zip(actual, expected)
+        )
+    return actual == expected
+
+
 def _digest(value: Mapping[str, Any]) -> str:
     return "sha256:" + hashlib.sha256(canonical_json_bytes(value)).hexdigest()
 
@@ -510,7 +529,7 @@ def _validated_owner(
         raise ContractError(f"{field_name} source id is not authoritative")
     if not isinstance(value, Mapping):
         raise ContractError(f"{field_name} owner value must be an object")
-    if _thaw(value) != _thaw(expected_value):
+    if not _exact_json_equal(_thaw(value), _thaw(expected_value)):
         raise ContractError(f"{field_name} owner value is not authoritative")
     if source["digest"] != _digest(_thaw(value)):
         raise ContractError(f"{field_name} source digest does not match owner value")

@@ -301,6 +301,12 @@ def _cover_fields(
     if scenario == "meeting-report":
         allowed.add("year")
     for node in cover.select("[data-cover-field]"):
+        if node.find_parent(attrs={"data-cover-field": True}) is not None:
+            return None, _failure(
+                "nested-cover-field",
+                selector="[data-cover-field] [data-cover-field]",
+                executed_at=executed_at,
+            )
         field = str(node.get("data-cover-field") or "")
         if field not in allowed:
             return None, _failure(
@@ -319,6 +325,41 @@ def _cover_fields(
             )
         fields[field] = node
     return fields, None
+
+
+def _cover_bindings_are_canonical(
+    soup: BeautifulSoup,
+    *,
+    scenario: str,
+    executed_at: str,
+) -> LegacyMigrationResult | None:
+    cover = soup.select_one('.slide[data-role="cover"]')
+    if cover is None:
+        return _failure(
+            "cover-count",
+            selector='.slide[data-role="cover"]',
+            count=0,
+            executed_at=executed_at,
+        )
+    classification_count = len(
+        cover.select('[data-cover-field="classification"]')
+    )
+    confidentiality_count = len(
+        cover.select('[data-cover-field="confidentiality"]')
+    )
+    year_count = len(cover.select('[data-cover-field="year"]'))
+    expected_year_count = 1 if scenario == "meeting-report" else 0
+    if (
+        classification_count != 1
+        or confidentiality_count != 0
+        or year_count != expected_year_count
+    ):
+        return _failure(
+            "cover-binding-output-invalid",
+            selector="[data-cover-field]",
+            executed_at=executed_at,
+        )
+    return None
 
 
 def _classification_value(value: str) -> str | None:
@@ -729,6 +770,13 @@ def migrate_legacy_html_text(
         if closing_failure is not None:
             return closing_failure
         assert closing_report is not None
+    cover_failure = _cover_bindings_are_canonical(
+        soup,
+        scenario=scenario,
+        executed_at=timestamp,
+    )
+    if cover_failure is not None:
+        return cover_failure
 
     body["data-kingdee-artifact"] = "legacy"
     body["data-kingdee-artifact-version"] = "1"

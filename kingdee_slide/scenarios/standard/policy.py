@@ -766,10 +766,8 @@ def validate_standard(
         issues.extend(_deck_lint_issues(model, deck))
         issues.extend(_source_issues(model))
 
-    closing = next(
-        (slide for slide in reversed(deck.slides) if slide.role == "closing"),
-        None,
-    )
+    closings = [slide for slide in deck.slides if slide.role == "closing"]
+    closing = closings[0] if len(closings) == 1 else None
     if model is not None and model.closing != {}:
         issues.append(
             Issue(
@@ -777,11 +775,11 @@ def validate_standard(
                 "standard normalized closing must be an empty object",
             )
         )
-    if closing is None:
+    if len(closings) != 1:
         issues.append(
             Issue(
                 "standard_closing_template",
-                "standard closing must equal the locked template",
+                "standard deck must contain exactly one locked template closing",
             )
         )
     elif (
