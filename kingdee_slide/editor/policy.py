@@ -17,6 +17,9 @@ from .types import EditorPolicy, StaticSnapshot
 
 _POLICY_PATH = Path(__file__).with_name("policy-v1.json")
 _SNAPSHOT_PATH = Path(__file__).with_name("editor-snapshot-contract-v1.json")
+_EXPORT_ELIGIBILITY_PATH = Path(__file__).with_name(
+    "export-eligibility-registry-v1.json"
+)
 _HASH_PREFIX = "sha256:"
 _SNAPSHOT_SCHEMA_V1_DIGEST = (
     "sha256:b210705f8ed8c2e2343e91cc6dac1e1d97fe5b59e283358531c1d604b24caba7"
@@ -87,6 +90,56 @@ _PROJECTION_FIELDS = (
     "runtimeVersion",
     "brandProfile",
     "scenario",
+)
+_EXPORT_REGISTRY_FIELDS = frozenset(
+    {
+        "registryVersion",
+        "snapshotContractDigest",
+        "authorities",
+        "registryDigest",
+    }
+)
+_EXPORT_AUTHORITY_FIELDS = frozenset(
+    {
+        "schemaVersion",
+        "policyVersion",
+        "runtimeVersion",
+        "brandProfile",
+        "scenario",
+        "brandContractDigest",
+        "policyRef",
+    }
+)
+_PRODUCTION_COMPONENT_TYPES = (
+    "statement",
+    "bullet-list",
+    "info-cards",
+    "metrics",
+    "bar-chart",
+    "donut-chart",
+    "comparison",
+    "process",
+    "timeline",
+    "matrix",
+    "quote",
+    "image",
+    "video",
+    "icon-grid",
+    "icon-feature-list",
+)
+_PRODUCTION_SLIDE_ROLES = (
+    "cover",
+    "agenda",
+    "section",
+    "content",
+    "closing",
+    "legal",
+)
+_PRODUCTION_TUPLES = (
+    ("kingdee-standard-v1", "standard"),
+    ("kingdee-standard-v1", "meeting-report"),
+    ("group-standard-2024", "standard"),
+    ("group-standard-2024", "meeting-report"),
 )
 
 
@@ -499,6 +552,218 @@ def _validate_editor_authority(
     return validated_registry, validated_snapshot
 
 
+def _authority_projection(entry: Mapping[str, Any]) -> tuple[Any, ...]:
+    return (
+        entry["schemaVersion"],
+        entry["policyVersion"],
+        entry["runtimeVersion"],
+        entry["brandProfile"],
+        entry["scenario"],
+        entry["brandContractDigest"],
+        entry["policyRef"]["id"],
+        entry["policyRef"]["digest"],
+    )
+
+
+def _validate_export_eligibility_registry(
+    export_registry: Mapping[str, Any],
+) -> dict[str, Any]:
+    _require_closed(
+        export_registry,
+        _EXPORT_REGISTRY_FIELDS,
+        "export eligibility registry",
+    )
+    if (
+        type(export_registry["registryVersion"]) is not int
+        or export_registry["registryVersion"] != 1
+    ):
+        raise ContractError("export eligibility registryVersion must equal integer 1")
+    _require_hash(
+        export_registry["snapshotContractDigest"],
+        "export eligibility registry.snapshotContractDigest",
+    )
+    _require_hash(
+        export_registry["registryDigest"],
+        "export eligibility registry.registryDigest",
+    )
+    authorities = export_registry["authorities"]
+    if not isinstance(authorities, list):
+        raise ContractError("export eligibility authorities must be an array")
+
+    seen: set[tuple[Any, ...]] = set()
+    for index, raw_authority in enumerate(authorities):
+        path_label = f"export eligibility authorities[{index}]"
+        authority = _require_closed(
+            raw_authority,
+            _EXPORT_AUTHORITY_FIELDS,
+            path_label,
+        )
+        _require_positive_int(
+            authority["schemaVersion"],
+            f"{path_label}.schemaVersion",
+        )
+        _require_positive_int(
+            authority["policyVersion"],
+            f"{path_label}.policyVersion",
+        )
+        for field in ("runtimeVersion", "brandProfile", "scenario"):
+            _require_nonempty_text(authority[field], f"{path_label}.{field}")
+        _require_hash(
+            authority["brandContractDigest"],
+            f"{path_label}.brandContractDigest",
+        )
+        policy_ref = _require_closed(
+            authority["policyRef"],
+            _POLICY_REF_FIELDS,
+            f"{path_label}.policyRef",
+        )
+        _require_nonempty_text(policy_ref["id"], f"{path_label}.policyRef.id")
+        _require_hash(policy_ref["digest"], f"{path_label}.policyRef.digest")
+        projection = _authority_projection(authority)
+        if projection in seen:
+            raise ContractError(
+                f"duplicate export eligibility authority tuple at {path_label}"
+            )
+        seen.add(projection)
+
+    registry_domain = {
+        field: value
+        for field, value in export_registry.items()
+        if field != "registryDigest"
+    }
+    if export_registry["registryDigest"] != _digest(registry_domain):
+        raise _integrity_error("export eligibility registry digest mismatch")
+    return copy.deepcopy(export_registry)
+
+
+def _expected_production_policy_rules(scenario: str) -> dict[str, dict[str, str]]:
+    slide_levels = {
+        "cover": "constrained",
+        "agenda": "locked",
+        "section": "constrained",
+        "content": "constrained",
+        "closing": "locked" if scenario == "standard" else "constrained",
+        "legal": "locked",
+    }
+    component_levels = {
+        **{
+            component_type: "constrained"
+            for component_type in ("statement", "bullet-list", "info-cards")
+        },
+        **{
+            component_type: "data-only"
+            for component_type in ("metrics", "bar-chart", "donut-chart")
+        },
+        **{
+            component_type: "agent-only"
+            for component_type in _PRODUCTION_COMPONENT_TYPES[6:]
+        },
+    }
+    return {
+        **{
+            f"{role}-{field}": {"level": level}
+            for role, level in slide_levels.items()
+            for field in ("title", "subtitle")
+        },
+        **{
+            f"{component_type}-data-v1": {"level": level}
+            for component_type, level in component_levels.items()
+        },
+    }
+
+
+def _validate_production_policy_payload(registry: Mapping[str, Any]) -> None:
+    from kingdee_slide.brand.contract import brand_contract_digest
+
+    expected_five = [
+        (1, 1, "1.0.0", brand_profile, scenario)
+        for brand_profile, scenario in _PRODUCTION_TUPLES
+    ]
+    actual_five = [
+        tuple(entry[field] for field in _PROJECTION_FIELDS)
+        for entry in registry["entries"]
+    ]
+    if actual_five != expected_five:
+        raise _integrity_error("production policy tuple order or projection mismatch")
+
+    allowed_slide_refs = [
+        reference
+        for role in _PRODUCTION_SLIDE_ROLES
+        for reference in (f"{role}-title", f"{role}-subtitle")
+    ]
+    allowed_component_refs = [
+        f"{component_type}-data-v1"
+        for component_type in _PRODUCTION_COMPONENT_TYPES
+    ]
+    component_policy_refs = {
+        component_type: f"{component_type}-data-v1"
+        for component_type in _PRODUCTION_COMPONENT_TYPES
+    }
+    slide_text_policy_refs = {
+        role: {
+            "title": f"{role}-title",
+            "subtitle": f"{role}-subtitle",
+        }
+        for role in _PRODUCTION_SLIDE_ROLES
+    }
+    for entry in registry["entries"]:
+        if entry["brandContractDigest"] != brand_contract_digest(
+            entry["brandProfile"]
+        ):
+            raise _integrity_error(
+                "production brand contract digest does not match fresh Task 2 authority"
+            )
+        expected_payload = {
+            "permissionLevels": [
+                "locked",
+                "constrained",
+                "data-only",
+                "agent-only",
+            ],
+            "allowedComponentTypes": list(_PRODUCTION_COMPONENT_TYPES),
+            "allowedPolicyRefs": allowed_slide_refs + allowed_component_refs,
+            "componentPolicyRefs": component_policy_refs,
+            "slideTextPolicyRefs": slide_text_policy_refs,
+            "policyRules": _expected_production_policy_rules(entry["scenario"]),
+        }
+        for field, expected in expected_payload.items():
+            if entry[field] != expected:
+                raise _integrity_error(
+                    f"production policy payload mismatch at {field}"
+                )
+
+
+def _validate_complete_editor_authority(
+    registry: Mapping[str, Any],
+    snapshot_contract: Mapping[str, Any],
+    export_registry: Mapping[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    validated_registry, validated_snapshot = _validate_editor_authority(
+        registry,
+        snapshot_contract,
+    )
+    validated_export = _validate_export_eligibility_registry(export_registry)
+    actual_snapshot_digest = _digest(validated_snapshot)
+    if validated_export["snapshotContractDigest"] != actual_snapshot_digest:
+        raise _integrity_error(
+            "export eligibility snapshot contract digest is not pinned"
+        )
+    policy_authorities = [
+        _authority_projection(entry)
+        for entry in validated_registry["entries"]
+    ]
+    export_authorities = [
+        _authority_projection(authority)
+        for authority in validated_export["authorities"]
+    ]
+    if export_authorities != policy_authorities:
+        raise _integrity_error(
+            "export eligibility authorities must exactly match policy entries"
+        )
+    _validate_production_policy_payload(validated_registry)
+    return validated_registry, validated_snapshot, validated_export
+
+
 def _load_editor_authority(
     policy_path: str | Path,
     snapshot_path: str | Path,
@@ -508,18 +773,56 @@ def _load_editor_authority(
     return _validate_editor_authority(registry, snapshot_contract)
 
 
+def _load_complete_editor_authority(
+    policy_path: str | Path,
+    snapshot_path: str | Path,
+    export_registry_path: str | Path,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    registry = _strict_data(Path(policy_path))
+    snapshot_contract = _strict_data(Path(snapshot_path))
+    export_registry = _strict_data(Path(export_registry_path))
+    return _validate_complete_editor_authority(
+        registry,
+        snapshot_contract,
+        export_registry,
+    )
+
+
+def _load_production_complete_editor_authority(
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    return _load_complete_editor_authority(
+        _POLICY_PATH,
+        _SNAPSHOT_PATH,
+        _EXPORT_ELIGIBILITY_PATH,
+    )
+
+
 def _load_production_editor_authority() -> tuple[dict[str, Any], dict[str, Any]]:
-    return _load_editor_authority(_POLICY_PATH, _SNAPSHOT_PATH)
+    registry, snapshot_contract, _export_registry = (
+        _load_production_complete_editor_authority()
+    )
+    return registry, snapshot_contract
 
 
 def load_editor_policy_registry() -> dict[str, Any]:
-    registry, _snapshot_contract = _load_production_editor_authority()
+    registry, _snapshot_contract, _export_registry = (
+        _load_production_complete_editor_authority()
+    )
     return registry
 
 
 def load_snapshot_contract() -> dict[str, Any]:
-    _registry, snapshot_contract = _load_production_editor_authority()
+    _registry, snapshot_contract, _export_registry = (
+        _load_production_complete_editor_authority()
+    )
     return snapshot_contract
+
+
+def load_export_eligibility_registry() -> dict[str, Any]:
+    _registry, _snapshot_contract, export_registry = (
+        _load_production_complete_editor_authority()
+    )
+    return export_registry
 
 
 def resolve_editor_policy(doc: Mapping[str, Any]) -> EditorPolicy:
@@ -615,6 +918,7 @@ def validate_static_snapshot(snapshot: StaticSnapshot) -> StaticSnapshot:
 
 
 __all__ = [
+    "load_export_eligibility_registry",
     "load_editor_policy_registry",
     "load_snapshot_contract",
     "resolve_editor_policy",

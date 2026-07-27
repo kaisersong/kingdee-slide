@@ -13,9 +13,14 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "additionalProperties": false,
-    "required": ["contractVersion", "slides"],
+    "required": [
+      "contractVersion",
+      "slides"
+    ],
     "properties": {
-      "contractVersion": {"const": 1},
+      "contractVersion": {
+        "const": 1
+      },
       "slides": {
         "type": "array",
         "items": {
@@ -32,19 +37,35 @@
             "attributes"
           ],
           "properties": {
-            "id": {"$ref": "#/$defs/stableId"},
-            "role": {
-              "enum": ["cover", "agenda", "section", "content", "closing", "legal"]
+            "id": {
+              "$ref": "#/$defs/stableId"
             },
-            "layout": {"$ref": "#/$defs/stableId"},
+            "role": {
+              "enum": [
+                "cover",
+                "agenda",
+                "section",
+                "content",
+                "closing",
+                "legal"
+              ]
+            },
+            "layout": {
+              "$ref": "#/$defs/stableId"
+            },
             "components": {
               "type": "array",
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["id", "type"],
+                "required": [
+                  "id",
+                  "type"
+                ],
                 "properties": {
-                  "id": {"$ref": "#/$defs/stableId"},
+                  "id": {
+                    "$ref": "#/$defs/stableId"
+                  },
                   "type": {
                     "enum": [
                       "statement",
@@ -72,10 +93,18 @@
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["path", "policyRef", "value"],
+                "required": [
+                  "path",
+                  "policyRef",
+                  "value"
+                ],
                 "properties": {
-                  "path": {"$ref": "#/$defs/binding"},
-                  "policyRef": {"$ref": "#/$defs/stableId"},
+                  "path": {
+                    "$ref": "#/$defs/binding"
+                  },
+                  "policyRef": {
+                    "$ref": "#/$defs/stableId"
+                  },
                   "value": {}
                 }
               }
@@ -85,10 +114,18 @@
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["path", "derivedFrom", "value"],
+                "required": [
+                  "path",
+                  "derivedFrom",
+                  "value"
+                ],
                 "properties": {
-                  "path": {"$ref": "#/$defs/binding"},
-                  "derivedFrom": {"$ref": "#/$defs/binding"},
+                  "path": {
+                    "$ref": "#/$defs/binding"
+                  },
+                  "derivedFrom": {
+                    "$ref": "#/$defs/binding"
+                  },
                   "value": {}
                 }
               }
@@ -98,10 +135,17 @@
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["key", "text"],
+                "required": [
+                  "key",
+                  "text"
+                ],
                 "properties": {
-                  "key": {"$ref": "#/$defs/stableId"},
-                  "text": {"type": "string"}
+                  "key": {
+                    "$ref": "#/$defs/stableId"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
                 }
               }
             },
@@ -110,11 +154,21 @@
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["path", "name", "value"],
+                "required": [
+                  "path",
+                  "name",
+                  "value"
+                ],
                 "properties": {
-                  "path": {"$ref": "#/$defs/binding"},
-                  "name": {"type": "string"},
-                  "value": {"type": "string"}
+                  "path": {
+                    "$ref": "#/$defs/binding"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string"
+                  }
                 }
               }
             }
@@ -169,11 +223,43 @@
     "data-kd-editor-root",
     "data-kd-asset-id"
   ],
-  "supportedCombinations": [],
+  "supportedCombinations": [
+    {
+      "schemaVersion": 1,
+      "policyVersion": 1,
+      "runtimeVersion": "1.0.0",
+      "brandProfile": "kingdee-standard-v1",
+      "scenario": "standard"
+    },
+    {
+      "schemaVersion": 1,
+      "policyVersion": 1,
+      "runtimeVersion": "1.0.0",
+      "brandProfile": "kingdee-standard-v1",
+      "scenario": "meeting-report"
+    },
+    {
+      "schemaVersion": 1,
+      "policyVersion": 1,
+      "runtimeVersion": "1.0.0",
+      "brandProfile": "group-standard-2024",
+      "scenario": "standard"
+    },
+    {
+      "schemaVersion": 1,
+      "policyVersion": 1,
+      "runtimeVersion": "1.0.0",
+      "brandProfile": "group-standard-2024",
+      "scenario": "meeting-report"
+    }
+  ],
   "goldenVectors": [
     {
       "name": "empty-slide-list",
-      "snapshot": {"contractVersion": 1, "slides": []},
+      "snapshot": {
+        "contractVersion": 1,
+        "slides": []
+      },
       "canonical": "{\"contractVersion\":1,\"slides\":[]}",
       "sha256": "c9561d234b9f81db2defb3aa0e5b64bb09364782cd6b1a1c5bdb1657dda9234f"
     }

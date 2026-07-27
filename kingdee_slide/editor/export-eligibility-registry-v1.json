@@ -1,0 +1,55 @@
+{
+  "registryVersion": 1,
+  "snapshotContractDigest": "sha256:b04941b309186697bb0c1861fd16ad2b6ee4553acd5b203d037247a7d797a565",
+  "authorities": [
+    {
+      "schemaVersion": 1,
+      "policyVersion": 1,
+      "runtimeVersion": "1.0.0",
+      "brandProfile": "kingdee-standard-v1",
+      "scenario": "standard",
+      "brandContractDigest": "sha256:165cb92af07a5cb6707e26421f6c3181f57561edbb96549467bb146e62d79fb3",
+      "policyRef": {
+        "id": "kingdee-editor-policy-v1",
+        "digest": "sha256:1f53314bdde2bbfbf2522c58bd1e3be01674f48da80ee4713def7458f20382e1"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "policyVersion": 1,
+      "runtimeVersion": "1.0.0",
+      "brandProfile": "kingdee-standard-v1",
+      "scenario": "meeting-report",
+      "brandContractDigest": "sha256:165cb92af07a5cb6707e26421f6c3181f57561edbb96549467bb146e62d79fb3",
+      "policyRef": {
+        "id": "kingdee-editor-policy-v1",
+        "digest": "sha256:de41ef94569e2a2aee072dd5b1112348d839bada4d75d67fe4348d501d800d35"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "policyVersion": 1,
+      "runtimeVersion": "1.0.0",
+      "brandProfile": "group-standard-2024",
+      "scenario": "standard",
+      "brandContractDigest": "sha256:c5a8a6d9af91a9edebfcfd156ac99cc727fa74e4f0fd4a0fa57ea1fa334469df",
+      "policyRef": {
+        "id": "kingdee-editor-policy-v1",
+        "digest": "sha256:1f53314bdde2bbfbf2522c58bd1e3be01674f48da80ee4713def7458f20382e1"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "policyVersion": 1,
+      "runtimeVersion": "1.0.0",
+      "brandProfile": "group-standard-2024",
+      "scenario": "meeting-report",
+      "brandContractDigest": "sha256:c5a8a6d9af91a9edebfcfd156ac99cc727fa74e4f0fd4a0fa57ea1fa334469df",
+      "policyRef": {
+        "id": "kingdee-editor-policy-v1",
+        "digest": "sha256:de41ef94569e2a2aee072dd5b1112348d839bada4d75d67fe4348d501d800d35"
+      }
+    }
+  ],
+  "registryDigest": "sha256:243c66d0b4003256829ba83410e756df795d9b51b6b76547a592911a4ff79a97"
+}
