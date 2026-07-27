@@ -1087,6 +1087,14 @@ def test_meeting_strict_trace_uses_normalized_closing_fallback_and_owner():
     assert "source-report-summary" in closing.source_refs
     assert "source-visible-10" not in closing.source_refs
 
+    raw["report"]["summary"] = " \n "
+    generated_model = normalize_meeting(raw, strict_trace=True)
+    generated_closing = plan_meeting(generated_model).slides[-1]
+
+    assert generated_model.normalization_report.ok
+    assert generated_closing.subtitle == "待补充：会议总结"
+    assert generated_closing.source_refs == ()
+
 
 @pytest.mark.parametrize(
     "mutate",
