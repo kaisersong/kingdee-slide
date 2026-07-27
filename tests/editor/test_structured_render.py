@@ -27,6 +27,7 @@ from kingdee_slide.scenarios.standard.plan import plan_standard
 from kingdee_slide.validation.html import validate_html_text
 from kingdee_slide.validation.ir import validate_deck_or_raise
 from kingdee_slide.validation.issues import ValidationReport
+from kingdee_slide.validation.structure import html_structure, structure_sha256
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -317,6 +318,48 @@ def test_structured_validator_rejects_legacy_downgrade_with_contract_residue():
 
     report = validate_html_text(str(soup))
 
+    assert "structured_contract_invalid" in report.codes
+    assert not report.ok
+
+
+def test_structured_validator_rejects_legacy_downgrade_with_partial_residue():
+    soup = BeautifulSoup(_structured_html(), "html.parser")
+    soup.body["data-kingdee-artifact"] = "legacy"
+    soup.select_one("section.slide h1").string = "downgraded-visible-tamper"
+    soup.select_one("script#kingdee-doc").decompose()
+    for node in soup.select(
+        "[data-kd-static-root], [data-kd-fallback-root], [data-kd-editor-root]"
+    ):
+        for attribute in (
+            "data-kd-static-root",
+            "data-kd-fallback-root",
+            "data-kd-editor-root",
+        ):
+            node.attrs.pop(attribute, None)
+    for node in soup.select("[data-kd-binding], [data-kd-policy]"):
+        node.attrs.pop("data-kd-binding", None)
+        node.attrs.pop("data-kd-policy", None)
+    for attribute in (
+        "data-document-sha256",
+        "data-static-snapshot-sha256",
+        "data-integrity-sha256",
+        "data-runtime-version",
+    ):
+        soup.body.attrs.pop(attribute, None)
+    marker = soup.new_tag("script")
+    marker.string = (
+        "class SlidePresentation {}; class PresentMode {}; "
+        "function saveFile() {}"
+    )
+    soup.body.append(marker)
+    soup.body["data-structure-sha256"] = structure_sha256(
+        html_structure(soup.select("section.slide"))
+    )
+
+    report = validate_html_text(str(soup), _validated_standard().deck)
+
+    assert soup.select("[data-kd-locked]")
+    assert soup.select("[data-component-id]")
     assert "structured_contract_invalid" in report.codes
     assert not report.ok
 
