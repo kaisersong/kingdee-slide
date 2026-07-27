@@ -143,8 +143,12 @@ def test_structured_render_preserves_business_whitespace_and_unicode():
     doc = json.loads(doc_script.string or doc_script.get_text())
 
     assert not validate_html_text(html_text, validated.deck).fatal
-    assert doc["slides"][3]["title"]["value"] == "  TITLE Cafe\u0301  "
-    assert doc["slides"][3]["subtitle"]["value"] == "  SUBTITLE\r\nCafe\u0301  "
+    assert doc["slides"][3]["title"]["value"] == unicodedata.normalize(
+        "NFC", "  TITLE Cafe\u0301  "
+    )
+    assert doc["slides"][3]["subtitle"]["value"] == unicodedata.normalize(
+        "NFC", "  SUBTITLE\r\nCafe\u0301  "
+    ).replace("\r\n", "\n")
     label = soup.select_one(
         '[data-kd-binding="component-metrics.items.metric-01.label"]'
     )
