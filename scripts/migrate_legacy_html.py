@@ -819,6 +819,7 @@ def migrate_legacy_file(
     if html is not None:
         source = html
     else:
+        input_error = False
         try:
             source = Path(input_path).read_text(encoding="utf-8")
         except UnicodeError:
@@ -826,6 +827,11 @@ def migrate_legacy_file(
                 "legacy-input-invalid",
                 executed_at=_timestamp(executed_at),
             )
+        except OSError:
+            input_error = True
+            source = ""
+        if input_error:
+            raise OSError("legacy migration input read failed") from None
     result = migrate_legacy_html_text(
         source,
         confirm_remove_standard_closing_content=(
@@ -836,32 +842,49 @@ def migrate_legacy_file(
     if not result.ok or result.html is None:
         return result
     target = Path(output_path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary_name = tempfile.mkstemp(
-        prefix=f".{target.name}.",
-        suffix=".tmp",
-        dir=target.parent,
-    )
+    descriptor: int | None = None
+    temporary_name: str | None = None
     output_error = False
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=f".{target.name}.",
+            suffix=".tmp",
+            dir=target.parent,
+        )
+        handle = os.fdopen(descriptor, "w", encoding="utf-8", newline="\n")
+        descriptor = None
+        with handle:
             handle.write(result.html)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary_name, target)
+        temporary_name = None
     except OSError:
-        try:
-            os.unlink(temporary_name)
-        except FileNotFoundError:
-            pass
         output_error = True
     except BaseException:
-        try:
-            os.unlink(temporary_name)
-        except FileNotFoundError:
-            pass
+        if descriptor is not None:
+            try:
+                os.close(descriptor)
+            except OSError:
+                pass
+        if temporary_name is not None:
+            try:
+                os.unlink(temporary_name)
+            except OSError:
+                pass
         raise
     if output_error:
+        if descriptor is not None:
+            try:
+                os.close(descriptor)
+            except OSError:
+                pass
+        if temporary_name is not None:
+            try:
+                os.unlink(temporary_name)
+            except OSError:
+                pass
         raise OSError("legacy migration output write failed") from None
     return result
 
@@ -875,14 +898,21 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
     )
     arguments = parser.parse_args(argv)
-    result = migrate_legacy_file(
-        arguments.input,
-        arguments.output,
-        confirm_remove_standard_closing_content=(
-            arguments.confirm_remove_standard_closing_content
-        ),
-        executed_at=datetime.now(timezone.utc).replace(microsecond=0),
-    )
+    executed_at = datetime.now(timezone.utc).replace(microsecond=0)
+    try:
+        result = migrate_legacy_file(
+            arguments.input,
+            arguments.output,
+            confirm_remove_standard_closing_content=(
+                arguments.confirm_remove_standard_closing_content
+            ),
+            executed_at=executed_at,
+        )
+    except OSError:
+        result = _failure(
+            "legacy-io-failed",
+            executed_at=_timestamp(executed_at),
+        )
     print(json.dumps(result.report, ensure_ascii=False, separators=(",", ":")))
     return 0 if result.ok else 2
 
