@@ -219,6 +219,32 @@ def test_direct_editor_policy_input_construction_rejects_forged_owner_source():
 
 
 @pytest.mark.parametrize("profile", PROFILES)
+@pytest.mark.parametrize(
+    "owner",
+    [
+        "brand_contract",
+        "normative_page_rules",
+        "media_rules",
+        "brand_asset_manifest",
+    ],
+)
+def test_direct_editor_policy_input_rejects_self_signed_forged_owner_value(
+    profile: str,
+    owner: str,
+):
+    EditorPolicyInput, build, _, _ = _api()
+    wire = build(profile).to_dict()
+    forged = {"forged": owner}
+    wire[owner]["value"] = forged
+    wire[owner]["source"]["digest"] = (
+        "sha256:" + hashlib.sha256(canonical_json_bytes(forged)).hexdigest()
+    )
+
+    with pytest.raises(ContractError, match=owner):
+        EditorPolicyInput(**wire)
+
+
+@pytest.mark.parametrize("profile", PROFILES)
 def test_editor_policy_owner_sources_and_closed_values_are_exact(profile: str):
     _, build, _, _ = _api()
     wire = build(profile).to_dict()

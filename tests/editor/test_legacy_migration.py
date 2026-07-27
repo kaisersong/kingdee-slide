@@ -806,6 +806,45 @@ def test_meeting_migration_rejects_any_present_empty_year_source_binding(
     assert result.html is None
 
 
+@pytest.mark.parametrize("whitespace", [" ", "\t", " \t "])
+@pytest.mark.parametrize("field", ["date_location", "title"])
+def test_meeting_migration_rejects_present_whitespace_only_binding_atomically(
+    whitespace: str,
+    field: str,
+    tmp_path: Path,
+):
+    values = {
+        "year": "2026",
+        "date_location": "2026.07 · 深圳",
+        "title": "2026年经营大会",
+    }
+    values[field] = whitespace
+    html = _legacy_html(
+        scenario="meeting-report",
+        cover=_meeting_cover(
+            year=values["year"],
+            date=values["date_location"],
+            title=values["title"],
+        ),
+    )
+    output = tmp_path / "existing.html"
+    output.write_text("keep-existing", encoding="utf-8")
+    before = output.read_bytes()
+    before_mtime = output.stat().st_mtime_ns
+
+    result = migrate_legacy_file(
+        tmp_path / "input.html",
+        output,
+        html=html,
+        executed_at=NOW,
+    )
+
+    assert not result.ok
+    assert result.html is None
+    assert output.read_bytes() == before
+    assert output.stat().st_mtime_ns == before_mtime
+
+
 @pytest.mark.parametrize(
     ("year", "date", "title"),
     [
