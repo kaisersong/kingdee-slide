@@ -409,7 +409,7 @@ def plan_meeting(
         if type(model.identity_version) is not int or model.identity_version != 1:
             raise ContractError("meeting identity capability must be literal integer 1")
         return _plan_meeting_structured(model)
-    if model.deck_id or model.fragment_projection is not None:
+    if model.deck_id or model.metadata.get("deck_id") or model.fragment_projection is not None:
         raise ContractError("legacy meeting model contains structured residue")
     if any(
         topic.id

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -10,8 +11,10 @@ from kingdee_slide.fragmentation import (
     StructuralReplanFragmentPartitions,
     compare_fragment_partition_records,
     expected_source_fragment_partition_records,
+    fragment_partition_signature,
     load_fragmentation_policy,
 )
+from kingdee_slide.ir import validate_structured_identity
 from kingdee_slide.pipeline import generate_file
 from kingdee_slide.registry import ScenarioRegistry
 from kingdee_slide.scenarios.meeting_report import (
@@ -381,6 +384,90 @@ def test_meeting_v1_raw_closed_objects_reject_unknown_and_bad_source_types(mutat
         normalize_meeting(raw)
 
 
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda raw: raw["meeting"].__setitem__("title", 42),
+        lambda raw: raw["meeting"].__setitem__("brand_profile", "unknown"),
+        lambda raw: raw["meeting"].__setitem__("classification", "unknown"),
+        lambda raw: raw["meeting"].__setitem__("confidentiality", 42),
+        lambda raw: raw["report"].__setitem__("purpose", 42),
+        lambda raw: raw["topics"][0].__setitem__("question", 42),
+        lambda raw: raw["closing"].__setitem__("summary", 42),
+        lambda raw: raw["source_trace"][0].pop("field_path"),
+        lambda raw: raw["source_trace"][0].__setitem__("field_path", ""),
+        lambda raw: raw["source_trace"][0].pop("source_excerpt"),
+        lambda raw: raw["source_trace"][0].__setitem__("transform", "unknown"),
+        lambda raw: raw["source_trace"][0].__setitem__("legacy_transform", 42),
+        lambda raw: raw["source_trace"][0].__setitem__("verified", 1),
+        lambda raw: raw["source_trace"][0].__setitem__("missing", 0),
+        lambda raw: raw["source_trace"][0].__setitem__("qualifiers", ("x",)),
+        lambda raw: raw["source_trace"][0].__setitem__("qualifiers", [42]),
+    ],
+)
+def test_meeting_v1_raw_display_and_source_schema_parity(mutate):
+    raw = identity_input()
+    mutate(raw)
+
+    for entry in (
+        lambda: normalize_meeting(raw),
+        lambda: build_deck(raw),
+        lambda: registered_meeting().validate_input(raw),
+    ):
+        with pytest.raises(ContractError):
+            entry()
+
+
+def test_meeting_v1_condense_trace_remains_a_legal_legacy_alias():
+    raw = identity_input()
+    raw["source_trace"][0]["transform"] = "condense"
+
+    model = normalize_meeting(raw)
+
+    assert model.source_trace[0].transform == "summarize"
+    assert model.source_trace[0].legacy_transform == "condense"
+    assert registered_meeting().validate_input(raw) is None
+
+
+def test_meeting_v1_strict_trace_covers_visible_leaves_not_identity_or_empty_lists():
+    raw = identity_input()
+    raw["topics"][0]["risks"] = [{"id": "risk-unrequested", "text": "未授权风险"}]
+    raw["source_trace"] = [
+        {
+            "id": "source-detail-intent",
+            "field_path": "user_request",
+            "source_excerpt": "请为增长议题单独生成行动页",
+            "transform": "copy",
+            "verified": True,
+            "missing": False,
+        }
+    ] + [
+        {
+            "id": f"source-{index}",
+            "field_path": field_path,
+            "source_excerpt": "已确认来源",
+            "transform": "copy",
+            "verified": True,
+            "missing": False,
+        }
+        for index, field_path in enumerate(
+            (
+                "meeting.title",
+                "meeting.subtitle",
+                "topics[0].title",
+                "topics[0].question",
+                "topics[0].stance",
+                "topics[0].recommendations",
+                "topics[0].actions",
+                "closing.summary",
+            ),
+            start=2,
+        )
+    ]
+
+    assert normalize_meeting(raw, strict_trace=True).normalization_report.ok
+
+
 @pytest.mark.parametrize("topic_index", [True, 1.0, "1", None])
 def test_meeting_current_detail_topic_index_requires_exact_int(topic_index):
     model = normalize_meeting(identity_input())
@@ -388,6 +475,82 @@ def test_meeting_current_detail_topic_index_requires_exact_int(topic_index):
 
     with pytest.raises(ContractError, match="topic_index"):
         plan_meeting(model)
+
+
+def test_meeting_policy_rejects_structured_capability_downgrade_and_forged_envelope():
+    model = normalize_meeting(identity_input())
+    deck = plan_meeting(model)
+    object.__setattr__(deck, "identity_version", None)
+    object.__setattr__(deck, "fragment_partitions", None)
+
+    report = MEETING_REPORT_SCENARIO.validate(model, deck)
+
+    assert "meeting_structured_capability" in {issue.code for issue in report.issues}
+
+
+def test_meeting_policy_rejects_forged_partition_and_wrong_owner_provenance():
+    model = normalize_meeting(identity_input())
+    forged = plan_meeting(model)
+    record = forged.fragment_partitions.families[0]
+    forged_member_ids = ("recommendation-forged", "recommendation-scale")
+    forged_partitions = (forged_member_ids,)
+    forged_signature = fragment_partition_signature(
+        policy_digest=forged.fragment_partitions.policy_ref.digest,
+        stage=record.stage,
+        family_kind=record.family_kind,
+        base_slide_id=record.base_slide_id,
+        base_component_id=record.base_component_id,
+        operations=record.operations,
+        round_number=record.round_number,
+        parent_signature_digest=record.parent_signature_digest,
+        partitions=forged_partitions,
+    )
+    forged_record = replace(
+        record,
+        input_member_ids=forged_member_ids,
+        partitions=forged_partitions,
+        fragments=(replace(record.fragments[0], member_ids=forged_member_ids),),
+        signature_digest=forged_signature,
+    )
+    object.__setattr__(
+        forged,
+        "fragment_partitions",
+        replace(forged.fragment_partitions, families=(forged_record,)),
+    )
+    topic = next(slide for slide in forged.slides if slide.id == "topic-growth")
+    component = next(item for item in topic.components if item.kind == "bullet-list")
+    component.data["items"][0]["id"] = "recommendation-forged"
+
+    validate_structured_identity(forged)
+
+    report = MEETING_REPORT_SCENARIO.validate(model, forged)
+
+    assert "meeting_structured_model_deck" in {issue.code for issue in report.issues}
+
+    wrong_owner = plan_meeting(model)
+    topic = next(slide for slide in wrong_owner.slides if slide.id == "topic-growth")
+    component = next(item for item in topic.components if item.kind == "bullet-list")
+    object.__setattr__(component, "source_refs", ("source-detail-intent",))
+
+    validate_structured_identity(wrong_owner)
+
+    report = MEETING_REPORT_SCENARIO.validate(model, wrong_owner)
+
+    assert "meeting_structured_model_deck" in {issue.code for issue in report.issues}
+
+
+def test_legacy_planner_rejects_metadata_deck_id_residue():
+    raw = identity_input()
+    raw.pop("identity")
+    raw["meeting"].pop("deck_id")
+    raw["topics"][0].pop("id")
+    raw["topics"][0]["recommendations"] = ["legacy"]
+    raw["requested_detail_pages"] = []
+    legacy = normalize_meeting(raw)
+    legacy.metadata["deck_id"] = "meeting-residue"
+
+    with pytest.raises(ContractError, match="legacy|residue"):
+        plan_meeting(legacy)
 
 
 def test_meeting_structured_planner_never_calls_legacy_density_splitter(monkeypatch):

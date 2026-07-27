@@ -148,9 +148,19 @@ def _validate_meeting_identity_v1_raw(raw: Mapping[str, Any]) -> None:
         "$.meeting",
         {"deck_id", "title", "subtitle", "group", "edition", "date_location", "speaker", "department", "brand_profile", "classification", "confidentiality"},
     )
+    for field_name in ("title", "subtitle", "group", "edition", "date_location", "speaker", "department", "confidentiality"):
+        if field_name in meeting and not isinstance(meeting[field_name], str):
+            raise ContractError(f"$.meeting.{field_name} must be a string")
+    if "brand_profile" in meeting and meeting["brand_profile"] not in {"group-standard-2024", "kingdee-standard-v1"}:
+        raise ContractError("$.meeting.brand_profile is invalid")
+    if "classification" in meeting and meeting["classification"] not in {"01-top-secret", "02-confidential", "03-secret", "04-internal", "public"}:
+        raise ContractError("$.meeting.classification is invalid")
     register(meeting.get("deck_id"), "$.meeting.deck_id")
     report = _require_mapping(raw.get("report", {}), "$.report")
     require_closed(report, "$.report", {"purpose", "audience", "tone", "desired_action", "summary"})
+    for field_name in ("purpose", "audience", "tone", "desired_action", "summary"):
+        if field_name in report and not isinstance(report[field_name], str):
+            raise ContractError(f"$.report.{field_name} must be a string")
     topics = _require_list(raw.get("topics"), "$.topics")
     if not topics:
         raise ContractError("$.topics must be non-empty")
@@ -160,6 +170,9 @@ def _validate_meeting_identity_v1_raw(raw: Mapping[str, Any]) -> None:
         topic = _require_mapping(raw_topic, topic_path)
         topic_id = register(topic.get("id"), f"{topic_path}.id")
         topic_by_id[topic_id] = topic
+        for field_name in ("title", "question", "stance"):
+            if field_name in topic and not isinstance(topic[field_name], str):
+                raise ContractError(f"{topic_path}.{field_name} must be a string")
         allowed = {"id", "title", "question", "stance", *VISIBLE_LIST_FIELDS}
         unknown = set(topic) - allowed
         if unknown:
@@ -176,6 +189,8 @@ def _validate_meeting_identity_v1_raw(raw: Mapping[str, Any]) -> None:
 
     closing = _require_mapping(raw.get("closing", {}), "$.closing")
     require_closed(closing, "$.closing", {"summary", "next_steps"})
+    if "summary" in closing and not isinstance(closing["summary"], str):
+        raise ContractError("$.closing.summary must be a string")
     if "next_steps" in closing:
         next_steps = _require_list(closing["next_steps"], "$.closing.next_steps")
         if next_steps:
@@ -189,8 +204,27 @@ def _validate_meeting_identity_v1_raw(raw: Mapping[str, Any]) -> None:
         require_closed(trace, trace_path, {"id", "field_path", "source_excerpt", "transform", "legacy_transform", "verified", "qualifiers", "missing"})
         if "transform" in trace and not isinstance(trace["transform"], str):
             raise ContractError(f"{trace_path}.transform must be a string")
-        if "qualifiers" in trace and not isinstance(trace["qualifiers"], (list, tuple, str)):
-            raise ContractError(f"{trace_path}.qualifiers must be an array or string")
+        if not isinstance(trace.get("field_path"), str) or not trace["field_path"].strip():
+            raise ContractError(f"{trace_path}.field_path must be a non-empty string")
+        if not isinstance(trace.get("source_excerpt"), str):
+            raise ContractError(f"{trace_path}.source_excerpt must be a string")
+        if trace.get("transform", "copy") not in {"copy", "dedupe", "merge", "summarize", "condense"}:
+            raise ContractError(f"{trace_path}.transform is invalid")
+        if "legacy_transform" in trace and trace["legacy_transform"] is not None and not isinstance(trace["legacy_transform"], str):
+            raise ContractError(f"{trace_path}.legacy_transform must be a string or null")
+        if "verified" in trace and not isinstance(trace["verified"], bool):
+            raise ContractError(f"{trace_path}.verified must be a boolean")
+        if "missing" in trace and not isinstance(trace["missing"], bool):
+            raise ContractError(f"{trace_path}.missing must be a boolean")
+        if "qualifiers" in trace:
+            qualifiers = trace["qualifiers"]
+            if not isinstance(qualifiers, (str, list)) or (
+                isinstance(qualifiers, list)
+                and not all(isinstance(item, str) for item in qualifiers)
+            ):
+                raise ContractError(
+                    f"{trace_path}.qualifiers must be a string or string array"
+                )
         trace_id = register(trace.get("id"), f"{trace_path}.id")
         trace_by_id[trace_id] = trace
 
@@ -434,6 +468,54 @@ def _fact_paths(raw: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(paths)
 
 
+def _identity_visible_fact_paths(raw: Mapping[str, Any]) -> tuple[str, ...]:
+    paths: list[str] = []
+    meeting = raw.get("meeting")
+    if isinstance(meeting, Mapping):
+        for field in ("title", "subtitle"):
+            value = meeting.get(field)
+            if isinstance(value, str) and value:
+                paths.append(f"meeting.{field}")
+    topics = raw.get("topics")
+    if not isinstance(topics, list):
+        return tuple(paths)
+    topic_indexes = {
+        topic.get("id"): index
+        for index, topic in enumerate(topics)
+        if isinstance(topic, Mapping) and isinstance(topic.get("id"), str)
+    }
+    requested_details = {
+        (topic_indexes.get(request.get("topic_ref")), request.get("type"))
+        for request in raw.get("requested_detail_pages", [])
+        if isinstance(request, Mapping)
+    }
+    for topic_index, topic in enumerate(topics):
+        if not isinstance(topic, Mapping):
+            continue
+        for field in ("title", "question", "stance"):
+            value = topic.get(field)
+            if isinstance(value, str) and value:
+                paths.append(f"topics[{topic_index}].{field}")
+        for field in VISIBLE_LIST_FIELDS:
+            if field != "recommendations" and (topic_index, field) not in requested_details:
+                continue
+            items = topic.get(field)
+            if isinstance(items, list) and items:
+                paths.extend(
+                    f"topics[{topic_index}].{field}[{item_index}]"
+                    for item_index in range(len(items))
+                )
+    closing = raw.get("closing")
+    closing_summary = closing.get("summary") if isinstance(closing, Mapping) else None
+    if isinstance(closing_summary, str) and closing_summary:
+        paths.append("closing.summary")
+    elif isinstance(raw.get("report"), Mapping):
+        report_summary = raw["report"].get("summary")
+        if isinstance(report_summary, str) and report_summary:
+            paths.append("report.summary")
+    return tuple(paths)
+
+
 def _trace_covers(trace: SourceTrace, required_path: str) -> bool:
     declared = re.sub(r"^topics\.(\d+)\.", r"topics[\1].", trace.field_path)
     return required_path == declared or required_path.startswith(f"{declared}[")
@@ -444,9 +526,12 @@ def _append_trace_coverage_issues(
     traces: tuple[SourceTrace, ...],
     issues: list[Issue],
     strict_trace: bool,
+    *,
+    identity: bool = False,
 ) -> None:
     usable = tuple(trace for trace in traces if trace.verified and not trace.missing)
-    for field_path in _fact_paths(raw):
+    fact_paths = _identity_visible_fact_paths(raw) if identity else _fact_paths(raw)
+    for field_path in fact_paths:
         if any(_trace_covers(trace, field_path) for trace in usable):
             continue
         issues.append(
@@ -576,7 +661,13 @@ def _normalize_meeting_identity_v1(
         for index, raw_topic in enumerate(raw["topics"], start=1)
     )
     traces = _normalize_traces(raw.get("source_trace"), issues, strict_trace)
-    _append_trace_coverage_issues(raw, traces, issues, strict_trace)
+    _append_trace_coverage_issues(
+        raw,
+        traces,
+        issues,
+        strict_trace,
+        identity=True,
+    )
     topic_index = {topic.id: index for index, topic in enumerate(topics, start=1)}
     detail_requests = tuple(
         DetailPageRequest(

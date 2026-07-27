@@ -7,6 +7,7 @@ from kingdee_slide.ir import KingdeeDeck, validate_structured_identity
 from kingdee_slide.validation.issues import Issue, ValidationReport
 
 from .model import MeetingModel
+from .plan import plan_meeting
 
 
 def validate_meeting(
@@ -14,6 +15,26 @@ def validate_meeting(
     deck: KingdeeDeck,
 ) -> ValidationReport:
     issues: list[Issue] = []
+    if model is not None and model.identity_version == 1:
+        if deck.identity_version != 1:
+            issues.append(
+                Issue(
+                    "meeting_structured_capability",
+                    "structured meeting model requires identity_version=1 deck",
+                )
+            )
+        else:
+            try:
+                expected = plan_meeting(model)
+                if deck != expected:
+                    issues.append(
+                        Issue(
+                            "meeting_structured_model_deck",
+                            "structured meeting deck must exactly match its model plan",
+                        )
+                    )
+            except ContractError as exc:
+                issues.append(Issue("meeting_structured_model", str(exc)))
     if deck.identity_version == 1:
         try:
             validate_structured_identity(deck)
