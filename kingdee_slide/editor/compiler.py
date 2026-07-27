@@ -40,6 +40,7 @@ from .bindings import bindings_for_doc
 from .hashes import document_hash, integrity_hash, static_snapshot_hash
 from .policy import load_editor_policy_registry
 from .schema import validate_editor_doc
+from .source_map import iter_component_leaf_bindings
 from .types import (
     AssetRecord,
     EditorDoc,
@@ -522,28 +523,6 @@ def _snapshot_decorations(
     locked = [{"key": "notes", "text": slide["notes"]}]
 
     if slide["role"] == "cover":
-        fields = (
-            ("date_location",)
-            if doc["scenario"] == "meeting-report"
-            else ()
-        )
-        if doc["scenario"] == "meeting-report":
-            year = str(metadata.get("year") or "").strip()
-            if re.fullmatch(r"(?:19|20)\d{2}", year):
-                fields += ("year",)
-            fields += ("meeting_group", "edition", "speaker", "department")
-        else:
-            fields += (
-                "speaker",
-                "department",
-                "meeting_group",
-                "edition",
-                "date_location",
-            )
-        for field in fields:
-            value = str(metadata.get(field) or "")
-            if value:
-                locked.append({"key": f"cover-{field}", "text": value})
         classification = brand.classification_labels.get(
             str(metadata.get("classification") or "04-internal"),
             "",
@@ -635,17 +614,20 @@ def _snapshot_decorations(
 
 
 def _base_static_snapshot_for_doc(doc: EditorDoc) -> StaticSnapshot:
-    all_bindings = {binding["path"]: binding for binding in bindings_for_doc(doc)}
+    all_bindings = bindings_for_doc(doc)
     brand = resolve_brand(doc["brandProfile"])
     slides: list[dict[str, Any]] = []
     for slide_index, slide in enumerate(doc["slides"]):
-        owned_paths = [slide["title"]["binding"]]
-        if slide["subtitle"] is not None:
-            owned_paths.append(slide["subtitle"]["binding"])
+        owned_paths = {
+            slide["title"]["binding"],
+            *(
+                (slide["subtitle"]["binding"],)
+                if slide["subtitle"] is not None
+                else ()
+            ),
+        }
         for component_index, component in enumerate(slide["components"]):
-            from .source_map import iter_component_leaf_bindings
-
-            owned_paths.extend(
+            owned_paths.update(
                 binding
                 for binding, _ in iter_component_leaf_bindings(
                     component["data"],
@@ -657,8 +639,13 @@ def _base_static_snapshot_for_doc(doc: EditorDoc) -> StaticSnapshot:
                 )
             )
         slide_bindings = [
-            copy.deepcopy(all_bindings[path])
-            for path in owned_paths
+            copy.deepcopy(binding)
+            for binding in all_bindings
+            if binding["path"] in owned_paths
+            or (
+                slide["role"] == "cover"
+                and binding["path"].startswith("metadata.")
+            )
         ]
         attributes = [
             {"path": slide["id"], "name": "id", "value": slide["id"]},

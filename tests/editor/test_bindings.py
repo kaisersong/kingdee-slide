@@ -122,10 +122,22 @@ def test_phase1a_editable_subset_is_an_ordered_visual_binding_subset():
         binding["path"] for binding in bindings.bindings_for_doc(doc)
     )
     editable = bindings.phase1a_bindings_for_doc(doc, policy)
+    metrics_component_bindings = {
+        component["binding"]
+        for slide in doc["slides"]
+        for component in slide["components"]
+        if component["type"] == "metrics"
+    }
 
     assert editable
     assert tuple(path for path in visual if path in set(editable)) == editable
-    assert all("metrics" not in path for path in editable)
+    assert all(
+        not any(
+            path.startswith(f"{component_binding}.")
+            for component_binding in metrics_component_bindings
+        )
+        for path in editable
+    )
     assert all("agenda" not in path for path in editable)
     assert all(not path.endswith(".notes") for path in editable)
 

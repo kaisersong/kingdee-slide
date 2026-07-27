@@ -99,7 +99,7 @@ def test_structured_visible_dom_has_contract_bindings_and_components():
         for component in soup.select("[data-component-id]")
     }
     assert "component-metrics" in component_ids
-    assert soup.select("[data-kd-locked]")
+    assert soup.select('[id^="kd-locked:"]')
     closing = soup.select_one('section.slide[data-role="closing"]')
     assert closing is not None
     assert closing["role"] == "img"
@@ -240,7 +240,7 @@ def test_legacy_identity_fixture_bytes_remain_pinned(factory, expected_sha256):
         lambda soup: soup.select_one("[data-kd-binding]").__setitem__(
             "data-kd-binding", "tampered.binding"
         ),
-        lambda soup: soup.select_one("[data-kd-locked]").__setitem__(
+        lambda soup: soup.select_one("section.slide").__setitem__(
             "data-notes", "tampered"
         ),
         lambda soup: soup.select_one("section.slide").__setitem__(
@@ -418,7 +418,7 @@ def test_structured_validator_rejects_legacy_downgrade_with_partial_residue():
 
     report = validate_html_text(str(soup), _validated_standard().deck)
 
-    assert soup.select("[data-kd-locked]")
+    assert soup.select('[id^="kd-locked:"]')
     assert soup.select("[data-component-id]")
     assert "structured_contract_invalid" in report.codes
     assert not report.ok

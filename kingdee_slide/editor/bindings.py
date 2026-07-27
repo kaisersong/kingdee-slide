@@ -1,17 +1,53 @@
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import unicodedata
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
+from kingdee_slide.canonical_json import canonical_json_bytes
 from kingdee_slide.errors import ContractError
 
 from .source_map import iter_component_leaf_bindings
-from .types import Binding, EditorDoc
+from .types import Binding, EditorDoc, EditorPolicy
 
 
 _BINDING = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+_PHASE1A_REGISTRY = Path(__file__).with_name(
+    "phase1a-field-registry-v1.json"
+)
+_PHASE1A_FIELDS = frozenset(
+    {"registryVersion", "rules", "registryDigest"}
+)
+_PHASE1A_RULE_FIELDS = frozenset(
+    {
+        "slideRoles",
+        "slideFields",
+        "coverMetadata",
+        "components",
+        "notes",
+    }
+)
+_COVER_METADATA_ORDER = {
+    "standard": (
+        "speaker",
+        "department",
+        "meeting_group",
+        "edition",
+        "date_location",
+    ),
+    "meeting-report": (
+        "date_location",
+        "year",
+        "meeting_group",
+        "edition",
+        "speaker",
+        "department",
+    ),
+}
 
 
 def parse_binding(value: str) -> Binding:
@@ -40,6 +76,36 @@ def _leaf_value(data: Mapping[str, Any], binding: str, component_binding: str) -
     raise ContractError(f"binding does not resolve: {binding}")
 
 
+def _component_binding_order(
+    component: Mapping[str, Any],
+    leaves: list[tuple[str, str]],
+) -> list[tuple[str, str]]:
+    if component.get("type") != "metrics":
+        return leaves
+    items = component.get("data", {}).get("items", [])
+    item_order = {
+        item.get("id"): index
+        for index, item in enumerate(items)
+        if isinstance(item, Mapping)
+    }
+    original_order = {
+        binding: index for index, (binding, _path) in enumerate(leaves)
+    }
+
+    def metric_key(leaf: tuple[str, str]) -> tuple[int, int, int]:
+        parts = leaf[0].rsplit(".", 2)
+        item_id = parts[-2] if len(parts) == 3 else ""
+        field = parts[-1]
+        order = {"value": 0, "label": 1}
+        return (
+            item_order.get(item_id, len(item_order)),
+            order.get(field, 2),
+            original_order[leaf[0]],
+        )
+
+    return sorted(leaves, key=metric_key)
+
+
 def bindings_for_doc(doc: EditorDoc) -> tuple[Binding, ...]:
     if not isinstance(doc, Mapping):
         raise ContractError("bindings_for_doc requires an EditorDoc object")
@@ -55,6 +121,34 @@ def bindings_for_doc(doc: EditorDoc) -> tuple[Binding, ...]:
 
     try:
         for slide_index, slide in enumerate(doc["slides"]):
+            cover_prefix: tuple[str, ...] = ()
+            cover_suffix: tuple[str, ...] = ()
+            if slide["role"] == "cover":
+                metadata_order = _COVER_METADATA_ORDER[doc["scenario"]]
+                if doc["scenario"] == "meeting-report":
+                    cover_prefix = metadata_order[:2]
+                    cover_suffix = metadata_order[2:]
+                else:
+                    cover_suffix = metadata_order
+
+            def add_metadata(fields: tuple[str, ...]) -> None:
+                for field in fields:
+                    value = doc["metadata"].get(field)
+                    if value in {None, ""}:
+                        continue
+                    add(
+                        {
+                            "path": f"metadata.{field}",
+                            "policyRef": (
+                                "cover-title"
+                                if field == "year"
+                                else "cover-subtitle"
+                            ),
+                            "value": value,
+                        }
+                    )
+
+            add_metadata(cover_prefix)
             add(
                 {
                     "path": slide["title"]["binding"],
@@ -71,15 +165,22 @@ def bindings_for_doc(doc: EditorDoc) -> tuple[Binding, ...]:
                         "value": subtitle["value"],
                     }
                 )
+            add_metadata(cover_suffix)
             for component_index, component in enumerate(slide["components"]):
                 data = component["data"]
-                for binding, _ in iter_component_leaf_bindings(
-                    data,
-                    component_binding=component["binding"],
-                    path=(
-                        f"$.slides[{slide_index}].components"
-                        f"[{component_index}].data"
-                    ),
+                leaves = list(
+                    iter_component_leaf_bindings(
+                        data,
+                        component_binding=component["binding"],
+                        path=(
+                            f"$.slides[{slide_index}].components"
+                            f"[{component_index}].data"
+                        ),
+                    )
+                )
+                for binding, _ in _component_binding_order(
+                    component,
+                    leaves,
                 ):
                     add(
                         {
@@ -99,4 +200,99 @@ def bindings_for_doc(doc: EditorDoc) -> tuple[Binding, ...]:
     return tuple(result)
 
 
-__all__ = ["bindings_for_doc", "parse_binding"]
+def _load_phase1a_registry() -> dict[str, Any]:
+    try:
+        registry = json.loads(_PHASE1A_REGISTRY.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ContractError("cannot load Phase 1A field registry") from exc
+    if not isinstance(registry, dict) or set(registry) != _PHASE1A_FIELDS:
+        raise ContractError("Phase 1A field registry must be closed")
+    rules = registry["rules"]
+    if not isinstance(rules, dict) or set(rules) != _PHASE1A_RULE_FIELDS:
+        raise ContractError("Phase 1A rules must be closed")
+    core = {
+        "registryVersion": registry["registryVersion"],
+        "rules": rules,
+    }
+    digest = "sha256:" + hashlib.sha256(
+        canonical_json_bytes(core)
+    ).hexdigest()
+    if registry["registryDigest"] != digest:
+        raise ContractError("Phase 1A field registry digest mismatch")
+    return registry
+
+
+def phase1a_bindings_for_doc(
+    doc: EditorDoc,
+    policy: EditorPolicy,
+) -> tuple[str, ...]:
+    from .policy import resolve_editor_policy
+
+    expected_policy = resolve_editor_policy(doc)
+    if canonical_json_bytes(policy) != canonical_json_bytes(expected_policy):
+        raise ContractError("Phase 1A policy authority mismatch")
+    registry = _load_phase1a_registry()
+    rules = registry["rules"]
+    allowed_roles = set(rules["slideRoles"][doc["scenario"]])
+    result: list[str] = []
+
+    for slide in doc["slides"]:
+        if slide["role"] in allowed_roles:
+            for field in rules["slideFields"]:
+                bound = slide[field]
+                if bound is not None:
+                    result.append(bound["binding"])
+        if slide["role"] == "cover":
+            for field in _COVER_METADATA_ORDER[doc["scenario"]]:
+                if (
+                    field in rules["coverMetadata"]
+                    and doc["metadata"].get(field) not in {None, ""}
+                ):
+                    result.append(f"metadata.{field}")
+        for component in slide["components"]:
+            data = component["data"]
+            if component["type"] == "statement":
+                if "text" in data:
+                    result.append(f"{component['binding']}.text")
+            elif component["type"] == "bullet-list":
+                for item in data.get("items", []):
+                    if isinstance(item, Mapping) and "text" in item:
+                        result.append(
+                            f"{component['binding']}.items.{item['id']}.text"
+                        )
+            elif component["type"] == "info-cards":
+                for item in data.get("items", []):
+                    if not isinstance(item, Mapping):
+                        continue
+                    if "title" in item:
+                        result.append(
+                            f"{component['binding']}.items.{item['id']}.title"
+                        )
+                    body = next(
+                        (
+                            field
+                            for field in rules["components"]["info-cards"][
+                                "bodyPrecedence"
+                            ]
+                            if field in item
+                        ),
+                        None,
+                    )
+                    if body is not None:
+                        result.append(
+                            f"{component['binding']}.items.{item['id']}.{body}"
+                        )
+
+    visual = tuple(binding["path"] for binding in bindings_for_doc(doc))
+    visual_set = set(visual)
+    if any(path not in visual_set for path in result):
+        raise ContractError("Phase 1A field is not a registered visual binding")
+    result_set = set(result)
+    return tuple(path for path in visual if path in result_set)
+
+
+__all__ = [
+    "bindings_for_doc",
+    "parse_binding",
+    "phase1a_bindings_for_doc",
+]

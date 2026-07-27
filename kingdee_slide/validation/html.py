@@ -4,6 +4,7 @@ import base64
 import binascii
 import re
 from collections import Counter
+from pathlib import Path
 from urllib.parse import unquote_to_bytes
 
 from bs4 import BeautifulSoup
@@ -63,6 +64,8 @@ def _decoded_data_uri_size(value: str) -> int:
 def validate_html_text(
     html_text: str,
     expected_deck: KingdeeDeck | None = None,
+    *,
+    package_root: Path | None = None,
 ) -> ValidationReport:
     soup = BeautifulSoup(html_text, "html.parser")
     issues: list[Issue] = []
@@ -108,8 +111,11 @@ def validate_html_text(
             )
             from kingdee_slide.editor.reconcile import (
                 assert_snapshot_matches_doc,
+                reconcile_editor_doc_and_dom,
                 snapshot_from_html,
             )
+            from kingdee_slide.editor.assets import reconcile_assets
+            from kingdee_slide.editor.policy import resolve_editor_policy
             from kingdee_slide.editor.schema import (
                 _decode_editor_doc_json,
                 validate_editor_doc,
@@ -128,6 +134,20 @@ def validate_html_text(
             )
             structured_doc = validate_editor_doc(_decode_editor_doc_json(raw_doc))
             editor_doc_to_deck(structured_doc)
+            reconciliation = reconcile_editor_doc_and_dom(
+                structured_doc,
+                html_text,
+                resolve_editor_policy(structured_doc),
+            )
+            if not reconciliation.ok:
+                raise ContractError(reconciliation.issues[0].message)
+            asset_reconciliation = reconcile_assets(
+                structured_doc,
+                html_text,
+                package_root=package_root,
+            )
+            if not asset_reconciliation.ok:
+                raise ContractError(asset_reconciliation.issues[0].message)
             static_roots = soup.select("[data-kd-static-root]")
             if (
                 len(static_roots) != 1
@@ -136,10 +156,6 @@ def validate_html_text(
             ):
                 raise ContractError(
                     "structured artifact requires one canonical static root"
-                )
-            if soup.select("[data-kd-fallback-root], [data-kd-editor-root]"):
-                raise ContractError(
-                    "Task 4 structured artifact cannot contain runtime roots"
                 )
             actual_document_hash = document_hash(structured_doc)
             if actual_document_hash != structured_doc["documentHash"]:

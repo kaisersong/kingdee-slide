@@ -1,0 +1,53 @@
+{
+  "registryVersion": 1,
+  "rules": {
+    "slideRoles": {
+      "standard": [
+        "cover",
+        "section",
+        "content"
+      ],
+      "meeting-report": [
+        "cover",
+        "section",
+        "content",
+        "closing"
+      ]
+    },
+    "slideFields": [
+      "title",
+      "subtitle"
+    ],
+    "coverMetadata": [
+      "speaker",
+      "department",
+      "meeting_group",
+      "edition",
+      "date_location",
+      "year"
+    ],
+    "components": {
+      "statement": {
+        "fields": [
+          "text"
+        ]
+      },
+      "bullet-list": {
+        "itemFields": [
+          "text"
+        ]
+      },
+      "info-cards": {
+        "itemFields": [
+          "title"
+        ],
+        "bodyPrecedence": [
+          "text",
+          "description"
+        ]
+      }
+    },
+    "notes": "locked"
+  },
+  "registryDigest": "sha256:a4172069fa9a8f5a7bbf60fc74f7bedeb60a2f379d66d42070d6a6b5abecb3ea"
+}

@@ -1291,7 +1291,11 @@ def generate_file(
             _write_temporary_html(stage_html, html_text)
             report = validated.report.merge(
                 ValidationReport(tuple(retry_issues)),
-                validate_html_text(html_text, deck),
+                validate_html_text(
+                    html_text,
+                    deck,
+                    package_root=stage_root,
+                ),
                 validate_media_package(stage_html, html_text),
                 validate_brand_html(html_text),
                 _artifact_metadata_report(html_text),
@@ -1505,7 +1509,10 @@ def validate_artifact_file(
             ),
             report_path,
         )
-    report = validate_html_text(html_text).merge(
+    report = validate_html_text(
+        html_text,
+        package_root=artifact.parent,
+    ).merge(
         validate_media_package(artifact, html_text),
         validate_brand_html(html_text),
         _artifact_metadata_report(html_text),
