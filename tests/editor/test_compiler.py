@@ -1,0 +1,174 @@
+from __future__ import annotations
+
+import copy
+import importlib
+import json
+from pathlib import Path
+
+import pytest
+import yaml
+
+from kingdee_slide.errors import ContractError
+from kingdee_slide.fragmentation import fragment_partitions_digest
+from kingdee_slide.scenarios.meeting_report import (
+    MEETING_REPORT_SCENARIO,
+    normalize_meeting,
+    plan_meeting,
+)
+from kingdee_slide.scenarios.standard import STANDARD_SCENARIO
+from kingdee_slide.scenarios.standard.normalize import normalize_standard
+from kingdee_slide.scenarios.standard.plan import plan_standard
+from kingdee_slide.validation.ir import validate_deck_or_raise
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _compiler():
+    return importlib.import_module("kingdee_slide.editor.compiler")
+
+
+def _bindings():
+    return importlib.import_module("kingdee_slide.editor.bindings")
+
+
+def _validated_standard():
+    raw = yaml.safe_load(
+        (ROOT / "tests/fixtures/standard-identity-v1.yaml").read_text(encoding="utf-8")
+    )
+    model = normalize_standard(raw)
+    return validate_deck_or_raise(
+        plan_standard(model),
+        scenario=STANDARD_SCENARIO,
+        model=model,
+    )
+
+
+def _validated_meeting():
+    raw = json.loads(
+        (ROOT / "tests/fixtures/meeting-identity-v1.json").read_text(encoding="utf-8")
+    )
+    model = normalize_meeting(raw)
+    return validate_deck_or_raise(
+        plan_meeting(model),
+        scenario=MEETING_REPORT_SCENARIO,
+        model=model,
+    )
+
+
+@pytest.mark.parametrize("factory", [_validated_standard, _validated_meeting])
+def test_compile_editor_doc_round_trips_identity_sources_and_fragments(factory):
+    compiler = _compiler()
+    validated = factory()
+
+    doc = compiler.compile_editor_doc(validated, runtime_version="1.0.0")
+    rebuilt = compiler.editor_doc_to_deck(doc)
+
+    assert rebuilt == validated.deck
+    assert doc["sources"]
+    assert doc["fragmentPartitions"]["version"] == 1
+    assert doc["fragmentPartitions"]["policyRef"] == {
+        "id": validated.deck.fragment_partitions.policy_ref.id,
+        "digest": validated.deck.fragment_partitions.policy_ref.digest,
+    }
+    assert (
+        fragment_partitions_digest(
+            compiler.editor_doc_to_fragment_partitions(doc["fragmentPartitions"])
+        )
+        == fragment_partitions_digest(validated.deck.fragment_partitions)
+    )
+    assert doc["documentHash"].startswith("sha256:")
+    assert doc["staticSnapshotHash"].startswith("sha256:")
+    assert doc["integrityHash"].startswith("sha256:")
+
+
+def test_fragment_wire_is_closed_camel_case_and_rejects_aliases():
+    compiler = _compiler()
+    validated = _validated_standard()
+    wire = compiler.fragment_partitions_to_editor_doc(validated.deck)
+    record = wire["families"][0]
+
+    assert {
+        "stage",
+        "familyKind",
+        "baseSlideId",
+        "baseComponentId",
+        "operations",
+        "roundNumber",
+        "parentSignatureDigest",
+        "inputMemberIds",
+        "partitions",
+        "fragments",
+        "signatureDigest",
+    } == set(record)
+
+    bad = copy.deepcopy(wire)
+    bad["families"][0]["base_slide_id"] = bad["families"][0].pop("baseSlideId")
+    with pytest.raises(ContractError, match="unknown|missing|closed|field"):
+        compiler.editor_doc_to_fragment_partitions(bad)
+
+
+def test_source_trace_wire_round_trip_is_exact_and_closed():
+    compiler = _compiler()
+    trace = _validated_standard().deck.source_trace[0]
+    wire = compiler.source_trace_to_editor_doc(trace)
+
+    assert compiler.editor_doc_to_source_trace(wire) == trace
+    bad = dict(wire)
+    bad["field_path"] = bad.pop("fieldPath")
+    with pytest.raises(ContractError, match="unknown|missing|closed|field"):
+        compiler.editor_doc_to_source_trace(bad)
+
+
+def test_binding_parser_and_enumerator_use_unique_business_order():
+    bindings = _bindings()
+    doc = _compiler().compile_editor_doc(
+        _validated_standard(),
+        runtime_version="1.0.0",
+    )
+
+    assert bindings.parse_binding("slide-metrics.title") == {
+        "path": "slide-metrics.title"
+    }
+    values = bindings.bindings_for_doc(doc)
+    paths = [binding["path"] for binding in values]
+    assert paths == list(dict.fromkeys(paths))
+    assert paths[0].endswith(".title")
+
+    with pytest.raises(ContractError, match="binding"):
+        bindings.parse_binding(" bad binding ")
+
+
+def test_editor_doc_to_deck_never_calls_planner_retry_or_split(monkeypatch):
+    compiler = _compiler()
+    doc = compiler.compile_editor_doc(
+        _validated_standard(),
+        runtime_version="1.0.0",
+    )
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("round trip called a planner/retry/split path")
+
+    for module_name, names in {
+        "kingdee_slide.scenarios.standard.plan": ("plan_standard",),
+        "kingdee_slide.scenarios.meeting_report": ("plan_meeting",),
+        "kingdee_slide.pipeline": (
+            "_retry_layout",
+            "_split_slide",
+            "_split_single_component_slide",
+        ),
+    }.items():
+        module = importlib.import_module(module_name)
+        for name in names:
+            monkeypatch.setattr(module, name, forbidden)
+
+    assert compiler.editor_doc_to_deck(doc).deck_id == doc["documentId"]
+
+
+def test_structured_component_admission_has_stable_simple_table_code():
+    with pytest.raises(
+        ContractError,
+        match="structured_simple_table_unsupported",
+    ):
+        _compiler().assert_structured_component_admission(["simple-table"])
+

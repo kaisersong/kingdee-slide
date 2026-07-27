@@ -32,6 +32,14 @@
     "editCount": 0,
     "changedBindings": []
   },
+  "fragmentPartitions": {
+    "version": 1,
+    "policyRef": {
+      "id": "kingdee-fragmentation-policy-v1",
+      "digest": "sha256:013f38bd9467d7bdd6c51fe4a0e29aebb69bc2705a3f43cb8b5cf11a411650f1"
+    },
+    "families": []
+  },
   "assets": [
     {
       "id": "asset-quarterly-video",
