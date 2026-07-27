@@ -1349,3 +1349,81 @@ def test_fully_resigned_policy_payload_drift_fails_exact_production_contract(
             snapshot=snapshot,
             export_registry=export_registry,
         )
+
+
+def test_fully_resigned_production_policy_ref_id_drift_fails_closed(
+    tmp_path: Path,
+):
+    registry = _read_json(PRODUCTION_POLICY)
+    snapshot = _read_json(PRODUCTION_SNAPSHOT)
+    export_registry = _read_json(PRODUCTION_EXPORT_REGISTRY)
+    registry["entries"][0]["policyRef"]["id"] = "attacker-policy-v1"
+    _repin_complete_authority(registry, snapshot, export_registry)
+
+    with pytest.raises(
+        ContractError,
+        match="production|policyRef|policy ref|integrity-error",
+    ):
+        _load_mutated_complete_authority(
+            tmp_path,
+            registry=registry,
+            snapshot=snapshot,
+            export_registry=export_registry,
+        )
+
+
+def test_fully_resigned_snapshot_combination_reorder_fails_closed(
+    tmp_path: Path,
+):
+    registry = _read_json(PRODUCTION_POLICY)
+    snapshot = _read_json(PRODUCTION_SNAPSHOT)
+    export_registry = _read_json(PRODUCTION_EXPORT_REGISTRY)
+    snapshot["supportedCombinations"].reverse()
+    _repin_complete_authority(registry, snapshot, export_registry)
+
+    with pytest.raises(
+        ContractError,
+        match="production|snapshot|order|projection|integrity-error",
+    ):
+        _load_mutated_complete_authority(
+            tmp_path,
+            registry=registry,
+            snapshot=snapshot,
+            export_registry=export_registry,
+        )
+
+
+@pytest.mark.parametrize(
+    ("field", "mutator"),
+    [
+        ("attributeAllowlist", lambda value: value.append("data-attacker")),
+        ("reservedSelectors", lambda value: value.append(".attacker-overlay")),
+        ("reservedIds", lambda value: value.append("attacker-root")),
+        ("dataKdAttributes", lambda value: value.append("data-kd-attacker")),
+        (
+            "goldenVectors",
+            lambda value: value[0].__setitem__("name", "attacker-vector"),
+        ),
+    ],
+)
+def test_fully_resigned_snapshot_base_authority_drift_fails_closed(
+    tmp_path: Path,
+    field: str,
+    mutator,
+):
+    registry = _read_json(PRODUCTION_POLICY)
+    snapshot = _read_json(PRODUCTION_SNAPSHOT)
+    export_registry = _read_json(PRODUCTION_EXPORT_REGISTRY)
+    mutator(snapshot[field])
+    _repin_complete_authority(registry, snapshot, export_registry)
+
+    with pytest.raises(
+        ContractError,
+        match="production|snapshot|base|authority|integrity-error",
+    ):
+        _load_mutated_complete_authority(
+            tmp_path,
+            registry=registry,
+            snapshot=snapshot,
+            export_registry=export_registry,
+        )
