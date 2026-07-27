@@ -26,6 +26,7 @@ EXAMPLE = ROOT / "examples/midyear-group-report.yaml"
 FIXTURE = json.loads(
     (ROOT / "tests/fixtures/meeting-legacy-plan.json").read_text(encoding="utf-8")
 )
+IDENTITY_FIXTURE = ROOT / "tests/fixtures/meeting-identity-v1.json"
 
 
 def load_example() -> dict:
@@ -116,6 +117,25 @@ def test_missing_recommendations_render_as_pending():
 
     assert "meeting_recommendations_missing" in model.normalization_report.codes
     assert content.components[-1].data["items"] == [{"text": "待补充：本议题建议"}]
+
+
+def test_identity_absent_input_keeps_public_legacy_meeting_behavior():
+    raw = json.loads(IDENTITY_FIXTURE.read_text(encoding="utf-8"))
+    raw.pop("identity")
+    raw["meeting"].pop("deck_id")
+    raw["topics"][0].pop("id")
+    raw["topics"][0]["recommendations"] = ["legacy suggestion"]
+    raw["requested_detail_pages"][0] = {
+        "type": "actions",
+        "topic": 1,
+        "source_ref": "source-detail-intent",
+    }
+
+    deck = build_deck(raw)
+
+    assert deck.identity_version is None
+    assert deck.fragment_partitions is None
+    assert any(slide.id == "slide-topic-01" for slide in deck.slides)
 
 
 def test_rendered_meeting_has_runtime_and_notes():
