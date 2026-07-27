@@ -444,9 +444,6 @@ def plan_meeting(
                 "meeting.date_location",
                 "meeting.speaker",
                 "meeting.department",
-                "meeting.classification",
-                "meeting.confidentiality",
-                "report.purpose",
             ),
         )
     ]

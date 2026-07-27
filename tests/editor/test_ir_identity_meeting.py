@@ -683,9 +683,14 @@ def test_meeting_policy_rejects_structured_capability_downgrade_and_forged_envel
     "mutate",
     [
         lambda deck: object.__setattr__(deck, "identity_version", True),
+        lambda deck: object.__setattr__(deck, "identity_version", 1.0),
         lambda deck: object.__setattr__(deck.fragment_partitions, "version", True),
+        lambda deck: object.__setattr__(deck.fragment_partitions, "version", 1.0),
         lambda deck: object.__setattr__(
             deck.fragment_partitions.families[0].fragments[0], "ordinal", True
+        ),
+        lambda deck: object.__setattr__(
+            deck.fragment_partitions.families[0].fragments[0], "ordinal", 1.0
         ),
         lambda deck: object.__setattr__(
             deck.fragment_partitions.families[0], "round_number", 1.0
@@ -841,6 +846,7 @@ def test_meeting_public_generate_file_uses_structured_path_and_invalid_input_ski
     "mutate",
     [
         lambda raw: raw.__setitem__("identity", None),
+        lambda raw: raw.__setitem__("identity", []),
         lambda raw: raw.__setitem__("identity", {}),
         lambda raw: raw.__setitem__("identity", {"version": 1, "extra": True}),
         lambda raw: raw.__setitem__("identity", {"version": 2}),
@@ -869,6 +875,15 @@ def test_meeting_public_invalid_identity_matrix_never_calls_planner(
 
     raw = identity_input()
     mutate(raw)
+
+    for entry in (
+        lambda: normalize_meeting(raw),
+        lambda: build_deck(raw),
+        lambda: registered_meeting().normalize(raw),
+    ):
+        with pytest.raises(ContractError):
+            entry()
+
     source = tmp_path / "invalid-meeting.json"
     output = tmp_path / "invalid-meeting.html"
     source.write_text(json.dumps(raw), encoding="utf-8")
