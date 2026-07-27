@@ -519,6 +519,10 @@ def _structured_retry_after_split_message(
             _structured_retry_source_record(deck, slide.id)
         except ContractError as exc:
             message = str(exc)
+            if message.startswith(
+                "structured retry target has no fragment family:"
+            ):
+                continue
             if message.startswith("structured_retry_after_split:"):
                 return message
             raise
@@ -723,6 +727,117 @@ def _with_structured_retry_records(
     )
     _validate_structured_retry_identity(retried)
     return retried
+
+
+def _structured_layout_only_slide(slide: Slide) -> Slide:
+    layout = slide.layout or (
+        "wide" if len(slide.components) <= 1 else "two-column"
+    )
+    if layout == "wide" and len(slide.components) > 1:
+        return replace(slide, layout="two-column")
+    if layout in {"two-column", "grid"}:
+        return replace(slide, layout="stacked")
+    return slide
+
+
+def _validate_structured_retry_derivation(
+    before: KingdeeDeck,
+    after: KingdeeDeck,
+    targets: dict[str, set[str]],
+    round_number: int,
+) -> None:
+    _validate_structured_retry_identity(before)
+    _validate_structured_retry_identity(after)
+    before_envelope = before.fragment_partitions
+    after_envelope = after.fragment_partitions
+    if not isinstance(before_envelope, FragmentPartitions) or not isinstance(
+        after_envelope,
+        FragmentPartitions,
+    ):
+        raise ContractError(
+            "structured retry derivation requires FragmentPartitions"
+        )
+    before_keys = {
+        _fragment_record_key(record)
+        for record in before_envelope.families
+    }
+    new_records = tuple(
+        record
+        for record in after_envelope.families
+        if _fragment_record_key(record) not in before_keys
+    )
+    expected_envelope = FragmentPartitions(
+        version=before_envelope.version,
+        policy_ref=before_envelope.policy_ref,
+        families=tuple(
+            sorted(
+                (*before_envelope.families, *new_records),
+                key=_fragment_record_key,
+            )
+        ),
+    )
+    if after_envelope != expected_envelope:
+        raise ContractError(
+            "structured retry derivation changed lineage authority"
+        )
+    records_by_slide = {
+        record.base_slide_id: record for record in new_records
+    }
+    if len(records_by_slide) != len(new_records):
+        raise ContractError(
+            "structured retry derivation has duplicate slide families"
+        )
+    global_codes = targets.get(GLOBAL_RETRY_TARGET, set())
+    selected = {
+        slide.id
+        for slide in before.slides
+        if slide.role == "content"
+        and (global_codes or slide.id in targets)
+    }
+    expected_slides: list[Slide] = []
+    for slide in before.slides:
+        record = records_by_slide.pop(slide.id, None)
+        if record is not None:
+            if slide.id not in selected or record.round_number != round_number:
+                raise ContractError(
+                    "structured retry derivation record is not authorized"
+                )
+            if record.family_kind == "multi-component":
+                split, expected_record = _structured_split_slide(
+                    before,
+                    slide,
+                    round_number,
+                )
+            else:
+                split, expected_record = (
+                    _structured_split_single_component_slide(
+                        before,
+                        slide,
+                        round_number,
+                    )
+                )
+            if record != expected_record:
+                raise ContractError(
+                    "structured retry derivation record drift"
+                )
+            expected_slides.extend(split)
+        elif slide.id in selected:
+            expected_slides.append(_structured_layout_only_slide(slide))
+        else:
+            expected_slides.append(slide)
+    if records_by_slide:
+        raise ContractError(
+            "structured retry derivation introduced an unknown family"
+        )
+    expected = replace(
+        before,
+        slides=tuple(expected_slides),
+        fragment_partitions=expected_envelope,
+    )
+    if after != expected:
+        raise ContractError(
+            "structured retry derivation changed unauthorized deck data"
+        )
 
 
 def _retry_layout(
@@ -1190,6 +1305,13 @@ def generate_file(
                 return PipelineResult(report, None, deck)
             try:
                 retried = _retry_layout(deck, targets, attempt + 1)
+                if retried is not None and deck.identity_version == 1:
+                    _validate_structured_retry_derivation(
+                        deck,
+                        retried,
+                        targets,
+                        attempt + 1,
+                    )
             except ContractError as exc:
                 message = str(exc)
                 if message.startswith("structured_retry_after_split:"):

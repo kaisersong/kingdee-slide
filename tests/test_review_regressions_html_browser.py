@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import hashlib
 import json
 from pathlib import Path
@@ -12,7 +13,8 @@ from kingdee_slide.brand.assets import (
     AssetManifestError,
     AssetValidationReport,
 )
-from kingdee_slide.ir import KingdeeDeck, Slide
+from kingdee_slide.ir import Component, KingdeeDeck, Slide
+import kingdee_slide.pipeline as pipeline
 from kingdee_slide.pipeline import generate_file
 from kingdee_slide.renderer.html import render_deck
 from kingdee_slide.scenarios.standard import STANDARD_SCENARIO
@@ -912,3 +914,125 @@ def test_strict_structured_pipeline_accepts_identity_preserving_split(
     assert calls == 2
     assert output.is_file()
     assert "strict_retry_source_mapping_changed" not in result.report.codes
+
+
+def test_meeting_structured_retry_rejects_forged_derived_deck(
+    tmp_path: Path,
+    monkeypatch,
+):
+    source = tmp_path / "meeting.json"
+    output = tmp_path / "meeting.html"
+    output.write_text("LAST SUCCESSFUL HTML", encoding="utf-8")
+    source.write_text(
+        (
+            ROOT / "tests/fixtures/meeting-identity-v1.json"
+        ).read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    original_retry_layout = pipeline._retry_layout
+
+    def forged_retry_layout(deck, targets, round_number):
+        retried = original_retry_layout(deck, targets, round_number)
+        assert retried is not None
+        injected = Slide(
+            id="injected-content",
+            semantic_key="sem.injected-content",
+            role="content",
+            title="未授权内容",
+            layout="wide",
+            components=(
+                Component(
+                    id="cmp.injected-content",
+                    kind="statement",
+                    data={"text": "未授权事实"},
+                ),
+            ),
+        )
+        return replace(
+            retried,
+            source_trace=(
+                replace(
+                    retried.source_trace[0],
+                    source_excerpt="FORGED SOURCE CORPUS",
+                ),
+                *retried.source_trace[1:],
+            ),
+            slides=(
+                *retried.slides[:-1],
+                injected,
+                retried.slides[-1],
+            ),
+        )
+
+    monkeypatch.setattr(
+        pipeline,
+        "_retry_layout",
+        forged_retry_layout,
+    )
+    calls = 0
+
+    def retry_once(_: Path) -> ValidationReport:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return ValidationReport(
+                (
+                    Issue(
+                        "occupancy_underuse",
+                        "force meeting structured layout retry",
+                        slide_id="topic-growth",
+                    ),
+                )
+            )
+        return ValidationReport()
+
+    result = generate_file(
+        "meeting-report",
+        source,
+        output,
+        browser_runner=retry_once,
+    )
+
+    assert not result.ok
+    assert calls == 1
+    assert "generation_contract_error" in result.report.codes
+    assert output.read_text(encoding="utf-8") == "LAST SUCCESSFUL HTML"
+
+
+def test_meeting_structured_global_layout_retry_skips_unfragmented_detail(
+    tmp_path: Path,
+):
+    source = tmp_path / "meeting.json"
+    output = tmp_path / "meeting.html"
+    source.write_text(
+        (
+            ROOT / "tests/fixtures/meeting-identity-v1.json"
+        ).read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    calls = 0
+
+    def retry_once(_: Path) -> ValidationReport:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return ValidationReport(
+                (
+                    Issue(
+                        "occupancy_underuse",
+                        "force global meeting layout retry",
+                    ),
+                )
+            )
+        return ValidationReport()
+
+    result = generate_file(
+        "meeting-report",
+        source,
+        output,
+        browser_runner=retry_once,
+    )
+
+    assert result.ok, result.report.to_dict()
+    assert calls == 2
+    assert output.is_file()
