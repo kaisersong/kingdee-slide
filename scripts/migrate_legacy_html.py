@@ -726,6 +726,13 @@ def migrate_legacy_html_text(
     executed_at: datetime,
 ) -> LegacyMigrationResult:
     timestamp = _timestamp(executed_at)
+    try:
+        html.encode("utf-8")
+    except UnicodeError:
+        return _failure(
+            "legacy-input-invalid",
+            executed_at=timestamp,
+        )
     kind = classify_legacy_html(html)
     if kind not in {"legacy-v1-verified", "legacy-v0-compatible"}:
         return _failure(
@@ -809,11 +816,16 @@ def migrate_legacy_file(
     confirm_remove_standard_closing_content: bool = False,
     executed_at: datetime,
 ) -> LegacyMigrationResult:
-    source = (
-        html
-        if html is not None
-        else Path(input_path).read_text(encoding="utf-8")
-    )
+    if html is not None:
+        source = html
+    else:
+        try:
+            source = Path(input_path).read_text(encoding="utf-8")
+        except UnicodeError:
+            return _failure(
+                "legacy-input-invalid",
+                executed_at=_timestamp(executed_at),
+            )
     result = migrate_legacy_html_text(
         source,
         confirm_remove_standard_closing_content=(
@@ -830,18 +842,27 @@ def migrate_legacy_file(
         suffix=".tmp",
         dir=target.parent,
     )
+    output_error = False
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(result.html)
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temporary_name, target)
+    except OSError:
+        try:
+            os.unlink(temporary_name)
+        except FileNotFoundError:
+            pass
+        output_error = True
     except BaseException:
         try:
             os.unlink(temporary_name)
         except FileNotFoundError:
             pass
         raise
+    if output_error:
+        raise OSError("legacy migration output write failed") from None
     return result
 
 
