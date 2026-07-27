@@ -159,12 +159,27 @@ def _standard_fragment_projection(
     families: list[FragmentFamilyCandidate] = []
     for section in sections:
         for slide in section.slides:
-            if (
-                len(slide.components) == 1
+            collection_component = (
+                slide.components[0]
+                if len(slide.components) == 1
                 and slide.components[0].kind in COMPONENT_COLLECTION_FIELDS
+                else None
+            )
+            collection_field = (
+                COMPONENT_COLLECTION_FIELDS[collection_component.kind][0]
+                if collection_component is not None
+                else None
+            )
+            if (
+                collection_component is not None
+                and collection_field is not None
+                and isinstance(
+                    collection_component.data.get(collection_field),
+                    list,
+                )
             ):
-                component = slide.components[0]
-                field_name = COMPONENT_COLLECTION_FIELDS[component.kind][0]
+                component = collection_component
+                field_name = collection_field
                 raw_items = component.data[field_name]
                 members = tuple(
                     FragmentMemberCandidate(

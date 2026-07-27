@@ -80,6 +80,28 @@ def one_collection_input(*texts: str) -> dict:
     return raw
 
 
+def comparison_input() -> dict:
+    raw = identity_input()
+    raw["sections"][0]["slides"][0]["components"] = [
+        {
+            "id": "component-comparison",
+            "kind": "comparison",
+            "data": {
+                "left": {
+                    "title": "当前",
+                    "text": "保留核心能力",
+                },
+                "right": {
+                    "title": "目标",
+                    "text": "提升规模复制",
+                },
+            },
+            "source_refs": ["source-summary"],
+        }
+    ]
+    return raw
+
+
 def record_for(model, slide_id: str):
     records = expected_source_fragment_partition_records(
         model.fragment_projection,
@@ -172,6 +194,51 @@ def test_standard_identity_fixture_normalizes_plans_and_round_trips_exact_author
         if slide.role == "content"
         for component in slide.components
     )
+
+
+def test_comparison_left_right_normalizes_and_builds_as_multi_component_family():
+    raw = comparison_input()
+
+    model = normalize_standard(raw)
+    family = next(
+        family
+        for family in model.fragment_projection.families
+        if family.base_slide_id == "slide-metrics"
+    )
+    assert family.family_kind == "multi-component"
+    assert family.base_component_id is None
+    assert tuple(member.member_id for member in family.members) == (
+        "component-comparison",
+    )
+
+    deck = build_deck(raw)
+    content = next(slide for slide in deck.slides if slide.id == "slide-metrics")
+    record = next(
+        record
+        for record in deck.fragment_partitions.families
+        if record.base_slide_id == "slide-metrics"
+    )
+    assert content.components[0].id == "component-comparison"
+    assert content.components[0].data["left"]["title"] == "当前"
+    assert record.family_kind == "multi-component"
+    assert record.partitions == (("component-comparison",),)
+
+
+def test_comparison_malformed_present_items_is_rejected_by_schema_and_raw_gate():
+    raw = comparison_input()
+    raw["sections"][0]["slides"][0]["components"][0]["data"] = {
+        "items": "not-an-array"
+    }
+
+    with pytest.raises(ContractError, match="items"):
+        registered_standard().validate_input(raw)
+    with pytest.raises(
+        ContractError,
+        match=re.escape(
+            "$.sections[0].slides[0].components[0].data.items"
+        ),
+    ):
+        normalize_standard(raw)
 
 
 @pytest.mark.parametrize(

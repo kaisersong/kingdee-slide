@@ -243,6 +243,44 @@ def test_standard_identity_fixture_enters_structured_public_generate_file(tmp_pa
     assert result.deck.fragment_partitions is not None
 
 
+def test_standard_comparison_left_right_enters_structured_public_generate_file(
+    tmp_path,
+):
+    raw = identity_input()
+    raw["sections"][0]["slides"][0]["components"] = [
+        {
+            "id": "component-comparison",
+            "kind": "comparison",
+            "data": {
+                "left": {"title": "当前", "text": "保留核心能力"},
+                "right": {"title": "目标", "text": "提升规模复制"},
+            },
+            "source_refs": ["source-summary"],
+        }
+    ]
+    source = tmp_path / "comparison-v1.yaml"
+    source.write_text(
+        yaml.safe_dump(raw, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+
+    result = generate_file(
+        "standard",
+        source,
+        tmp_path / "comparison-v1.html",
+        browser_runner=passing_browser_runner,
+    )
+
+    assert result.ok
+    assert result.deck is not None
+    assert result.deck.identity_version == 1
+    content = next(
+        slide for slide in result.deck.slides if slide.id == "slide-metrics"
+    )
+    assert content.components[0].kind == "comparison"
+    assert content.components[0].data["right"]["title"] == "目标"
+
+
 def test_standard_public_entry_invalid_identity_never_calls_planner(
     tmp_path, monkeypatch
 ):
