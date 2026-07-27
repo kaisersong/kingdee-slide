@@ -426,7 +426,11 @@ def _sidecar_assets(deck: KingdeeDeck) -> dict[tuple[str, str], AssetRecord]:
             raise ContractError("duplicate sidecar role/hash identity")
         seen_role_hashes.add((role, raw_digest))
         mime_type = entry["mime_type"]
-        extension = relative.suffix.lower()
+        extension = relative.suffix
+        if extension != extension.lower():
+            raise ContractError(
+                "sidecar manifest extension is not canonical lowercase"
+            )
         expected_mime = (
             IMAGE_TYPES.get(extension, ("", ""))[0]
             if role in {"image", "poster"}
@@ -442,6 +446,7 @@ def _sidecar_assets(deck: KingdeeDeck) -> dict[tuple[str, str], AssetRecord]:
             or not source_name
             or PurePosixPath(source_name).name != source_name
             or "\\" in source_name
+            or "\x00" in source_name
             or unicodedata.normalize("NFC", source_name) != source_name
         ):
             raise ContractError("sidecar manifest asset metadata is invalid")
