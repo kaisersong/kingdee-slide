@@ -55,7 +55,10 @@ def _visible_trace_refs(
             for visible_path in model.visible_source_paths
         ):
             accepted_paths.append(path)
-    return _trace_refs(model.source_trace, *accepted_paths)
+    usable_traces = tuple(
+        trace for trace in model.source_trace if trace.verified and not trace.missing
+    )
+    return _trace_refs(usable_traces, *accepted_paths)
 
 
 def _topic_recommendations(topic: MeetingTopic) -> tuple[str, ...]:

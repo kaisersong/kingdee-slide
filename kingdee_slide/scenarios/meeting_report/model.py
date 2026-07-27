@@ -111,3 +111,5 @@ class MeetingModel:
     source_visibility_inputs: tuple[tuple[str, str], ...] = ()
     visible_source_paths: tuple[str, ...] = ()
     source_visibility_digest: str = ""
+    strict_trace: bool = False
+    source_trace_digest: str = ""

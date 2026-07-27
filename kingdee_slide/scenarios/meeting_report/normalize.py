@@ -683,6 +683,18 @@ def _source_visibility_digest(
     )
 
 
+def _source_trace_digest(
+    traces: tuple[SourceTrace, ...],
+    *,
+    strict_trace: bool,
+) -> str:
+    payload = {
+        "strict_trace": strict_trace,
+        "source_trace": [trace.to_dict() for trace in traces],
+    }
+    return "sha256:" + hashlib.sha256(canonical_json_bytes(payload)).hexdigest()
+
+
 def _expected_visible_source_paths(model: MeetingModel) -> tuple[str, ...]:
     values = dict(model.source_visibility_inputs)
     paths: list[str] = []
@@ -1019,6 +1031,11 @@ def _normalize_meeting_identity_v1(
         source_visibility_inputs=source_visibility_inputs,
         visible_source_paths=_identity_visible_fact_paths(raw),
         source_visibility_digest=_source_visibility_digest(source_visibility_inputs),
+        strict_trace=strict_trace,
+        source_trace_digest=_source_trace_digest(
+            traces,
+            strict_trace=strict_trace,
+        ),
     )
     validate_meeting_identity_v1_model(model)
     return model
@@ -1135,6 +1152,15 @@ def validate_meeting_identity_v1_model(
             raise ContractError(f"{trace_path} must exactly match SourceTrace contract")
         trace_id = register(normalized_trace.id, f"{trace_path}.id")
         traces[trace_id] = normalized_trace
+    if type(model.strict_trace) is not bool:
+        raise ContractError("strict_trace must be a boolean")
+    if not isinstance(
+        model.source_trace_digest, str
+    ) or model.source_trace_digest != _source_trace_digest(
+        model.source_trace,
+        strict_trace=model.strict_trace,
+    ):
+        raise ContractError("source_trace_digest projection drift")
 
     if not isinstance(model.requested_detail_pages, tuple):
         raise ContractError("requested_detail_pages must be a tuple")
@@ -1172,6 +1198,27 @@ def validate_meeting_identity_v1_model(
                 f"{request_path} requires a non-empty {request.kind} list"
             )
     _validate_source_visibility_projection(model)
+    if model.strict_trace:
+        usable_traces = tuple(
+            trace
+            for trace in model.source_trace
+            if trace.verified and not trace.missing
+        )
+        uncovered = {
+            path
+            for path in model.visible_source_paths
+            if not any(_trace_covers(trace, path) for trace in usable_traces)
+        }
+        reported_uncovered = {
+            issue.message.rsplit(": ", 1)[-1]
+            for issue in model.normalization_report.fatal
+            if issue.code == "meeting_source_trace_uncovered"
+        }
+        drift = uncovered - reported_uncovered
+        if drift:
+            raise ContractError(
+                f"source_trace strict coverage drift at {sorted(drift)[0]}"
+            )
     return _meeting_fragment_projection(model.topics)
 
 

@@ -1223,6 +1223,70 @@ def test_meeting_rejects_visible_source_projection_tamper():
 
 
 @pytest.mark.parametrize(
+    "changes",
+    [
+        {"field_path": "unrelated.fact"},
+        {"verified": False},
+        {"missing": True},
+    ],
+)
+def test_meeting_rejects_source_trace_corpus_tamper_after_strict_normalization(
+    changes,
+):
+    raw = identity_input()
+    raw["source_trace"] = [
+        {
+            "id": "source-detail-intent",
+            "field_path": "user_request",
+            "source_excerpt": "请为增长议题单独生成行动页",
+            "transform": "copy",
+            "verified": True,
+            "missing": False,
+        }
+    ] + [
+        {
+            "id": f"source-strict-{index}",
+            "field_path": field_path,
+            "source_excerpt": "已确认来源",
+            "transform": "copy",
+            "verified": True,
+            "missing": False,
+        }
+        for index, field_path in enumerate(
+            (
+                "meeting.title",
+                "meeting.subtitle",
+                "meeting.group",
+                "report.purpose",
+                "topics[0].title",
+                "topics[0].question",
+                "topics[0].stance",
+                "topics[0].recommendations",
+                "topics[0].actions",
+                "closing.summary",
+            ),
+            start=1,
+        )
+    ]
+    model = normalize_meeting(raw, strict_trace=True)
+    recommendation_index = next(
+        index
+        for index, trace in enumerate(model.source_trace)
+        if trace.field_path == "topics[0].recommendations"
+    )
+    traces = list(model.source_trace)
+    traces[recommendation_index] = replace(
+        traces[recommendation_index],
+        **changes,
+    )
+    forged = replace(model, source_trace=tuple(traces))
+
+    assert model.normalization_report.ok
+    with pytest.raises(ContractError, match="source_trace"):
+        plan_meeting(forged)
+
+
+@pytest.mark.parametrize(
     "mutate",
     [
         lambda model: object.__setattr__(model, "identity_version", None),
