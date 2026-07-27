@@ -527,8 +527,8 @@ def validate_structured_identity(deck: "KingdeeDeck") -> None:
             raise ContractError(
                 "identity_version=1 requires a FragmentPartitions envelope"
             )
-        deck.fragment_partitions.__post_init__()
         try:
+            deck.fragment_partitions.__post_init__()
             payload = deck.to_dict()
             replayed_payload = KingdeeDeck.from_dict(payload).to_dict()
             if canonical_json_bytes(payload) != canonical_json_bytes(

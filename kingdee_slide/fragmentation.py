@@ -1016,39 +1016,46 @@ def replay_fragment_candidate_projection(
         raise ContractError(
             "stored projection must be FragmentCandidateProjection"
         )
-    replayed_families: list[FragmentFamilyCandidate] = []
-    for family in _tuple(projection.families, "projection.families"):
-        if not isinstance(family, FragmentFamilyCandidate):
-            raise ContractError(
-                "projection families must contain FragmentFamilyCandidate"
-            )
-        replayed_members: list[FragmentMemberCandidate] = []
-        for member in _tuple(family.members, "members"):
-            if not isinstance(member, FragmentMemberCandidate):
+    try:
+        replayed_families: list[FragmentFamilyCandidate] = []
+        for family in _tuple(projection.families, "projection.families"):
+            if not isinstance(family, FragmentFamilyCandidate):
                 raise ContractError(
-                    "members must contain FragmentMemberCandidate"
+                    "projection families must contain FragmentFamilyCandidate"
                 )
-            replayed_members.append(
-                FragmentMemberCandidate(
-                    member_id=member.member_id,
-                    member_kind=member.member_kind,
-                    weight_facts=member.weight_facts,
+            replayed_members: list[FragmentMemberCandidate] = []
+            for member in _tuple(family.members, "members"):
+                if not isinstance(member, FragmentMemberCandidate):
+                    raise ContractError(
+                        "members must contain FragmentMemberCandidate"
+                    )
+                replayed_members.append(
+                    FragmentMemberCandidate(
+                        member_id=member.member_id,
+                        member_kind=member.member_kind,
+                        weight_facts=member.weight_facts,
+                    )
+                )
+            replayed_families.append(
+                FragmentFamilyCandidate(
+                    family_key=family.family_key,
+                    family_kind=family.family_kind,
+                    base_slide_id=family.base_slide_id,
+                    base_component_id=family.base_component_id,
+                    members=tuple(replayed_members),
                 )
             )
-        replayed_families.append(
-            FragmentFamilyCandidate(
-                family_key=family.family_key,
-                family_kind=family.family_kind,
-                base_slide_id=family.base_slide_id,
-                base_component_id=family.base_component_id,
-                members=tuple(replayed_members),
-            )
+        return FragmentCandidateProjection(
+            version=projection.version,
+            scenario=projection.scenario,
+            families=tuple(replayed_families),
         )
-    return FragmentCandidateProjection(
-        version=projection.version,
-        scenario=projection.scenario,
-        families=tuple(replayed_families),
-    )
+    except ContractError:
+        raise
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise ContractError(
+            "stored projection exact-type replay failed"
+        ) from exc
 
 
 def _partition_family(
