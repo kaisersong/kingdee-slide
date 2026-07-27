@@ -25,13 +25,11 @@ from kingdee_slide.ir import (
     validate_structured_identity,
 )
 from kingdee_slide.media import (
-    BUNDLE_RE,
     IMAGE_TYPES,
-    INLINE_IMAGE_MAX_BYTES,
-    MEDIA_SCHEMA_VERSION,
     ROLE_DIRECTORIES,
     VIDEO_TYPES,
     canonical_bundle_id,
+    validate_canonical_media_manifest,
 )
 from kingdee_slide.validation.ir import ValidatedDeck
 from kingdee_slide.validation.structure import effective_layout
@@ -325,38 +323,7 @@ def _sidecar_assets(deck: KingdeeDeck) -> dict[tuple[str, str], AssetRecord]:
                 "sidecar media metadata requires _editor_media_manifest authority"
             )
         return {}
-    root = _closed(
-        raw,
-        frozenset(
-            {
-                "schema_version",
-                "deck_file",
-                "inline_image_max_bytes",
-                "assets",
-                "bundle_id",
-            }
-        ),
-        "_editor_media_manifest",
-    )
-    if (
-        type(root["schema_version"]) is not type(MEDIA_SCHEMA_VERSION)
-        or root["schema_version"] != MEDIA_SCHEMA_VERSION
-    ):
-        raise ContractError("_editor_media_manifest schema_version mismatch")
-    if (
-        type(root["inline_image_max_bytes"]) is not int
-        or root["inline_image_max_bytes"] != INLINE_IMAGE_MAX_BYTES
-    ):
-        raise ContractError("_editor_media_manifest inline threshold mismatch")
-    if not isinstance(root["assets"], list):
-        raise ContractError("_editor_media_manifest assets must be an array")
-    if (
-        type(root["bundle_id"]) is not str
-        or not BUNDLE_RE.fullmatch(root["bundle_id"])
-        or type(root["deck_file"]) is not str
-        or PurePosixPath(root["deck_file"]).name != root["deck_file"]
-    ):
-        raise ContractError("_editor_media_manifest root metadata is invalid")
+    root = validate_canonical_media_manifest(raw)
     bundle_id = deck.metadata.get("media_bundle_id")
     manifest_ref = deck.metadata.get("media_manifest")
     deck_file = deck.metadata.get("media_deck_file")

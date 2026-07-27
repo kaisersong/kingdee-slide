@@ -15,12 +15,10 @@ from bs4 import BeautifulSoup, Tag
 
 from kingdee_slide.errors import ContractError
 from kingdee_slide.media import (
-    INLINE_IMAGE_MAX_BYTES,
-    MEDIA_SCHEMA_VERSION,
     ROLE_DIRECTORIES,
-    canonical_bundle_id,
     parse_manifest_reference,
     parse_media_reference,
+    validate_canonical_media_manifest,
 )
 from kingdee_slide.renderer.html import _catalog
 from kingdee_slide.renderer.layouts import RENDERERS
@@ -281,23 +279,12 @@ def _assert_sidecar_assets(
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ContractError("sidecar manifest is invalid") from exc
-    if not isinstance(manifest, dict) or set(manifest) != {
-        "schema_version",
-        "deck_file",
-        "inline_image_max_bytes",
-        "assets",
-        "bundle_id",
-    }:
-        raise ContractError("sidecar manifest must be closed")
-    if (
-        manifest["schema_version"] != MEDIA_SCHEMA_VERSION
-        or manifest["inline_image_max_bytes"] != INLINE_IMAGE_MAX_BYTES
-        or manifest["bundle_id"] != bundle_id
-    ):
+    manifest = validate_canonical_media_manifest(
+        manifest,
+        sidecar_name=sidecar_name,
+    )
+    if manifest["bundle_id"] != bundle_id:
         raise ContractError("sidecar manifest root mismatch")
-    core = {key: value for key, value in manifest.items() if key != "bundle_id"}
-    if canonical_bundle_id(core) != bundle_id:
-        raise ContractError("sidecar bundle id is not canonical")
     raw_assets = manifest["assets"]
     if not isinstance(raw_assets, list):
         raise ContractError("sidecar manifest assets must be an array")
