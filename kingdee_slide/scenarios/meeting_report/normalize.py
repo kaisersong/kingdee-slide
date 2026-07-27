@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 import re
 import unicodedata
 from typing import Any, Mapping
 
+from kingdee_slide.canonical_json import canonical_json_bytes
 from kingdee_slide.errors import ContractError
 from kingdee_slide.brand.classification import normalize_classification
 from kingdee_slide.brand.contract import resolve_brand
@@ -635,6 +637,201 @@ def _identity_visible_fact_paths(raw: Mapping[str, Any]) -> tuple[str, ...]:
     return tuple(paths)
 
 
+def _identity_source_visibility_inputs(
+    raw: Mapping[str, Any],
+) -> tuple[tuple[str, str], ...]:
+    inputs: list[tuple[str, str]] = []
+    meeting = raw["meeting"]
+    for field in (
+        "title",
+        "subtitle",
+        "group",
+        "edition",
+        "date_location",
+        "speaker",
+        "department",
+        "classification",
+        "confidentiality",
+    ):
+        inputs.append((f"meeting.{field}", _text(meeting.get(field))))
+    report = raw.get("report", {})
+    for field in ("purpose", "summary"):
+        inputs.append((f"report.{field}", _text(report.get(field))))
+    for topic_index, topic in enumerate(raw["topics"]):
+        for field in ("title", "question", "stance"):
+            inputs.append((f"topics[{topic_index}].{field}", _text(topic.get(field))))
+        for field in VISIBLE_LIST_FIELDS:
+            for item_index, item in enumerate(topic.get(field, [])):
+                inputs.append(
+                    (
+                        f"topics[{topic_index}].{field}[{item_index}]",
+                        _text(item.get("text")),
+                    )
+                )
+    closing = raw.get("closing", {})
+    inputs.append(("closing.summary", _text(closing.get("summary"))))
+    return tuple(inputs)
+
+
+def _source_visibility_digest(
+    inputs: tuple[tuple[str, str], ...],
+) -> str:
+    payload = [[path, value] for path, value in inputs]
+    return (
+        "sha256:"
+        + hashlib.sha256(canonical_json_bytes({"inputs": payload})).hexdigest()
+    )
+
+
+def _expected_visible_source_paths(model: MeetingModel) -> tuple[str, ...]:
+    values = dict(model.source_visibility_inputs)
+    paths: list[str] = []
+    for field in (
+        "title",
+        "subtitle",
+        "group",
+        "edition",
+        "date_location",
+        "speaker",
+        "department",
+        "classification",
+        "confidentiality",
+    ):
+        path = f"meeting.{field}"
+        if values[path]:
+            paths.append(path)
+    if values["report.purpose"]:
+        paths.append("report.purpose")
+    requested_details = {
+        (request.topic_index - 1, request.kind)
+        for request in model.requested_detail_pages
+    }
+    for topic_index, topic in enumerate(model.topics):
+        for field in ("title", "question", "stance"):
+            path = f"topics[{topic_index}].{field}"
+            if values[path]:
+                paths.append(path)
+        for field in VISIBLE_LIST_FIELDS:
+            if (
+                field != "recommendations"
+                and (topic_index, field) not in requested_details
+            ):
+                continue
+            items = getattr(topic, ITEM_ATTRIBUTES[field])
+            paths.extend(
+                f"topics[{topic_index}].{field}[{item_index}]"
+                for item_index in range(len(items))
+            )
+    if values["closing.summary"]:
+        paths.append("closing.summary")
+    elif values["report.summary"]:
+        paths.append("report.summary")
+    return tuple(paths)
+
+
+def _validate_source_visibility_projection(model: MeetingModel) -> None:
+    inputs = model.source_visibility_inputs
+    if not isinstance(inputs, tuple) or any(
+        not isinstance(item, tuple)
+        or len(item) != 2
+        or not isinstance(item[0], str)
+        or not isinstance(item[1], str)
+        for item in inputs
+    ):
+        raise ContractError("source_visibility_inputs must be string pairs")
+    if not isinstance(
+        model.source_visibility_digest, str
+    ) or model.source_visibility_digest != _source_visibility_digest(inputs):
+        raise ContractError("source_visibility_digest projection drift")
+
+    expected_paths = [
+        f"meeting.{field}"
+        for field in (
+            "title",
+            "subtitle",
+            "group",
+            "edition",
+            "date_location",
+            "speaker",
+            "department",
+            "classification",
+            "confidentiality",
+        )
+    ]
+    expected_paths.extend(("report.purpose", "report.summary"))
+    for topic_index, topic in enumerate(model.topics):
+        expected_paths.extend(
+            f"topics[{topic_index}].{field}"
+            for field in ("title", "question", "stance")
+        )
+        for field in VISIBLE_LIST_FIELDS:
+            expected_paths.extend(
+                f"topics[{topic_index}].{field}[{item_index}]"
+                for item_index in range(len(getattr(topic, ITEM_ATTRIBUTES[field])))
+            )
+    expected_paths.append("closing.summary")
+    if tuple(path for path, _ in inputs) != tuple(expected_paths):
+        raise ContractError("source_visibility_inputs path projection drift")
+    values = dict(inputs)
+
+    meeting_expectations = {
+        "title": values["meeting.title"] or "金蝶会议汇报",
+        "subtitle": values["meeting.subtitle"] or "会议汇报",
+        "group": values["meeting.group"],
+        "edition": values["meeting.edition"],
+        "date_location": values["meeting.date_location"],
+        "speaker": values["meeting.speaker"],
+        "department": values["meeting.department"],
+    }
+    if any(
+        getattr(model.meeting, field) != expected
+        for field, expected in meeting_expectations.items()
+    ):
+        raise ContractError("source_visibility_inputs meeting projection drift")
+    classification, _ = normalize_classification(
+        {
+            key: values[f"meeting.{key}"]
+            for key in ("classification", "confidentiality")
+            if values[f"meeting.{key}"]
+        }
+    )
+    if any(
+        model.metadata.get(key) != classification.get(key)
+        for key in ("classification", "_classification_source")
+    ):
+        raise ContractError("source_visibility_inputs classification projection drift")
+    if (
+        model.report.purpose != (values["report.purpose"] or "小组汇报")
+        or model.report.summary != values["report.summary"]
+    ):
+        raise ContractError("source_visibility_inputs report projection drift")
+    for topic_index, topic in enumerate(model.topics, start=1):
+        raw_title = values[f"topics[{topic_index - 1}].title"]
+        expected_title = raw_title or f"议题{topic_index}"
+        expected_question = (
+            values[f"topics[{topic_index - 1}].question"] or expected_title
+        )
+        if (
+            topic.title != expected_title
+            or topic.question != expected_question
+            or topic.stance != values[f"topics[{topic_index - 1}].stance"]
+        ):
+            raise ContractError("source_visibility_inputs topic projection drift")
+        for field in VISIBLE_LIST_FIELDS:
+            item_values = tuple(
+                values[f"topics[{topic_index - 1}].{field}[{item_index}]"]
+                for item_index in range(len(getattr(topic, ITEM_ATTRIBUTES[field])))
+            )
+            if item_values != tuple(
+                item.text for item in getattr(topic, ITEM_ATTRIBUTES[field])
+            ):
+                raise ContractError("source_visibility_inputs item projection drift")
+    if model.closing.summary != values["closing.summary"]:
+        raise ContractError("source_visibility_inputs closing projection drift")
+    if model.visible_source_paths != _expected_visible_source_paths(model):
+        raise ContractError("visible_source_paths projection drift")
+
+
 def _trace_covers(trace: SourceTrace, required_path: str) -> bool:
     declared = re.sub(r"^topics\.(\d+)\.", r"topics[\1].", trace.field_path)
     return required_path == declared or required_path.startswith(f"{declared}[")
@@ -803,6 +1000,7 @@ def _normalize_meeting_identity_v1(
         )
         for request in raw.get("requested_detail_pages", [])
     )
+    source_visibility_inputs = _identity_source_visibility_inputs(raw)
     model = MeetingModel(
         meeting=meeting,
         report=report,
@@ -818,7 +1016,9 @@ def _normalize_meeting_identity_v1(
         identity_version=1,
         deck_id=meeting_raw["deck_id"],
         fragment_projection=_meeting_fragment_projection(topics),
+        source_visibility_inputs=source_visibility_inputs,
         visible_source_paths=_identity_visible_fact_paths(raw),
+        source_visibility_digest=_source_visibility_digest(source_visibility_inputs),
     )
     validate_meeting_identity_v1_model(model)
     return model
@@ -971,6 +1171,7 @@ def validate_meeting_identity_v1_model(
             raise ContractError(
                 f"{request_path} requires a non-empty {request.kind} list"
             )
+    _validate_source_visibility_projection(model)
     return _meeting_fragment_projection(model.topics)
 
 

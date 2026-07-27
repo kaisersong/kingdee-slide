@@ -1173,6 +1173,55 @@ def test_meeting_structured_owner_ignores_normalized_away_trace(
     assert trace_ids[field_path] not in owner.source_refs
 
 
+def test_meeting_rejects_visible_source_projection_tamper():
+    model = normalize_meeting(identity_input())
+    removed = replace(
+        model,
+        visible_source_paths=tuple(
+            path
+            for path in model.visible_source_paths
+            if not path.startswith("topics[0].recommendations[")
+        ),
+    )
+    with pytest.raises(ContractError, match="visible_source"):
+        plan_meeting(removed)
+
+    raw = identity_input()
+    raw["report"]["purpose"] = " \t "
+    raw["source_trace"].append(
+        {
+            "id": "source-empty-purpose",
+            "field_path": "report.purpose",
+            "source_excerpt": "whitespace purpose",
+            "transform": "copy",
+            "verified": True,
+            "missing": False,
+        }
+    )
+    normalized = normalize_meeting(raw)
+    added = replace(
+        normalized,
+        visible_source_paths=(
+            *normalized.visible_source_paths,
+            "report.purpose",
+        ),
+    )
+    with pytest.raises(ContractError, match="visible_source"):
+        plan_meeting(added)
+
+    forged_inputs = replace(
+        model,
+        source_visibility_inputs=tuple(
+            (path, "tampered recommendation")
+            if path == "topics[0].recommendations[0]"
+            else (path, value)
+            for path, value in model.source_visibility_inputs
+        ),
+    )
+    with pytest.raises(ContractError, match="source_visibility"):
+        plan_meeting(forged_inputs)
+
+
 @pytest.mark.parametrize(
     "mutate",
     [
