@@ -114,6 +114,8 @@ def _json_pointer_leaf_paths(value: Any, base: str) -> tuple[str, ...]:
     if isinstance(value, dict):
         paths: list[str] = []
         for key, nested in value.items():
+            if key == "id":
+                continue
             escaped = str(key).replace("~", "~0").replace("/", "~1")
             paths.extend(_json_pointer_leaf_paths(nested, f"{base}/{escaped}"))
         return tuple(paths)

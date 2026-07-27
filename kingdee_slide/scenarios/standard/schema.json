@@ -372,7 +372,6 @@
                                       "metrics",
                                       "bar-chart",
                                       "donut-chart",
-                                      "comparison",
                                       "timeline",
                                       "matrix",
                                       "icon-grid",
@@ -385,6 +384,7 @@
                               "then": {
                                 "properties": {
                                   "data": {
+                                    "required": ["items"],
                                     "properties": {
                                       "items": {
                                         "type": "array",
@@ -409,6 +409,7 @@
                               "then": {
                                 "properties": {
                                   "data": {
+                                    "required": ["steps"],
                                     "properties": {
                                       "steps": {
                                         "type": "array",
@@ -419,6 +420,90 @@
                                         }
                                       }
                                     }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "if": {
+                                "properties": {
+                                  "kind": {"const": "comparison"}
+                                },
+                                "required": ["kind"]
+                              },
+                              "then": {
+                                "properties": {
+                                  "data": {
+                                    "oneOf": [
+                                      {
+                                        "required": ["items"],
+                                        "not": {
+                                          "anyOf": [
+                                            {"required": ["left"]},
+                                            {"required": ["right"]}
+                                          ]
+                                        },
+                                        "properties": {
+                                          "items": {
+                                            "type": "array",
+                                            "minItems": 1,
+                                            "items": {
+                                              "type": "object",
+                                              "required": ["id", "title"],
+                                              "anyOf": [
+                                                {"required": ["text"]},
+                                                {"required": ["description"]}
+                                              ],
+                                              "properties": {
+                                                "id": {"type": "string", "minLength": 1},
+                                                "title": {"type": "string", "minLength": 1},
+                                                "text": {"type": "string", "minLength": 1},
+                                                "description": {"type": "string", "minLength": 1}
+                                              },
+                                              "additionalProperties": false
+                                            }
+                                          }
+                                        },
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "required": ["left", "right"],
+                                        "not": {"required": ["items"]},
+                                        "properties": {
+                                          "left": {
+                                            "type": "object",
+                                            "required": ["title"],
+                                            "anyOf": [
+                                              {"required": ["text"]},
+                                              {"required": ["description"]}
+                                            ],
+                                            "properties": {
+                                              "id": {"type": "string", "minLength": 1},
+                                              "title": {"type": "string", "minLength": 1},
+                                              "text": {"type": "string", "minLength": 1},
+                                              "description": {"type": "string", "minLength": 1}
+                                            },
+                                            "additionalProperties": false
+                                          },
+                                          "right": {
+                                            "type": "object",
+                                            "required": ["title"],
+                                            "anyOf": [
+                                              {"required": ["text"]},
+                                              {"required": ["description"]}
+                                            ],
+                                            "properties": {
+                                              "id": {"type": "string", "minLength": 1},
+                                              "title": {"type": "string", "minLength": 1},
+                                              "text": {"type": "string", "minLength": 1},
+                                              "description": {"type": "string", "minLength": 1}
+                                            },
+                                            "additionalProperties": false
+                                          }
+                                        },
+                                        "additionalProperties": false
+                                      }
+                                    ]
                                   }
                                 }
                               }

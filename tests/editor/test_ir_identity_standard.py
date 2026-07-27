@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 import re
 
@@ -740,3 +741,272 @@ def test_structured_planner_never_calls_legacy_splitter(monkeypatch):
 
     assert deck.identity_version == 1
     assert deck.fragment_partitions is not None
+
+
+@pytest.mark.parametrize("identity_version", [None, 2, True, 1.0])
+def test_structured_planner_rejects_invalid_capability_or_structured_residue(
+    identity_version,
+):
+    model = normalize_standard(identity_input())
+
+    with pytest.raises(ContractError, match="identity|structured|capability"):
+        plan_standard(replace(model, identity_version=identity_version))
+
+
+def test_structured_planner_rebuilds_current_projection_before_emission():
+    model = normalize_standard(one_collection_input("甲" * 599, "乙"))
+    component = model.sections[0].slides[0].components[0]
+    component.data["items"][0]["text"] = "甲" * 600
+
+    with pytest.raises(ContractError, match="projection|fragment|drift"):
+        plan_standard(model)
+
+
+def test_structured_planner_consumes_rebuilt_projection_as_authority(monkeypatch):
+    import kingdee_slide.scenarios.standard.plan as plan_module
+
+    model = normalize_standard(identity_input())
+    received = []
+    real_classifier = plan_module.expected_source_fragment_partition_records
+
+    def capture(projection, policy):
+        received.append(projection)
+        return real_classifier(projection, policy)
+
+    monkeypatch.setattr(
+        plan_module,
+        "expected_source_fragment_partition_records",
+        capture,
+    )
+
+    plan_standard(model)
+
+    assert received == [model.fragment_projection]
+    assert received[0] is not model.fragment_projection
+
+
+def test_structured_planner_rejects_forged_projection_weight_facts():
+    model = normalize_standard(identity_input())
+    family = next(
+        family
+        for family in model.fragment_projection.families
+        if family.family_kind == "single-collection"
+    )
+    member = family.members[0]
+    object.__setattr__(
+        member,
+        "weight_facts",
+        (("member_count", 1), ("text_chars", 999)),
+    )
+
+    with pytest.raises(ContractError, match="projection|fragment|drift"):
+        plan_standard(model)
+
+
+def test_structured_planner_revalidates_current_statement_payload():
+    raw = identity_input()
+    raw["sections"] = [
+        {
+            "id": "section-statement",
+            "title": "结论",
+            "slides": [
+                {
+                    "id": "slide-statement",
+                    "title": "结论",
+                    "components": [
+                        {
+                            "id": "component-statement",
+                            "kind": "statement",
+                            "data": {"text": "可验证结论"},
+                        }
+                    ],
+                }
+            ],
+        }
+    ]
+    raw["source_trace"] = [
+        {
+            "id": "source-statement",
+            "field_path": "sections[0].slides[0]",
+            "source_excerpt": "结论",
+        }
+    ]
+    model = normalize_standard(raw)
+    model.sections[0].slides[0].components[0].data["text"] = None
+
+    with pytest.raises(ContractError, match="statement.text|non-empty"):
+        plan_standard(model)
+
+
+def test_structured_planner_rejects_deleted_current_item_id_as_contract_error():
+    model = normalize_standard(one_collection_input("要点"))
+    model.sections[0].slides[0].components[0].data["items"][0].pop("id")
+
+    with pytest.raises(ContractError, match="identity|id|fragment"):
+        plan_standard(model)
+
+
+@pytest.mark.parametrize(
+    ("kind", "data"),
+    [
+        ("bullet-list", {}),
+        ("info-cards", {"items": []}),
+        ("metrics", {}),
+        ("bar-chart", {"items": []}),
+        ("donut-chart", {"items": []}),
+        ("process", {}),
+        ("timeline", {"items": []}),
+        ("matrix", {}),
+        ("icon-grid", {"items": []}),
+        ("icon-feature-list", {}),
+    ],
+)
+def test_v1_non_comparison_collections_are_closed_nonempty_across_entrypoints(
+    kind, data
+):
+    raw = identity_input()
+    component = raw["sections"][0]["slides"][0]["components"][0]
+    component.update({"id": f"component-{kind}", "kind": kind, "data": data})
+    if kind in {"bar-chart", "donut-chart"}:
+        component["source_refs"] = ["source-summary"]
+
+    for entry in (
+        lambda: registered_standard().validate_input(raw),
+        lambda: normalize_standard(raw),
+        lambda: build_deck(raw),
+    ):
+        with pytest.raises(ContractError, match="items|steps|array|required"):
+            entry()
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {},
+        {"items": []},
+        {"left": {"title": "当前"}, "right": {"title": "目标", "text": "目标"}},
+        {
+            "items": [{"id": "comparison-item", "title": "项目", "text": "说明"}],
+            "left": {"title": "当前", "text": "当前"},
+            "right": {"title": "目标", "text": "目标"},
+        },
+    ],
+)
+def test_v1_comparison_accepts_only_nonempty_items_or_complete_left_right(data):
+    raw = comparison_input()
+    raw["sections"][0]["slides"][0]["components"][0]["data"] = data
+
+    for entry in (
+        lambda: registered_standard().validate_input(raw),
+        lambda: normalize_standard(raw),
+        lambda: build_deck(raw),
+    ):
+        with pytest.raises(ContractError, match="comparison|items|left|right|array|required|valid"):
+            entry()
+
+
+def _strict_collection_input(kind: str) -> dict:
+    raw = {
+        "identity": {"version": 1},
+        "metadata": {"deck_id": f"deck-{kind}", "title": "来源覆盖"},
+        "presentation_contract": {
+            "audience": "管理者",
+            "objective": "核验来源覆盖",
+            "decision_or_action": "确认覆盖",
+            "duration_minutes": 10,
+            "target_slides": 4,
+        },
+        "source_registry": [
+            {
+                "id": "source-document",
+                "kind": "rendered-source",
+                "file_name": "来源.html",
+                "sha256": "a" * 64,
+                "assurance": "rendered-source",
+            }
+        ],
+        "sections": [
+            {
+                "id": f"section-{kind}",
+                "title": "覆盖",
+                "slides": [
+                    {
+                        "id": f"slide-{kind}",
+                        "title": "覆盖结论",
+                        "source_refs": ["trace-title", "trace-items"],
+                        "intent": {
+                            "evidence_refs": ["trace-title", "trace-items"],
+                            "implication": "可追溯",
+                        },
+                        "components": [
+                            {
+                                "id": f"component-{kind}",
+                                "kind": kind,
+                                "data": {
+                                    "items": [
+                                        {
+                                            "id": f"{kind}-item",
+                                            "title": "来源事实",
+                                            "text": "具备完整来源映射",
+                                        }
+                                    ]
+                                },
+                                "source_refs": ["trace-items"],
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+        "closing": {"title": "谢谢"},
+        "legal": False,
+        "source_trace": [
+            {
+                "id": "trace-title",
+                "field_path": "sections[0].slides[0].title",
+                "field_pointer": "/sections/0/slides/0/title",
+                "source_excerpt": "覆盖结论",
+                "verified": True,
+                "source_id": "source-document",
+                "locator": {"page": 1},
+            },
+            {
+                "id": "trace-items",
+                "field_path": "sections[0].slides[0].components[0].data.items",
+                "field_pointer": "/sections/0/slides/0/components/0/data/items",
+                "source_excerpt": "来源事实",
+                "verified": True,
+                "source_id": "source-document",
+                "locator": {"page": 1},
+            },
+        ],
+    }
+    return raw
+
+
+def test_strict_info_cards_coverage_is_complete_without_item_id_leaf():
+    model = normalize_standard(_strict_collection_input("info-cards"), strict=True)
+    deck = plan_standard(model)
+
+    matrix = deck.metadata["source_trace_coverage_matrix"]
+    component = next(entry for entry in matrix["entries"] if entry["kind"] == "component")
+    assert matrix["result"] == "complete"
+    assert component["result"] == "complete"
+    assert all(not pointer.endswith("/id") for pointer in component["expected_field_pointers"])
+
+
+def test_matrix_uncovered_fields_exclude_item_id_leaf():
+    raw = _strict_collection_input("matrix")
+    raw["source_trace"][1]["field_pointer"] = "/sections/0/slides/0/components/0/data/items/0/title"
+    raw["source_trace"][1]["field_path"] = "sections[0].slides[0].components[0].data.items[0].title"
+    model = normalize_standard(raw, strict=True)
+    deck = plan_standard(model)
+
+    component = next(
+        entry
+        for entry in deck.metadata["source_trace_coverage_matrix"]["entries"]
+        if entry["kind"] == "component"
+    )
+    uncovered = [field["field_pointer"] for field in component["fields"] if field["result"] == "uncovered"]
+    assert uncovered
+    assert all(not pointer.endswith("/id") for pointer in uncovered)

@@ -97,13 +97,64 @@ def _validate_standard_identity_v1_raw(raw: Mapping[str, Any]) -> None:
                     raw_component.get("data"),
                     f"{component_path}.data",
                 )
+                if kind == "comparison":
+                    data_keys = set(data)
+                    if data_keys == {"items"}:
+                        items = _require_raw_list(
+                            data["items"],
+                            f"{component_path}.data.items",
+                        )
+                        if not items:
+                            raise ContractError(
+                                f"{component_path}.data.items must be non-empty"
+                            )
+                        for item_index, raw_item_value in enumerate(items):
+                            item_path = (
+                                f"{component_path}.data.items[{item_index}]"
+                            )
+                            raw_item = _require_raw_mapping(raw_item_value, item_path)
+                            register(raw_item.get("id"), f"{item_path}.id")
+                        continue
+                    if data_keys != {"left", "right"}:
+                        raise ContractError(
+                            f"{component_path}.data comparison must be exactly "
+                            "non-empty items or complete left/right"
+                        )
+                    for side_name in ("left", "right"):
+                        side_path = f"{component_path}.data.{side_name}"
+                        side = _require_raw_mapping(data[side_name], side_path)
+                        title = side.get("title")
+                        if not isinstance(title, str) or not title.strip():
+                            raise ContractError(f"{side_path}.title must be non-empty")
+                        text_fields = [
+                            key
+                            for key in ("text", "description")
+                            if key in side
+                        ]
+                        if not text_fields:
+                            raise ContractError(
+                                f"{side_path} requires text or description"
+                            )
+                        for key in text_fields:
+                            value = side[key]
+                            if not isinstance(value, str) or not value.strip():
+                                raise ContractError(
+                                    f"{side_path}.{key} must be non-empty"
+                                )
+                    continue
                 for field_name in collection_fields:
                     if field_name not in data:
-                        continue
+                        raise ContractError(
+                            f"{component_path}.data.{field_name} is required"
+                        )
                     items = _require_raw_list(
                         data[field_name],
                         f"{component_path}.data.{field_name}",
                     )
+                    if not items:
+                        raise ContractError(
+                            f"{component_path}.data.{field_name} must be non-empty"
+                        )
                     for item_index, raw_item_value in enumerate(items):
                         item_path = (
                             f"{component_path}.data.{field_name}[{item_index}]"
@@ -157,8 +208,20 @@ def _standard_fragment_projection(
     sections: tuple[StandardSection, ...],
 ) -> FragmentCandidateProjection:
     families: list[FragmentFamilyCandidate] = []
-    for section in sections:
-        for slide in section.slides:
+    for section_index, section in enumerate(sections):
+        validate_user_identity_seed(section.id, f"sections[{section_index}].id")
+        for slide_index, slide in enumerate(section.slides):
+            slide_path = f"sections[{section_index}].slides[{slide_index}]"
+            validate_user_identity_seed(slide.id, f"{slide_path}.id")
+            for component_index, component in enumerate(slide.components):
+                component_path = f"{slide_path}.components[{component_index}]"
+                validate_user_identity_seed(component.id, f"{component_path}.id")
+                Component(
+                    kind=component.kind,
+                    data=component.data,
+                    source_refs=component.source_refs,
+                    id=component.id,
+                )
             collection_component = (
                 slide.components[0]
                 if len(slide.components) == 1
@@ -183,7 +246,13 @@ def _standard_fragment_projection(
                 raw_items = component.data[field_name]
                 members = tuple(
                     FragmentMemberCandidate(
-                        member_id=item["id"],
+                        member_id=validate_user_identity_seed(
+                            item.get("id") if isinstance(item, Mapping) else None,
+                            (
+                                f"{slide_path}.components[0].data."
+                                f"{field_name}[{index}].id"
+                            ),
+                        ),
                         member_kind="item",
                         weight_facts=(
                             ("member_count", 1),
