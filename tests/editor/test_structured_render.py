@@ -286,6 +286,21 @@ def test_structured_validator_rejects_locked_derived_and_unregistered_attr_tampe
     assert not report.ok
 
 
+def test_structured_validator_rejects_visible_binding_business_order_tamper():
+    soup = BeautifulSoup(_structured_html(), "html.parser")
+    metrics = soup.select_one('[data-component-id="component-metrics"]')
+    assert metrics is not None
+    first_item = metrics.select_one(".metric")
+    assert first_item is not None
+    first_item.extract()
+    metrics.append(first_item)
+
+    report = validate_html_text(str(soup), _validated_standard().deck)
+
+    assert "structured_contract_invalid" in report.codes
+    assert not report.ok
+
+
 @pytest.mark.parametrize(
     ("attribute", "value"),
     [
