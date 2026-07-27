@@ -521,6 +521,13 @@ def validate_structured_identity(deck: "KingdeeDeck") -> None:
             raise ContractError(
                 "identity_version must be the literal integer 1"
             )
+        from .fragmentation import FragmentPartitions
+
+        if not isinstance(deck.fragment_partitions, FragmentPartitions):
+            raise ContractError(
+                "identity_version=1 requires a FragmentPartitions envelope"
+            )
+        deck.fragment_partitions.__post_init__()
         try:
             payload = deck.to_dict()
             replayed_payload = KingdeeDeck.from_dict(payload).to_dict()

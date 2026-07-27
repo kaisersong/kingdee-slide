@@ -751,6 +751,30 @@ def test_meeting_planner_replays_stored_projection_exact_types(mutate):
         plan_meeting(model)
 
 
+@pytest.mark.parametrize("identity_version", [None, False, 0, 2, "1"])
+@pytest.mark.parametrize("boundary", ["scenario", "validated-deck"])
+def test_meeting_policy_rejects_structured_envelope_capability_residue_without_model(
+    identity_version,
+    boundary,
+):
+    deck = plan_meeting(normalize_meeting(identity_input()))
+    object.__setattr__(deck, "identity_version", identity_version)
+
+    if boundary == "scenario":
+        report = MEETING_REPORT_SCENARIO.validate(None, deck)
+        assert not report.ok
+        assert "meeting_structured_identity" in {
+            issue.code for issue in report.issues
+        }
+    else:
+        with pytest.raises(ContractError, match="deck validation failed"):
+            validate_deck_or_raise(
+                deck,
+                scenario=MEETING_REPORT_SCENARIO,
+                model=None,
+            )
+
+
 @pytest.mark.parametrize(
     "mutate",
     [

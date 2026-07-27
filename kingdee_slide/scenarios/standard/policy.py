@@ -705,7 +705,7 @@ def validate_standard(
     model: StandardModel | None,
     deck: KingdeeDeck,
 ) -> ValidationReport:
-    if deck.identity_version == 1:
+    if deck.identity_version is not None or deck.fragment_partitions is not None:
         validate_structured_identity(deck)
     issues: list[Issue] = []
     if deck.scenario != "standard":

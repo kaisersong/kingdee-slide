@@ -54,7 +54,7 @@ def validate_meeting(
                         f"invalid structured meeting deck: {exc}",
                     )
                 )
-    if type(deck.identity_version) is int and deck.identity_version == 1:
+    if deck.identity_version is not None or deck.fragment_partitions is not None:
         try:
             validate_structured_identity(deck)
         except ContractError as exc:

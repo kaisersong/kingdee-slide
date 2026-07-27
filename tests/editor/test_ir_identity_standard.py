@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 import re
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -27,6 +28,7 @@ from kingdee_slide.scenarios.standard.normalize import (
     normalize_standard,
 )
 from kingdee_slide.scenarios.standard.plan import plan_standard
+from kingdee_slide.validation.ir import validate_deck_or_raise
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -246,6 +248,118 @@ def test_shared_structured_validator_replays_deck_exact_types(mutate):
 
     with pytest.raises(ContractError):
         validate_structured_identity(deck)
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda envelope: object.__setattr__(
+            envelope, "families", list(envelope.families)
+        ),
+        lambda envelope: object.__setattr__(
+            envelope.families[0],
+            "operations",
+            list(envelope.families[0].operations),
+        ),
+        lambda envelope: object.__setattr__(
+            envelope.families[0],
+            "input_member_ids",
+            list(envelope.families[0].input_member_ids),
+        ),
+        lambda envelope: object.__setattr__(
+            envelope.families[0],
+            "partitions",
+            list(envelope.families[0].partitions),
+        ),
+        lambda envelope: object.__setattr__(
+            envelope.families[0],
+            "partitions",
+            (
+                list(envelope.families[0].partitions[0]),
+                *envelope.families[0].partitions[1:],
+            ),
+        ),
+        lambda envelope: object.__setattr__(
+            envelope.families[0],
+            "fragments",
+            list(envelope.families[0].fragments),
+        ),
+        lambda envelope: object.__setattr__(
+            envelope.families[0].fragments[0],
+            "member_ids",
+            list(envelope.families[0].fragments[0].member_ids),
+        ),
+    ],
+)
+def test_shared_structured_validator_rejects_mutable_envelope_collections(
+    mutate,
+):
+    deck = plan_standard(normalize_standard(identity_input()))
+    mutate(deck.fragment_partitions)
+
+    with pytest.raises(ContractError, match="tuple|fragment"):
+        validate_structured_identity(deck)
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda envelope: object.__setattr__(
+            envelope,
+            "policy_ref",
+            SimpleNamespace(
+                id=envelope.policy_ref.id,
+                digest=envelope.policy_ref.digest,
+            ),
+        ),
+        lambda envelope: object.__setattr__(
+            envelope,
+            "families",
+            (
+                SimpleNamespace(**vars(envelope.families[0])),
+                *envelope.families[1:],
+            ),
+        ),
+        lambda envelope: object.__setattr__(
+            envelope.families[0],
+            "fragments",
+            (
+                SimpleNamespace(**vars(envelope.families[0].fragments[0])),
+                *envelope.families[0].fragments[1:],
+            ),
+        ),
+    ],
+)
+def test_shared_structured_validator_rejects_envelope_duck_dtos(mutate):
+    deck = plan_standard(normalize_standard(identity_input()))
+    mutate(deck.fragment_partitions)
+
+    with pytest.raises(ContractError, match="Fragment"):
+        validate_structured_identity(deck)
+
+
+@pytest.mark.parametrize(
+    "identity_version",
+    [None, False, 0, 2, "1"],
+)
+@pytest.mark.parametrize("boundary", ["scenario", "validated-deck"])
+def test_standard_policy_rejects_structured_envelope_capability_residue(
+    identity_version,
+    boundary,
+):
+    model = normalize_standard(identity_input())
+    deck = plan_standard(model)
+    object.__setattr__(deck, "identity_version", identity_version)
+
+    with pytest.raises(ContractError, match="identity_version"):
+        if boundary == "scenario":
+            STANDARD_SCENARIO.validate(model, deck)
+        else:
+            validate_deck_or_raise(
+                deck,
+                scenario=STANDARD_SCENARIO,
+                model=model,
+            )
 
 
 def test_comparison_left_right_normalizes_and_builds_as_multi_component_family():
