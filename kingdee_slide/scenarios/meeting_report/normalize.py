@@ -1,18 +1,26 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any, Mapping
 
 from kingdee_slide.errors import ContractError
 from kingdee_slide.brand.classification import normalize_classification
 from kingdee_slide.brand.contract import resolve_brand
-from kingdee_slide.ir import SourceTrace
+from kingdee_slide.fragmentation import (
+    FragmentCandidateProjection,
+    FragmentFamilyCandidate,
+    FragmentMemberCandidate,
+    validate_user_identity_seed,
+)
+from kingdee_slide.ir import SourceTrace, parse_identity_capability
 from kingdee_slide.validation.issues import Issue, ValidationReport
 
 from .model import (
     DetailPageRequest,
     MeetingClosing,
     MeetingInfo,
+    MeetingListItem,
     MeetingModel,
     MeetingReport,
     MeetingTopic,
@@ -20,6 +28,22 @@ from .model import (
 
 
 DETAIL_KINDS = frozenset({"actions", "metrics", "risks", "owners", "decisions"})
+VISIBLE_LIST_FIELDS = (
+    "recommendations",
+    "actions",
+    "metrics",
+    "risks",
+    "owners",
+    "decisions",
+)
+ITEM_ATTRIBUTES = {
+    "recommendations": "recommendation_items",
+    "actions": "action_items",
+    "metrics": "metric_items",
+    "risks": "risk_items",
+    "owners": "owner_items",
+    "decisions": "decision_items",
+}
 DETAIL_TERMS = {
     "actions": ("行动", "action"),
     "metrics": ("指标", "metric", "kpi"),
@@ -35,6 +59,195 @@ NEGATIVE_INTENT_RE = re.compile(
 )
 CONDITIONAL_INTENT_RE = re.compile(r"如果|若|除非|视情况|以后再|后续需要|\bif\b|unless|maybe", re.IGNORECASE)
 REPORTED_INTENT_RE = re.compile(r"有人说|他人|转述|据说|quoted?|they\s+said", re.IGNORECASE)
+
+
+def _require_mapping(value: Any, path: str) -> Mapping[str, Any]:
+    if not isinstance(value, Mapping):
+        raise ContractError(f"{path} must be an object")
+    return value
+
+
+def _require_list(value: Any, path: str) -> list[Any]:
+    if not isinstance(value, list):
+        raise ContractError(f"{path} must be an array")
+    return value
+
+
+def _validate_identity_items(
+    value: Any,
+    path: str,
+    register: Any,
+    *,
+    required: bool,
+) -> None:
+    if value is None and not required:
+        return
+    items = _require_list(value, path)
+    if required and not items:
+        raise ContractError(f"{path} must be non-empty")
+    for index, raw_item in enumerate(items):
+        item_path = f"{path}[{index}]"
+        item = _require_mapping(raw_item, item_path)
+        if set(item) != {"id", "text"}:
+            raise ContractError(f"{item_path} must be exactly {{id, text}}")
+        register(item.get("id"), f"{item_path}.id")
+        if not isinstance(item.get("text"), str) or not item["text"].strip():
+            raise ContractError(f"{item_path}.text must be a non-empty string")
+
+
+def _has_explicit_detail_intent_raw(kind: str, trace: Mapping[str, Any]) -> bool:
+    excerpt = trace.get("source_excerpt")
+    field_path = trace.get("field_path")
+    if not isinstance(excerpt, str) or not isinstance(field_path, str):
+        return False
+    excerpt = excerpt.lower()
+    field_path = field_path.lower()
+    request_origin = any(term in field_path for term in ("request", "prompt", "user"))
+    kind_named = any(term in excerpt for term in DETAIL_TERMS[kind])
+    mentioned_kinds = sum(
+        any(term in excerpt for term in terms) for terms in DETAIL_TERMS.values()
+    )
+    return (
+        trace.get("verified") is True
+        and trace.get("missing", False) is False
+        and request_origin
+        and kind_named
+        and mentioned_kinds == 1
+        and bool(PAGE_INTENT_RE.search(excerpt))
+        and bool(POSITIVE_INTENT_RE.search(excerpt))
+        and not NEGATIVE_INTENT_RE.search(excerpt)
+        and not CONDITIONAL_INTENT_RE.search(excerpt)
+        and not REPORTED_INTENT_RE.search(excerpt)
+    )
+
+
+def _validate_meeting_identity_v1_raw(raw: Mapping[str, Any]) -> None:
+    identities: dict[str, str] = {}
+
+    def register(value: Any, path: str) -> str:
+        seed = validate_user_identity_seed(value, path)
+        first_path = identities.get(seed)
+        if first_path is not None:
+            raise ContractError(
+                f"duplicate meeting identity {seed!r}: {path} conflicts with {first_path}"
+            )
+        identities[seed] = path
+        return seed
+
+    meeting = _require_mapping(raw.get("meeting"), "$.meeting")
+    register(meeting.get("deck_id"), "$.meeting.deck_id")
+    topics = _require_list(raw.get("topics"), "$.topics")
+    if not topics:
+        raise ContractError("$.topics must be non-empty")
+    topic_by_id: dict[str, Mapping[str, Any]] = {}
+    for topic_index, raw_topic in enumerate(topics):
+        topic_path = f"$.topics[{topic_index}]"
+        topic = _require_mapping(raw_topic, topic_path)
+        topic_id = register(topic.get("id"), f"{topic_path}.id")
+        topic_by_id[topic_id] = topic
+        allowed = {"id", "title", "question", "stance", *VISIBLE_LIST_FIELDS}
+        unknown = set(topic) - allowed
+        if unknown:
+            raise ContractError(f"{topic_path} has unsupported v1 field")
+        for field_name in VISIBLE_LIST_FIELDS:
+            _validate_identity_items(
+                topic.get(field_name),
+                f"{topic_path}.{field_name}",
+                register,
+                required=field_name == "recommendations",
+            )
+
+    closing = _require_mapping(raw.get("closing", {}), "$.closing")
+    if "next_steps" in closing:
+        next_steps = _require_list(closing["next_steps"], "$.closing.next_steps")
+        if next_steps:
+            raise ContractError("$.closing.next_steps must be absent or empty")
+
+    traces = _require_list(raw.get("source_trace", []), "$.source_trace")
+    trace_by_id: dict[str, Mapping[str, Any]] = {}
+    for trace_index, raw_trace in enumerate(traces):
+        trace_path = f"$.source_trace[{trace_index}]"
+        trace = _require_mapping(raw_trace, trace_path)
+        trace_id = register(trace.get("id"), f"{trace_path}.id")
+        trace_by_id[trace_id] = trace
+
+    requests = _require_list(raw.get("requested_detail_pages", []), "$.requested_detail_pages")
+    detail_pairs: set[tuple[str, str]] = set()
+    for request_index, raw_request in enumerate(requests):
+        request_path = f"$.requested_detail_pages[{request_index}]"
+        request = _require_mapping(raw_request, request_path)
+        if set(request) != {"id", "type", "topic_ref", "source_ref"}:
+            raise ContractError(
+                f"{request_path} must be exactly {{id, type, topic_ref, source_ref}}"
+            )
+        register(request.get("id"), f"{request_path}.id")
+        kind = request.get("type")
+        if kind not in DETAIL_KINDS:
+            raise ContractError(f"{request_path}.type is invalid")
+        topic_ref = request.get("topic_ref")
+        if not isinstance(topic_ref, str) or topic_ref not in topic_by_id:
+            raise ContractError(f"{request_path}.topic_ref must resolve to a topic id")
+        pair = (topic_ref, kind)
+        if pair in detail_pairs:
+            raise ContractError(f"duplicate detail request for {topic_ref}/{kind}")
+        detail_pairs.add(pair)
+        source_ref = request.get("source_ref")
+        trace = trace_by_id.get(source_ref) if isinstance(source_ref, str) else None
+        if trace is None:
+            raise ContractError(f"{request_path}.source_ref must resolve to a source trace")
+        if not _has_explicit_detail_intent_raw(kind, trace):
+            raise ContractError(
+                f"{request_path}.source_ref lacks verified explicit user intent"
+            )
+        if not topic_by_id[topic_ref].get(kind):
+            raise ContractError(f"{request_path} requires a non-empty {kind} list")
+
+
+def _normalized_text_chars(value: Any, path: str) -> int:
+    if not isinstance(value, str):
+        raise ContractError(f"{path} must be a normalized typed string")
+    normalized = value.replace("\r\n", "\n").replace("\r", "\n")
+    if any(0xD800 <= ord(character) <= 0xDFFF for character in normalized):
+        raise ContractError(f"{path} contains a lone surrogate")
+    return len(unicodedata.normalize("NFC", normalized))
+
+
+def _meeting_fragment_projection(
+    topics: tuple[MeetingTopic, ...],
+) -> FragmentCandidateProjection:
+    families: list[FragmentFamilyCandidate] = []
+    for topic_index, topic in enumerate(topics):
+        members = tuple(
+            FragmentMemberCandidate(
+                member_id=item.id,
+                member_kind="item",
+                weight_facts=(
+                    ("member_count", 1),
+                    (
+                        "text_chars",
+                        _normalized_text_chars(
+                            item.text,
+                            f"topics[{topic_index}].recommendations[{item.id}].text",
+                        ),
+                    ),
+                ),
+            )
+            for item in topic.recommendation_items
+        )
+        families.append(
+            FragmentFamilyCandidate(
+                family_key=topic.id,
+                family_kind="single-collection",
+                base_slide_id=topic.id,
+                base_component_id=f"cmp.{topic.id}.recommendations",
+                members=members,
+            )
+        )
+    return FragmentCandidateProjection(
+        version=1,
+        scenario="meeting-report",
+        families=tuple(sorted(families, key=lambda family: family.family_key)),
+    )
 
 
 def _text(value: Any) -> str:
@@ -272,12 +485,236 @@ def _normalize_detail_requests(
     return tuple(requests)
 
 
+def _identity_items(raw_topic: Mapping[str, Any], field_name: str) -> tuple[MeetingListItem, ...]:
+    value = raw_topic.get(field_name)
+    if value is None:
+        return ()
+    return tuple(
+        MeetingListItem(id=item["id"], text=item["text"])
+        for item in value
+    )
+
+
+def _normalize_meeting_identity_v1(
+    raw: Mapping[str, Any],
+    *,
+    strict_trace: bool,
+) -> MeetingModel:
+    issues: list[Issue] = []
+    meeting_raw = _require_mapping(raw["meeting"], "$.meeting")
+    report_raw = _require_mapping(raw.get("report", {}), "$.report")
+    closing_raw = _require_mapping(raw.get("closing", {}), "$.closing")
+    metadata, classification_report = normalize_classification(
+        {
+            key: meeting_raw.get(key)
+            for key in ("brand_profile", "classification", "confidentiality")
+            if meeting_raw.get(key) is not None
+        }
+    )
+    brand = resolve_brand(str(metadata.get("brand_profile") or "") or None)
+    metadata["brand_profile"] = brand.id
+    metadata["deck_id"] = meeting_raw["deck_id"]
+    issues.extend(classification_report.issues)
+    meeting = MeetingInfo(
+        title=_text(meeting_raw.get("title")) or "金蝶会议汇报",
+        subtitle=_text(meeting_raw.get("subtitle")) or "会议汇报",
+        group=_text(meeting_raw.get("group")),
+        edition=_text(meeting_raw.get("edition")),
+        date_location=_text(meeting_raw.get("date_location")),
+        speaker=_text(meeting_raw.get("speaker")),
+        department=_text(meeting_raw.get("department")),
+    )
+    report = MeetingReport(
+        purpose=_text(report_raw.get("purpose")) or "小组汇报",
+        audience=_text(report_raw.get("audience")) or "经营管理团队",
+        tone=_text(report_raw.get("tone")) or "正式、聚焦、可执行",
+        desired_action=_text(report_raw.get("desired_action")) or "待明确：期望行动",
+        summary=_text(report_raw.get("summary")),
+    )
+    topics = tuple(
+        MeetingTopic(
+            title=(topic_title := _text(raw_topic.get("title")) or f"议题{index}"),
+            question=_text(raw_topic.get("question")) or topic_title,
+            stance=_text(raw_topic.get("stance")),
+            recommendations=tuple(item.text for item in _identity_items(raw_topic, "recommendations")),
+            actions=tuple(item.text for item in _identity_items(raw_topic, "actions")),
+            metrics=tuple(item.text for item in _identity_items(raw_topic, "metrics")),
+            risks=tuple(item.text for item in _identity_items(raw_topic, "risks")),
+            owners=tuple(item.text for item in _identity_items(raw_topic, "owners")),
+            decisions=tuple(item.text for item in _identity_items(raw_topic, "decisions")),
+            id=raw_topic["id"],
+            recommendation_items=_identity_items(raw_topic, "recommendations"),
+            action_items=_identity_items(raw_topic, "actions"),
+            metric_items=_identity_items(raw_topic, "metrics"),
+            risk_items=_identity_items(raw_topic, "risks"),
+            owner_items=_identity_items(raw_topic, "owners"),
+            decision_items=_identity_items(raw_topic, "decisions"),
+        )
+        for index, raw_topic in enumerate(raw["topics"], start=1)
+    )
+    traces = _normalize_traces(raw.get("source_trace"), issues, strict_trace)
+    _append_trace_coverage_issues(raw, traces, issues, strict_trace)
+    topic_index = {topic.id: index for index, topic in enumerate(topics, start=1)}
+    detail_requests = tuple(
+        DetailPageRequest(
+            kind=request["type"],
+            topic_index=topic_index[request["topic_ref"]],
+            source_ref=request["source_ref"],
+            id=request["id"],
+            topic_ref=request["topic_ref"],
+        )
+        for request in raw.get("requested_detail_pages", [])
+    )
+    model = MeetingModel(
+        meeting=meeting,
+        report=report,
+        topics=topics,
+        closing=MeetingClosing(
+            summary=_text(closing_raw.get("summary")),
+            next_steps=(),
+        ),
+        source_trace=traces,
+        requested_detail_pages=detail_requests,
+        metadata=metadata,
+        normalization_report=ValidationReport(tuple(issues)),
+        identity_version=1,
+        deck_id=meeting_raw["deck_id"],
+        fragment_projection=_meeting_fragment_projection(topics),
+    )
+    validate_meeting_identity_v1_model(model)
+    return model
+
+
+def validate_meeting_identity_v1_model(
+    model: MeetingModel,
+) -> FragmentCandidateProjection:
+    identities: dict[str, str] = {}
+
+    def register(value: Any, path: str) -> str:
+        seed = validate_user_identity_seed(value, path)
+        first_path = identities.get(seed)
+        if first_path is not None:
+            raise ContractError(
+                f"duplicate current meeting identity {seed!r}: {path} conflicts with {first_path}"
+            )
+        identities[seed] = path
+        return seed
+
+    def require_strings(value: Any, path: str, fields: tuple[str, ...]) -> None:
+        for field_name in fields:
+            if not isinstance(getattr(value, field_name, None), str):
+                raise ContractError(f"{path}.{field_name} must be a string")
+
+    if not isinstance(model.meeting, MeetingInfo):
+        raise ContractError("meeting must be a MeetingInfo")
+    require_strings(
+        model.meeting,
+        "meeting",
+        ("title", "subtitle", "group", "edition", "date_location", "speaker", "department"),
+    )
+    if not isinstance(model.report, MeetingReport):
+        raise ContractError("report must be a MeetingReport")
+    require_strings(
+        model.report,
+        "report",
+        ("purpose", "audience", "tone", "desired_action", "summary"),
+    )
+    if not isinstance(model.closing, MeetingClosing):
+        raise ContractError("closing must be a MeetingClosing")
+    if not isinstance(model.closing.summary, str):
+        raise ContractError("closing.summary must be a string")
+    if not isinstance(model.closing.next_steps, tuple) or model.closing.next_steps:
+        raise ContractError("closing.next_steps must be an empty tuple")
+    if not isinstance(model.metadata, Mapping):
+        raise ContractError("metadata must be an object")
+    if model.deck_id != model.metadata.get("deck_id"):
+        raise ContractError("model.deck_id must exactly match metadata.deck_id")
+    register(model.deck_id, "deck_id")
+    if not isinstance(model.topics, tuple) or not model.topics:
+        raise ContractError("topics must be a non-empty tuple")
+    topic_by_id: dict[str, MeetingTopic] = {}
+    for topic_index, topic in enumerate(model.topics):
+        topic_path = f"topics[{topic_index}]"
+        if not isinstance(topic, MeetingTopic):
+            raise ContractError(f"{topic_path} must be a MeetingTopic")
+        require_strings(topic, topic_path, ("title", "question", "stance"))
+        topic_id = register(topic.id, f"{topic_path}.id")
+        topic_by_id[topic_id] = topic
+        for field_name in VISIBLE_LIST_FIELDS:
+            item_attr = ITEM_ATTRIBUTES[field_name]
+            items = getattr(topic, item_attr)
+            values = getattr(topic, field_name)
+            item_path = f"{topic_path}.{field_name}"
+            if not isinstance(items, tuple):
+                raise ContractError(f"{item_path} must be a tuple")
+            if not isinstance(values, tuple):
+                raise ContractError(f"{item_path} text values must be a tuple")
+            if field_name == "recommendations" and not items:
+                raise ContractError(f"{item_path} must be non-empty")
+            texts: list[str] = []
+            for item_index, item in enumerate(items):
+                current_item_path = f"{item_path}[{item_index}]"
+                if not isinstance(item, MeetingListItem):
+                    raise ContractError(f"{current_item_path} must be a MeetingListItem")
+                register(item.id, f"{current_item_path}.id")
+                _normalized_text_chars(item.text, f"{current_item_path}.text")
+                texts.append(item.text)
+            if tuple(texts) != values:
+                raise ContractError(f"{item_path} text projection drift")
+
+    if not isinstance(model.source_trace, tuple):
+        raise ContractError("source_trace must be a tuple")
+    traces: dict[str, SourceTrace] = {}
+    for trace_index, trace in enumerate(model.source_trace):
+        trace_path = f"source_trace[{trace_index}]"
+        if not isinstance(trace, SourceTrace):
+            raise ContractError(f"{trace_path} must be a SourceTrace")
+        try:
+            normalized_trace = SourceTrace.from_dict(trace.to_dict())
+        except (ContractError, KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise ContractError(f"{trace_path} is invalid: {exc}") from exc
+        if normalized_trace != trace:
+            raise ContractError(f"{trace_path} must exactly match SourceTrace contract")
+        trace_id = register(normalized_trace.id, f"{trace_path}.id")
+        traces[trace_id] = normalized_trace
+
+    if not isinstance(model.requested_detail_pages, tuple):
+        raise ContractError("requested_detail_pages must be a tuple")
+    pairs: set[tuple[str, str]] = set()
+    for request_index, request in enumerate(model.requested_detail_pages):
+        request_path = f"requested_detail_pages[{request_index}]"
+        if not isinstance(request, DetailPageRequest):
+            raise ContractError(f"{request_path} must be a DetailPageRequest")
+        require_strings(request, request_path, ("kind", "source_ref", "id", "topic_ref"))
+        register(request.id, f"{request_path}.id")
+        if request.kind not in DETAIL_KINDS:
+            raise ContractError(f"{request_path}.type is invalid")
+        if request.topic_ref not in topic_by_id:
+            raise ContractError(f"{request_path}.topic_ref must resolve to a topic id")
+        if request.topic_index != tuple(topic_by_id).index(request.topic_ref) + 1:
+            raise ContractError(f"{request_path}.topic_index drift")
+        pair = (request.topic_ref, request.kind)
+        if pair in pairs:
+            raise ContractError(f"duplicate detail request for {request.topic_ref}/{request.kind}")
+        pairs.add(pair)
+        trace = traces.get(request.source_ref)
+        if trace is None or not _has_explicit_detail_intent(request.kind, trace):
+            raise ContractError(f"{request_path}.source_ref lacks verified explicit user intent")
+        if not getattr(topic_by_id[request.topic_ref], ITEM_ATTRIBUTES[request.kind]):
+            raise ContractError(f"{request_path} requires a non-empty {request.kind} list")
+    return _meeting_fragment_projection(model.topics)
+
+
 def normalize_meeting(
     raw: Mapping[str, Any],
     source_context: Mapping[str, Any] | None = None,
     *,
     strict_trace: bool = False,
 ) -> MeetingModel:
+    identity_version = parse_identity_capability(raw, path="$")
+    if identity_version == 1:
+        _validate_meeting_identity_v1_raw(raw)
+        return _normalize_meeting_identity_v1(raw, strict_trace=strict_trace)
     del source_context
     issues: list[Issue] = []
     meeting_raw = _mapping(raw.get("meeting"), "meeting", issues)

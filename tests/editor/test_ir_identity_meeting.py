@@ -1,0 +1,312 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from kingdee_slide.errors import ContractError
+from kingdee_slide.fragmentation import (
+    StructuralReplanFragmentPartitions,
+    compare_fragment_partition_records,
+    expected_source_fragment_partition_records,
+    load_fragmentation_policy,
+)
+from kingdee_slide.pipeline import generate_file
+from kingdee_slide.registry import ScenarioRegistry
+from kingdee_slide.scenarios.meeting_report import (
+    MEETING_REPORT_SCENARIO,
+    build_deck,
+    normalize_meeting,
+    plan_meeting,
+)
+from kingdee_slide.scenarios.meeting_report.normalize import _normalized_text_chars
+from kingdee_slide.validation.issues import ValidationReport
+
+
+ROOT = Path(__file__).resolve().parents[2]
+FIXTURE = ROOT / "tests/fixtures/meeting-identity-v1.json"
+
+
+def identity_input() -> dict:
+    return json.loads(FIXTURE.read_text(encoding="utf-8"))
+
+
+def registered_meeting():
+    registry = ScenarioRegistry()
+    return registry.register_from_manifest(
+        MEETING_REPORT_SCENARIO,
+        ROOT / "kingdee_slide/scenarios/meeting_report/manifest.json",
+    )
+
+
+def test_meeting_identity_fixture_uses_closed_stable_planner_path():
+    raw = identity_input()
+    model = normalize_meeting(raw)
+    deck = plan_meeting(model)
+
+    assert model.identity_version == 1
+    assert model.deck_id == "meeting-board"
+    assert model.fragment_projection is not None
+    assert deck == build_deck(raw)
+    assert deck.identity_version == 1
+    assert deck.deck_id == "meeting-board"
+    assert deck.fragment_partitions is not None
+    assert [slide.id for slide in deck.slides] == [
+        "sys.cover",
+        "topic-growth",
+        "detail-growth-actions",
+        "sys.closing",
+    ]
+    assert all(slide.semantic_key == f"sem.{slide.id}" for slide in deck.slides)
+    topic = next(slide for slide in deck.slides if slide.id == "topic-growth")
+    recommendation = next(
+        component for component in topic.components if component.kind == "bullet-list"
+    )
+    assert recommendation.id == "cmp.topic-growth.recommendations"
+    assert [item["id"] for item in recommendation.data["items"]] == [
+        "recommendation-focus",
+        "recommendation-scale",
+    ]
+    detail = next(slide for slide in deck.slides if slide.id == "detail-growth-actions")
+    assert detail.components[0].id == "cmp.detail-growth-actions.actions"
+    assert detail.components[0].data["items"] == [
+        {"id": "action-pilot", "text": "两周完成试点清单"}
+    ]
+    assert registered_meeting().validate_input(raw) is None
+    assert MEETING_REPORT_SCENARIO.validate(model, deck).ok
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda raw: raw.__setitem__("identity", None),
+        lambda raw: raw.__setitem__("identity", {}),
+        lambda raw: raw.__setitem__("identity", {"version": 2}),
+        lambda raw: raw["meeting"].pop("deck_id"),
+        lambda raw: raw["meeting"].__setitem__("deck_id", "sys.meeting"),
+        lambda raw: raw["topics"][0].pop("id"),
+        lambda raw: raw["topics"][0].pop("recommendations"),
+        lambda raw: raw["topics"][0].__setitem__("recommendations", ["legacy"]),
+        lambda raw: raw["topics"][0].__setitem__(
+            "recommendations", [{"id": "recommendation-focus", "text": "x", "extra": 1}]
+        ),
+        lambda raw: raw["closing"].__setitem__("next_steps", ["legacy"]),
+        lambda raw: raw["requested_detail_pages"][0].__setitem__("topic_ref", 1),
+    ],
+)
+def test_meeting_v1_raw_closed_contract_fails_before_legacy_coercion(mutate):
+    raw = identity_input()
+    mutate(raw)
+
+    for entry in (
+        lambda: normalize_meeting(raw),
+        lambda: build_deck(raw),
+        lambda: registered_meeting().validate_input(raw),
+    ):
+        with pytest.raises(ContractError, match="identity|deck_id|topics|recommendations|next_steps|topic_ref"):
+            entry()
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda raw: raw["source_trace"][0].__setitem__("id", "topic-growth"),
+        lambda raw: raw["requested_detail_pages"][0].__setitem__("id", "topic-growth"),
+        lambda raw: raw["requested_detail_pages"][0].__setitem__("source_ref", "missing-source"),
+        lambda raw: raw["source_trace"][0].__setitem__("verified", False),
+        lambda raw: raw["source_trace"][0].__setitem__("missing", True),
+        lambda raw: raw["requested_detail_pages"].append(
+            {
+                "id": "detail-growth-actions-copy",
+                "type": "actions",
+                "topic_ref": "topic-growth",
+                "source_ref": "source-detail-intent",
+            }
+        ),
+    ],
+)
+def test_meeting_v1_detail_and_global_seed_contract_is_fail_closed(mutate):
+    raw = identity_input()
+    mutate(raw)
+
+    with pytest.raises(ContractError, match="duplicate|source_ref|source_trace|verified|missing|detail"):
+        normalize_meeting(raw)
+
+
+def test_meeting_v1_rebuilds_current_projection_and_rejects_mutable_tamper():
+    model = normalize_meeting(identity_input())
+    topic = model.topics[0]
+    recommendation = topic.recommendation_items[0]
+    object.__setattr__(recommendation, "text", "x" * 601)
+
+    with pytest.raises(ContractError, match="projection|fragment|recommendations"):
+        plan_meeting(model)
+
+
+def test_meeting_identity_absent_keeps_legacy_ids_and_flexible_lists():
+    raw = identity_input()
+    raw.pop("identity")
+    raw["meeting"].pop("deck_id")
+    raw["topics"][0].pop("id")
+    raw["topics"][0]["recommendations"] = ["legacy suggestion"]
+    raw["requested_detail_pages"][0] = {
+        "type": "actions",
+        "topic": 1,
+        "source_ref": "source-detail-intent",
+    }
+
+    deck = build_deck(raw)
+
+    assert deck.identity_version is None
+    assert deck.fragment_partitions is None
+    assert any(slide.id == "slide-topic-01" for slide in deck.slides)
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("中文", 2), ("😀", 1), ("e\u0301", 1), ("a\r\nb\rc\n", 6), (" a\t ", 4)],
+)
+def test_meeting_recommendation_text_chars_match_frozen_standard_semantics(value, expected):
+    assert _normalized_text_chars(value, "test") == expected
+
+
+def _density_input(*texts: str) -> dict:
+    raw = identity_input()
+    raw["topics"][0]["recommendations"] = [
+        {"id": f"recommendation-{index:02d}", "text": text}
+        for index, text in enumerate(texts, start=1)
+    ]
+    return raw
+
+
+def _records(raw: dict):
+    model = normalize_meeting(raw)
+    return expected_source_fragment_partition_records(
+        model.fragment_projection,
+        load_fragmentation_policy(),
+    )
+
+
+def test_meeting_density_records_drive_emission_and_single_membership():
+    raw = _density_input(*("x" * 101 for _ in range(7)))
+    model = normalize_meeting(raw)
+    deck = plan_meeting(model)
+    record = deck.fragment_partitions.families[0]
+
+    assert len(record.fragments) == 2
+    assert [fragment.slide_id for fragment in record.fragments] == [
+        "topic-growth",
+        "topic-growth.part-02",
+    ]
+    emitted = [
+        item["id"]
+        for slide in deck.slides
+        if slide.id in {fragment.slide_id for fragment in record.fragments}
+        for component in slide.components
+        if component.id in {fragment.component_id for fragment in record.fragments}
+        for item in component.data["items"]
+    ]
+    assert emitted == list(record.input_member_ids)
+    assert deck.fragment_partitions.families == _records(raw)
+
+
+def test_meeting_density_replan_changes_only_frozen_facts_not_user_seeds():
+    below = _records(_density_input("x" * 300, "y" * 300))
+    crossing = _records(_density_input("x" * 301, "y" * 300))
+
+    assert below[0].input_member_ids == crossing[0].input_member_ids
+    comparison = compare_fragment_partition_records(below, crossing)
+    assert isinstance(comparison, StructuralReplanFragmentPartitions)
+    assert comparison.changes[0].reason == "family-record-changed"
+
+
+def test_meeting_structured_planner_never_calls_legacy_density_splitter(monkeypatch):
+    import kingdee_slide.scenarios.meeting_report.plan as plan_module
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("legacy splitter must not run")
+
+    monkeypatch.setattr(plan_module, "split_items_by_density", forbidden)
+
+    deck = plan_meeting(normalize_meeting(identity_input()))
+
+    assert deck.identity_version == 1
+
+
+def test_meeting_current_model_rejects_non_item_before_projection_access():
+    model = normalize_meeting(identity_input())
+    object.__setattr__(model.topics[0], "recommendation_items", (42,))
+
+    with pytest.raises(ContractError, match=r"topics\[0\]\.recommendations\[0\]"):
+        plan_meeting(model)
+
+
+def test_meeting_current_model_rejects_trace_and_stored_projection_tamper():
+    trace_model = normalize_meeting(identity_input())
+    object.__setattr__(trace_model.source_trace[0], "transform", "evil")
+    with pytest.raises(ContractError, match=r"source_trace\[0\]"):
+        plan_meeting(trace_model)
+
+    projection_model = normalize_meeting(identity_input())
+    member = projection_model.fragment_projection.families[0].members[0]
+    object.__setattr__(member, "weight_facts", (("member_count", 1), ("text_chars", 99)))
+    with pytest.raises(ContractError, match="projection|fragment"):
+        plan_meeting(projection_model)
+
+
+def test_meeting_public_generate_file_uses_structured_path_and_invalid_input_skips_plan(
+    tmp_path, monkeypatch
+):
+    import kingdee_slide.scenarios.meeting_report as meeting_module
+
+    source = tmp_path / "meeting.json"
+    output = tmp_path / "meeting.html"
+    source.write_text(json.dumps(identity_input()), encoding="utf-8")
+    result = generate_file(
+        "meeting-report",
+        source,
+        output,
+        browser_runner=lambda _: ValidationReport(),
+    )
+    assert result.report.ok
+    assert output.exists()
+
+    invalid = identity_input()
+    invalid["identity"] = None
+    source.write_text(json.dumps(invalid), encoding="utf-8")
+    monkeypatch.setattr(meeting_module, "plan_meeting", lambda model: pytest.fail("plan called"))
+    failed = generate_file(
+        "meeting-report",
+        source,
+        output,
+        browser_runner=lambda _: ValidationReport(),
+    )
+    assert not failed.report.ok
+
+
+@pytest.mark.parametrize(
+    ("owner", "field", "value", "path"),
+    [
+        ("meeting", "title", 42, "meeting.title"),
+        ("report", "purpose", 42, "report.purpose"),
+        ("closing", "summary", 42, "closing.summary"),
+        ("topic", "question", 42, "topics[0].question"),
+        ("request", "source_ref", 42, "requested_detail_pages[0].source_ref"),
+    ],
+)
+def test_meeting_current_model_rejects_mutable_display_and_request_types(
+    owner, field, value, path
+):
+    model = normalize_meeting(identity_input())
+    target = {
+        "meeting": model.meeting,
+        "report": model.report,
+        "closing": model.closing,
+        "topic": model.topics[0],
+        "request": model.requested_detail_pages[0],
+    }[owner]
+    object.__setattr__(target, field, value)
+
+    with pytest.raises(ContractError, match=path.replace("[", r"\[").replace("]", r"\]")):
+        plan_meeting(model)

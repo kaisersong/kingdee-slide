@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from kingdee_slide.ir import SourceTrace
 from kingdee_slide.validation.issues import ValidationReport
+
+
+if TYPE_CHECKING:
+    from kingdee_slide.fragmentation import FragmentCandidateProjection
 
 
 @dataclass(frozen=True)
@@ -48,6 +52,12 @@ class MeetingReport:
 
 
 @dataclass(frozen=True)
+class MeetingListItem:
+    id: str
+    text: str
+
+
+@dataclass(frozen=True)
 class MeetingTopic:
     title: str
     question: str
@@ -58,6 +68,13 @@ class MeetingTopic:
     risks: tuple[str, ...]
     owners: tuple[str, ...]
     decisions: tuple[str, ...]
+    id: str = ""
+    recommendation_items: tuple[MeetingListItem, ...] = ()
+    action_items: tuple[MeetingListItem, ...] = ()
+    metric_items: tuple[MeetingListItem, ...] = ()
+    risk_items: tuple[MeetingListItem, ...] = ()
+    owner_items: tuple[MeetingListItem, ...] = ()
+    decision_items: tuple[MeetingListItem, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -74,6 +91,8 @@ class DetailPageRequest:
     kind: str
     topic_index: int
     source_ref: str
+    id: str = ""
+    topic_ref: str = ""
 
 
 @dataclass(frozen=True)
@@ -86,3 +105,6 @@ class MeetingModel:
     requested_detail_pages: tuple[DetailPageRequest, ...]
     metadata: dict[str, Any]
     normalization_report: ValidationReport
+    identity_version: int | None = None
+    deck_id: str = ""
+    fragment_projection: FragmentCandidateProjection | None = None

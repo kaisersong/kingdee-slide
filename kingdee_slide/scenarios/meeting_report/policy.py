@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from collections import Counter
 
-from kingdee_slide.ir import KingdeeDeck
+from kingdee_slide.errors import ContractError
+from kingdee_slide.ir import KingdeeDeck, validate_structured_identity
 from kingdee_slide.validation.issues import Issue, ValidationReport
 
 from .model import MeetingModel
@@ -13,6 +14,11 @@ def validate_meeting(
     deck: KingdeeDeck,
 ) -> ValidationReport:
     issues: list[Issue] = []
+    if deck.identity_version == 1:
+        try:
+            validate_structured_identity(deck)
+        except ContractError as exc:
+            issues.append(Issue("meeting_structured_identity", str(exc)))
     if deck.scenario != "meeting-report":
         issues.append(
             Issue("meeting_scenario_identity", "meeting planner produced wrong scenario")
@@ -38,7 +44,11 @@ def validate_meeting(
             issues.append(
                 Issue("meeting_agenda_policy", "agenda does not match topic count")
             )
-        primary_ids = {f"slide-topic-{index:02d}" for index in range(1, len(model.topics) + 1)}
+        primary_ids = (
+            {topic.id for topic in model.topics}
+            if model.identity_version == 1
+            else {f"slide-topic-{index:02d}" for index in range(1, len(model.topics) + 1)}
+        )
         actual_ids = {slide.id for slide in deck.slides}
         if not primary_ids.issubset(actual_ids):
             issues.append(
@@ -47,16 +57,31 @@ def validate_meeting(
                     "every topic must retain one primary content slide",
                 )
             )
-        detail_ordinals: Counter[str] = Counter()
-        allowed_detail_ids: set[str] = set()
-        for request in model.requested_detail_pages:
-            detail_ordinals[request.kind] += 1
-            allowed_detail_ids.add(
-                f"slide-detail-{request.kind}-{detail_ordinals[request.kind]:02d}"
-            )
-        actual_detail_ids = {
-            slide.id for slide in deck.slides if slide.id.startswith("slide-detail-")
-        }
+        if model.identity_version == 1:
+            allowed_detail_ids = {request.id for request in model.requested_detail_pages}
+        else:
+            detail_ordinals: Counter[str] = Counter()
+            allowed_detail_ids = set()
+            for request in model.requested_detail_pages:
+                detail_ordinals[request.kind] += 1
+                allowed_detail_ids.add(
+                    f"slide-detail-{request.kind}-{detail_ordinals[request.kind]:02d}"
+                )
+        if model.identity_version == 1:
+            fragment_slide_ids = {
+                fragment.slide_id
+                for record in (deck.fragment_partitions.families if deck.fragment_partitions else ())
+                for fragment in record.fragments
+            }
+            actual_detail_ids = {
+                slide.id
+                for slide in deck.slides
+                if slide.role == "content" and slide.id not in fragment_slide_ids
+            }
+        else:
+            actual_detail_ids = {
+                slide.id for slide in deck.slides if slide.id.startswith("slide-detail-")
+            }
         if actual_detail_ids != allowed_detail_ids:
             issues.append(
                 Issue(

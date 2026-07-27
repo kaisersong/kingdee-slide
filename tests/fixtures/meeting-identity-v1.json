@@ -1,0 +1,51 @@
+{
+  "identity": {"version": 1},
+  "meeting": {
+    "deck_id": "meeting-board",
+    "title": "经营复盘会",
+    "subtitle": "增长与执行",
+    "group": "经营组"
+  },
+  "report": {
+    "purpose": "经营复盘",
+    "summary": "形成可执行的增长计划"
+  },
+  "topics": [
+    {
+      "id": "topic-growth",
+      "title": "增长",
+      "question": "如何推进增长？",
+      "stance": "聚焦样板复制。",
+      "recommendations": [
+        {"id": "recommendation-focus", "text": "聚焦高价值客户"},
+        {"id": "recommendation-scale", "text": "复制验证过的方案"}
+      ],
+      "actions": [
+        {"id": "action-pilot", "text": "两周完成试点清单"}
+      ],
+      "metrics": [],
+      "risks": [],
+      "owners": [],
+      "decisions": []
+    }
+  ],
+  "closing": {"summary": "确认试点节奏", "next_steps": []},
+  "source_trace": [
+    {
+      "id": "source-detail-intent",
+      "field_path": "user_request",
+      "source_excerpt": "请为增长议题单独生成行动页",
+      "transform": "copy",
+      "verified": true,
+      "missing": false
+    }
+  ],
+  "requested_detail_pages": [
+    {
+      "id": "detail-growth-actions",
+      "type": "actions",
+      "topic_ref": "topic-growth",
+      "source_ref": "source-detail-intent"
+    }
+  ]
+}
