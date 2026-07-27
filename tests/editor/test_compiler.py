@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import copy
+import base64
+import hashlib
 import importlib
 import json
 from dataclasses import replace
@@ -192,6 +194,29 @@ def test_structured_component_admission_has_stable_simple_table_code():
         lambda manifest, _metadata: manifest["assets"][0].__setitem__(
             "role", []
         ),
+        lambda manifest, _metadata: manifest["assets"][0].__setitem__(
+            "path", []
+        ),
+        lambda manifest, _metadata: manifest["assets"][0].__setitem__(
+            "mime_type", []
+        ),
+        lambda manifest, _metadata: manifest["assets"][0].__setitem__(
+            "byte_size", True
+        ),
+        lambda manifest, _metadata: manifest["assets"][0].__setitem__(
+            "sha256", []
+        ),
+        lambda manifest, _metadata: manifest["assets"][0].__setitem__(
+            "source_name", []
+        ),
+        lambda manifest, _metadata: manifest.__setitem__("bundle_id", []),
+        lambda manifest, _metadata: manifest.__setitem__("deck_file", []),
+        lambda manifest, _metadata: manifest.__setitem__(
+            "schema_version", []
+        ),
+        lambda manifest, _metadata: manifest.__setitem__(
+            "inline_image_max_bytes", True
+        ),
         lambda _manifest, metadata: metadata.__setitem__(
             "media_bundle_id", "b-bbbbbbbbbbbb"
         ),
@@ -310,4 +335,179 @@ def test_compile_accepts_exact_sidecar_manifest_used_by_component():
             ),
             "sidecar": True,
         }
+    ]
+
+
+def test_compile_rejects_sidecar_component_without_private_handoff():
+    base = _validated_standard()
+    bundle_id = "b-aaaaaaaaaaaa"
+    digest = "a" * 64
+    media_url = f"./deck.assets/{bundle_id}/videos/{digest}.mp4"
+    slides = list(base.deck.slides)
+    slide_index = next(
+        index for index, slide in enumerate(slides) if slide.id == "slide-actions"
+    )
+    slide = slides[slide_index]
+    components = list(slide.components)
+    components[0] = Component(
+        id=components[0].id,
+        kind="video",
+        data={"src": media_url, "alt": "产品演示"},
+        source_refs=components[0].source_refs,
+    )
+    slides[slide_index] = replace(slide, components=tuple(components))
+    deck = replace(
+        base.deck,
+        slides=tuple(slides),
+        metadata={
+            **base.deck.metadata,
+            "media_manifest": (
+                f"./deck.assets/{bundle_id}/media-manifest.json"
+            ),
+            "media_bundle_id": bundle_id,
+            "media_deck_file": "deck.html",
+        },
+    )
+    validated = validate_deck_or_raise(
+        deck,
+        scenario=STANDARD_SCENARIO,
+        model=None,
+    )
+
+    with pytest.raises(ContractError, match="private|handoff|authority"):
+        _compiler().compile_editor_doc(
+            validated,
+            runtime_version="1.0.0",
+        )
+
+
+def test_compile_maps_inline_image_hash_and_decoded_size_exactly():
+    base = _validated_standard()
+    payload = (
+        ROOT
+        / "assets/brand/group-standard-2024/icons/dark/light-analytics.png"
+    ).read_bytes()
+    source = (
+        "data:image/png;base64,"
+        + base64.b64encode(payload).decode("ascii")
+    )
+    slides = list(base.deck.slides)
+    slide_index = next(
+        index for index, slide in enumerate(slides) if slide.id == "slide-actions"
+    )
+    slide = slides[slide_index]
+    components = list(slide.components)
+    components[0] = Component(
+        id=components[0].id,
+        kind="image",
+        data={"src": source, "alt": "内联图片"},
+        source_refs=components[0].source_refs,
+    )
+    slides[slide_index] = replace(slide, components=tuple(components))
+    validated = validate_deck_or_raise(
+        replace(base.deck, slides=tuple(slides)),
+        scenario=STANDARD_SCENARIO,
+        model=None,
+    )
+
+    doc = _compiler().compile_editor_doc(
+        validated,
+        runtime_version="1.0.0",
+    )
+
+    assert doc["assets"] == [
+        {
+            "id": "asset-image-" + hashlib.sha256(payload).hexdigest()[:12],
+            "kind": "image",
+            "url": source,
+            "contentHash": "sha256:" + hashlib.sha256(payload).hexdigest(),
+            "sizeBytes": len(payload),
+            "bundleId": None,
+            "manifestRef": None,
+            "sidecar": False,
+        }
+    ]
+
+
+def test_compile_maps_video_poster_sidecars_and_inline_captions_exactly():
+    base = _validated_standard()
+    bundle_id = "b-aaaaaaaaaaaa"
+    video_digest = "a" * 64
+    poster_digest = "b" * 64
+    base_path = f"./deck.assets/{bundle_id}"
+    video_url = f"{base_path}/videos/{video_digest}.mp4"
+    poster_url = f"{base_path}/posters/{poster_digest}.png"
+    captions = (
+        "data:text/vtt;base64,"
+        "V0VCVlRUCgowMDowMC4wMDAgLS0+IDAwOjAxLjAwMApDYXB0aW9uCg=="
+    )
+    slides = list(base.deck.slides)
+    slide_index = next(
+        index for index, slide in enumerate(slides) if slide.id == "slide-actions"
+    )
+    slide = slides[slide_index]
+    components = list(slide.components)
+    components[0] = Component(
+        id=components[0].id,
+        kind="video",
+        data={
+            "src": video_url,
+            "poster": poster_url,
+            "captions": captions,
+            "alt": "产品演示",
+        },
+        source_refs=components[0].source_refs,
+    )
+    slides[slide_index] = replace(slide, components=tuple(components))
+    manifest = {
+        "schema_version": "1.0",
+        "deck_file": "deck.html",
+        "inline_image_max_bytes": 512 * 1024,
+        "assets": [
+            {
+                "role": "video",
+                "path": f"videos/{video_digest}.mp4",
+                "mime_type": "video/mp4",
+                "byte_size": 24,
+                "sha256": video_digest,
+                "source_name": "demo.mp4",
+            },
+            {
+                "role": "poster",
+                "path": f"posters/{poster_digest}.png",
+                "mime_type": "image/png",
+                "byte_size": 12,
+                "sha256": poster_digest,
+                "source_name": "poster.png",
+            },
+        ],
+        "bundle_id": bundle_id,
+    }
+    validated = validate_deck_or_raise(
+        replace(
+            base.deck,
+            slides=tuple(slides),
+            metadata={
+                **base.deck.metadata,
+                "media_manifest": (
+                    f"./deck.assets/{bundle_id}/media-manifest.json"
+                ),
+                "media_bundle_id": bundle_id,
+                "media_deck_file": "deck.html",
+                "_editor_media_manifest": manifest,
+            },
+        ),
+        scenario=STANDARD_SCENARIO,
+        model=None,
+    )
+
+    doc = _compiler().compile_editor_doc(
+        validated,
+        runtime_version="1.0.0",
+    )
+
+    assert [(asset["kind"], asset["sidecar"]) for asset in doc["assets"]] == [
+        ("video", True),
+        ("poster", True),
+        ("captions", False),
     ]
