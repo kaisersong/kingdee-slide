@@ -137,9 +137,11 @@ def _approved_policy_ref() -> FragmentPolicyRef:
 
 
 def _require_approved_policy_ref(value: Any, path: str) -> FragmentPolicyRef:
-    if not isinstance(value, FragmentPolicyRef):
-        raise ContractError(f"{path} must be FragmentPolicyRef")
-    value.__post_init__()
+    if type(value) is not FragmentPolicyRef:
+        raise ContractError(f"{path} must be exact FragmentPolicyRef")
+    if type(value.id) is not str or type(value.digest) is not str:
+        raise ContractError(f"{path} fields must be exact strings")
+    FragmentPolicyRef.__post_init__(value)
     approved = _approved_policy_ref()
     if value.id != approved.id or value.digest != approved.digest:
         raise ContractError(f"{path} does not match frozen A1 authority")

@@ -882,6 +882,31 @@ def test_package_authority_constructors_reject_policy_ref_equality_spoof():
         )
 
 
+def test_package_authority_constructors_reject_policy_ref_subclass_spoof():
+    api = _fragmentation()
+
+    class EqualAnything:
+        def __eq__(self, other):
+            return True
+
+        def __ne__(self, other):
+            return False
+
+    class EvilPolicyRef(api.FragmentPolicyRef):
+        def __post_init__(self):
+            pass
+
+    spoof = EvilPolicyRef(id=EqualAnything(), digest=EqualAnything())
+    with pytest.raises(ContractError, match="policy_ref|FragmentPolicyRef|type"):
+        replace(api.load_fragmentation_policy(), policy_ref=spoof)
+    with pytest.raises(ContractError, match="policy_ref|FragmentPolicyRef|type"):
+        api.FragmentPartitions(
+            version=1,
+            policy_ref=spoof,
+            families=(),
+        )
+
+
 def test_ir_wire_mixed_type_unknown_keys_raise_path_bearing_contract_error():
     api = _fragmentation()
     wire = api.FragmentPartitions(
