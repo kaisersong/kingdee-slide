@@ -291,6 +291,75 @@ def test_legacy_planner_rejects_structured_topic_item_and_request_residue():
         plan_meeting(legacy)
 
 
+def _two_topic_input() -> dict:
+    raw = identity_input()
+    raw["topics"].append(
+        {
+            "id": "topic-efficiency",
+            "title": "效率",
+            "question": "如何提升效率？",
+            "recommendations": [
+                {"id": "recommendation-automation", "text": "自动化重复工作"},
+                {"id": "recommendation-template", "text": "沉淀交付模板"},
+            ],
+        }
+    )
+    return raw
+
+
+def _record_map(raw: dict):
+    records = _records(raw)
+    return {record.base_slide_id: record for record in records}
+
+
+def test_meeting_topic_reorder_and_insert_preserve_existing_family_records_and_mapping():
+    original = _two_topic_input()
+    reordered = _two_topic_input()
+    reordered["topics"].reverse()
+    inserted = _two_topic_input()
+    inserted["topics"].insert(
+        0,
+        {
+            "id": "topic-new",
+            "title": "新议题",
+            "question": "如何准备新议题？",
+            "recommendations": [{"id": "recommendation-new", "text": "先确认范围"}],
+        },
+    )
+
+    baseline = _record_map(original)
+    assert _record_map(reordered) == baseline
+    after_insert = _record_map(inserted)
+    for topic_id in baseline:
+        assert after_insert[topic_id] == baseline[topic_id]
+
+    deck = plan_meeting(normalize_meeting(inserted))
+    for record in baseline.values():
+        for fragment in record.fragments:
+            slide = next(slide for slide in deck.slides if slide.id == fragment.slide_id)
+            assert slide.semantic_key == fragment.semantic_key
+            component = next(component for component in slide.components if component.id == fragment.component_id)
+            assert tuple(item["id"] for item in component.data["items"]) == fragment.member_ids
+
+
+def test_meeting_sibling_reorder_and_insert_only_change_affected_family_record():
+    original = _two_topic_input()
+    reordered = _two_topic_input()
+    reordered["topics"][0]["recommendations"].reverse()
+    inserted = _two_topic_input()
+    inserted["topics"][0]["recommendations"].append(
+        {"id": "recommendation-added", "text": "补充新建议"}
+    )
+
+    baseline = _records(original)
+    for changed in (_records(reordered), _records(inserted)):
+        comparison = compare_fragment_partition_records(baseline, changed)
+        assert isinstance(comparison, StructuralReplanFragmentPartitions)
+        assert {change.key.base_slide_id for change in comparison.changes} == {"topic-growth"}
+        unchanged = next(record for record in changed if record.base_slide_id == "topic-efficiency")
+        assert unchanged == next(record for record in baseline if record.base_slide_id == "topic-efficiency")
+
+
 def test_meeting_structured_planner_never_calls_legacy_density_splitter(monkeypatch):
     import kingdee_slide.scenarios.meeting_report.plan as plan_module
 
