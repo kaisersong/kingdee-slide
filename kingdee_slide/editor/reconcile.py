@@ -563,6 +563,21 @@ def _validate_dom_envelope(
                 raise ContractError(f"unknown structured attribute: {name}")
         if node.has_attr("contenteditable"):
             raise ContractError("structured read-only DOM cannot be contenteditable")
+        for attribute in _URL_ATTRIBUTES:
+            if not node.has_attr(attribute):
+                continue
+            value = str(node.get(attribute, ""))
+            if (
+                not value
+                or value != value.strip()
+                or any(
+                    ord(character) < 0x20 or ord(character) == 0x7F
+                    for character in value
+                )
+            ):
+                raise ContractError(
+                    "structured URL attribute is empty or contains controls"
+                )
         if node.has_attr("id"):
             value = str(node["id"])
             if value in ids:

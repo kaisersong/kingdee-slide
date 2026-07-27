@@ -941,6 +941,11 @@ def test_delivery_reopens_html_with_each_file_level_package_root(
         validate_reopened,
         raising=False,
     )
+    monkeypatch.setattr(
+        delivery,
+        "_is_structured_artifact",
+        lambda _html: True,
+    )
     bundle, _artifact_sha256 = _stage_complete_bundle(tmp_path, delivery)
     output = tmp_path / "published" / "deck.html"
 

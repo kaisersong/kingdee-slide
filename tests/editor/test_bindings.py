@@ -96,12 +96,11 @@ def test_phase1a_component_fields_are_driven_by_registry(
     monkeypatch.setattr(bindings, "_PHASE1A_REGISTRY", candidate)
 
     doc, _html, _soup = _doc_and_html(_validated_standard)
-    editable = bindings.phase1a_bindings_for_doc(
-        doc,
-        resolve_editor_policy(doc),
-    )
-
-    assert all(not path.startswith("action-") for path in editable)
+    with pytest.raises(ContractError):
+        bindings.phase1a_bindings_for_doc(
+            doc,
+            resolve_editor_policy(doc),
+        )
 
 
 def test_standard_cover_metadata_bindings_follow_renderer_business_order():

@@ -35,6 +35,12 @@ ARTIFACT_PAYLOAD_WARNING_BYTES = 3 * 1024 * 1024
 DUPLICATE_INLINE_WARNING_BYTES = 128 * 1024
 
 
+class _StructuredIntegrityFailure(Exception):
+    def __init__(self, report: ValidationReport) -> None:
+        super().__init__("structured integrity reconciliation failed")
+        self.report = report
+
+
 def _unsafe_image_source(value: str) -> bool:
     normalized = value.strip()
     return bool(normalized) and not (
@@ -140,14 +146,14 @@ def validate_html_text(
                 resolve_editor_policy(structured_doc),
             )
             if not reconciliation.ok:
-                raise ContractError(reconciliation.issues[0].message)
+                raise _StructuredIntegrityFailure(reconciliation)
             asset_reconciliation = reconcile_assets(
                 structured_doc,
                 html_text,
                 package_root=package_root,
             )
             if not asset_reconciliation.ok:
-                raise ContractError(asset_reconciliation.issues[0].message)
+                raise _StructuredIntegrityFailure(asset_reconciliation)
             static_roots = soup.select("[data-kd-static-root]")
             if (
                 len(static_roots) != 1
@@ -213,6 +219,8 @@ def validate_html_text(
                     raise ContractError(
                         f"structured body authority mismatch: {name}"
                     )
+        except _StructuredIntegrityFailure as exc:
+            issues.extend(exc.report.issues)
         except (
             ContractError,
             KeyError,

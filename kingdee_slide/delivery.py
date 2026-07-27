@@ -31,6 +31,7 @@ from kingdee_slide.source_registry import (
     require_safe_relative_source_file_name,
 )
 from kingdee_slide.validation.browser import BrowserRuntimeResult, DEFAULT_VIEWPORTS
+from kingdee_slide.validation.html import validate_html_text
 from kingdee_slide.validation.ir import validate_deck_or_raise
 from kingdee_slide.validation.issues import Issue, ValidationReport
 from kingdee_slide.validation.structure import effective_layout, html_structure
@@ -94,6 +95,26 @@ STATE_MEASUREMENT_FIELDS = frozenset(
         "collisions",
     }
 )
+
+
+def _is_structured_artifact(html_text: str) -> bool:
+    soup = BeautifulSoup(html_text, "html.parser")
+    return bool(
+        soup.body
+        and soup.body.get("data-kingdee-artifact") == "structured"
+    )
+
+
+def _validate_structured_artifact(
+    html_text: str,
+    package_root: Path,
+) -> ValidationReport:
+    if not _is_structured_artifact(html_text):
+        return ValidationReport()
+    return validate_html_text(
+        html_text,
+        package_root=package_root,
+    )
 
 
 @dataclass(frozen=True)
@@ -835,10 +856,14 @@ def stage_delivery_bundle(
     staged_artifact = root / artifact_source.name
     _copy_file(artifact_source, staged_artifact)
     html = staged_artifact.read_text(encoding="utf-8")
-    media_report = validate_media_package(artifact_source, html)
-    if not media_report.ok:
+    source_report = _validate_structured_artifact(
+        artifact_source.read_text(encoding="utf-8"),
+        artifact_source.parent,
+    ).merge(validate_media_package(artifact_source, html))
+    if not source_report.ok:
         raise ValueError(
-            f"artifact media package is invalid: {_media_failure_message(media_report)}"
+            "artifact package is invalid: "
+            f"{_media_failure_message(source_report)}"
         )
     media_entries: list[dict[str, Any]] = []
     media_reference = _artifact_media_reference(artifact_source)
@@ -875,6 +900,15 @@ def stage_delivery_bundle(
             )
             for media_path in copied_media
         ]
+    copied_contract = _validate_structured_artifact(
+        staged_artifact.read_text(encoding="utf-8"),
+        root,
+    )
+    if not copied_contract.ok:
+        raise ValueError(
+            "copied artifact package is invalid: "
+            f"{_media_failure_message(copied_contract)}"
+        )
     evidence_root = (
         root
         / f"{artifact_source.stem}.evidence"
@@ -1633,7 +1667,12 @@ def _verify_manifest(
             )
     try:
         html = artifact_path.read_text(encoding="utf-8")
-        report = report.merge(validate_media_package(artifact_path, html))
+        report = report.merge(
+            _validate_structured_artifact(
+                html,
+                artifact_path.parent,
+            )
+        ).merge(validate_media_package(artifact_path, html))
     except (OSError, UnicodeDecodeError) as exc:
         report = report.merge(
             _issue("delivery_artifact_invalid", f"cannot read artifact media: {exc}")
@@ -2034,6 +2073,11 @@ def install_delivery_bundle(
                     installed_media_report = validate_media_package(
                         output,
                         candidate_html,
+                    ).merge(
+                        _validate_structured_artifact(
+                            candidate_html,
+                            output.parent,
+                        )
                     )
                     if not installed_media_report.ok:
                         return DeliveryResult(installed_media_report)
@@ -2063,7 +2107,16 @@ def install_delivery_bundle(
                 _fsync_directory(output.parent)
 
                 final_manifest = final_evidence / MANIFEST_NAME
-                installed_result = verify_delivery_bundle(output)
+                reopened_html = output.read_text(encoding="utf-8")
+                reopened_report = _validate_structured_artifact(
+                    reopened_html,
+                    output.parent,
+                )
+                installed_result = (
+                    verify_delivery_bundle(output)
+                    if reopened_report.ok
+                    else DeliveryResult(reopened_report)
+                )
                 if not installed_result.ok:
                     if backup is not None:
                         os.replace(backup, output)

@@ -91,7 +91,9 @@ def test_dom_contract_tamper_returns_one_integrity_error(mutate):
     report = _reconcile(doc, str(soup))
 
     assert not report.ok
-    assert report.codes == ("integrity-error",)
+    assert tuple(issue.code for issue in report.fatal) == (
+        "integrity-error",
+    )
 
 
 def test_hidden_template_binding_and_duplicate_reserved_roots_are_rejected():
@@ -105,7 +107,9 @@ def test_hidden_template_binding_and_duplicate_reserved_roots_are_rejected():
     soup.body.append(template)
 
     report = _reconcile(doc, str(soup))
-    assert report.codes == ("integrity-error",)
+    assert tuple(issue.code for issue in report.fatal) == (
+        "integrity-error",
+    )
 
     _doc, _html_text, soup = _doc_html_soup()
     duplicate = soup.new_tag("div", id="kingdee-static-copy")
@@ -185,7 +189,9 @@ def test_html_validation_preserves_public_integrity_error_code():
 
     report = validate_html_text(str(soup))
 
-    assert report.codes == ("integrity-error",)
+    assert tuple(issue.code for issue in report.fatal) == (
+        "integrity-error",
+    )
 
 
 def _sidecar_artifact(tmp_path: Path):

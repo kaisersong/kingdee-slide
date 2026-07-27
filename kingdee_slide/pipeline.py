@@ -1074,7 +1074,7 @@ def _publish_staged_package(
     output: Path,
     stage_html: Path,
     stage_root: Path,
-    html_text: str,
+    _html_text: str,
     bundle: MediaBundlePlan | None,
 ) -> ValidationReport:
     backup: Path | None = None
@@ -1109,7 +1109,13 @@ def _publish_staged_package(
                 os.replace(staged_bundle, installed_bundle)
                 installed_new = True
                 _fsync_directory(sidecar)
-            installed_report = validate_media_package(output, html_text)
+            staged_html_text = stage_html.read_text(encoding="utf-8")
+            installed_report = _validate_structured_html(
+                staged_html_text,
+                output.parent,
+            ).merge(
+                validate_media_package(output, staged_html_text)
+            )
             if not installed_report.ok:
                 if installed_new and installed_bundle.exists():
                     shutil.rmtree(installed_bundle)
@@ -1124,7 +1130,13 @@ def _publish_staged_package(
             shutil.copy2(output, backup)
         os.replace(stage_html, output)
         _fsync_directory(output.parent)
-        final_report = validate_media_package(output, html_text)
+        reopened_html = output.read_text(encoding="utf-8")
+        final_report = _validate_structured_html(
+            reopened_html,
+            output.parent,
+        ).merge(
+            validate_media_package(output, reopened_html)
+        )
         if not final_report.ok:
             if backup is not None:
                 os.replace(backup, output)
@@ -1153,6 +1165,22 @@ def _publish_staged_package(
     finally:
         if backup is not None:
             backup.unlink(missing_ok=True)
+
+
+def _validate_structured_html(
+    html_text: str,
+    package_root: Path,
+) -> ValidationReport:
+    soup = BeautifulSoup(html_text, "html.parser")
+    if (
+        soup.body is None
+        or soup.body.get("data-kingdee-artifact") != "structured"
+    ):
+        return ValidationReport()
+    return validate_html_text(
+        html_text,
+        package_root=package_root,
+    )
 
 
 def generate_file(

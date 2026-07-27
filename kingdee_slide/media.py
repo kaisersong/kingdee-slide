@@ -206,6 +206,43 @@ def validate_canonical_media_manifest(
     return dict(value)
 
 
+def load_canonical_media_manifest(
+    path: Path,
+    *,
+    sidecar_name: str | None = None,
+) -> dict[str, Any]:
+    def object_pairs(
+        pairs: list[tuple[str, Any]],
+    ) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, item in pairs:
+            if key in result:
+                raise ContractError(
+                    f"duplicate sidecar media manifest JSON key: {key}"
+                )
+            result[key] = item
+        return result
+
+    try:
+        decoded = json.loads(
+            path.read_text(encoding="utf-8"),
+            object_pairs_hook=object_pairs,
+            parse_constant=lambda value: (_ for _ in ()).throw(
+                ContractError(
+                    f"invalid sidecar media manifest JSON constant: {value}"
+                )
+            ),
+        )
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ContractError("sidecar media manifest is invalid") from exc
+    if not isinstance(decoded, Mapping):
+        raise ContractError("sidecar media manifest must be an object")
+    return validate_canonical_media_manifest(
+        decoded,
+        sidecar_name=sidecar_name,
+    )
+
+
 def _hash_file(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:

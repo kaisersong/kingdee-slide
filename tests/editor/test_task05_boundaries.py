@@ -13,7 +13,11 @@ def test_pipeline_final_publish_reopens_html_with_destination_package_root(
     stage_root = tmp_path / "stage"
     stage_root.mkdir()
     stage_html = stage_root / "deck.html"
-    stage_html.write_text("reopened-final-html", encoding="utf-8")
+    reopened = (
+        '<body data-kingdee-artifact="structured">'
+        "reopened-final-html</body>"
+    )
+    stage_html.write_text(reopened, encoding="utf-8")
     calls: list[tuple[str, Path | None]] = []
 
     def validate_reopened(
@@ -41,4 +45,4 @@ def test_pipeline_final_publish_reopens_html_with_destination_package_root(
     )
 
     assert report.ok
-    assert calls == [("reopened-final-html", output.parent)]
+    assert calls == [(reopened, output.parent)]

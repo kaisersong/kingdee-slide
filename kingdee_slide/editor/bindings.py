@@ -210,6 +210,37 @@ def _load_phase1a_registry() -> dict[str, Any]:
     rules = registry["rules"]
     if not isinstance(rules, dict) or set(rules) != _PHASE1A_RULE_FIELDS:
         raise ContractError("Phase 1A rules must be closed")
+    expected_rules = {
+        "slideRoles": {
+            "standard": ["cover", "section", "content"],
+            "meeting-report": [
+                "cover",
+                "section",
+                "content",
+                "closing",
+            ],
+        },
+        "slideFields": ["title", "subtitle"],
+        "coverMetadata": [
+            "speaker",
+            "department",
+            "meeting_group",
+            "edition",
+            "date_location",
+            "year",
+        ],
+        "components": {
+            "statement": {"fields": ["text"]},
+            "bullet-list": {"itemFields": ["text"]},
+            "info-cards": {
+                "itemFields": ["title"],
+                "bodyPrecedence": ["text", "description"],
+            },
+        },
+        "notes": "locked",
+    }
+    if registry["registryVersion"] != 1 or rules != expected_rules:
+        raise ContractError("Phase 1A registry rules are not canonical")
     core = {
         "registryVersion": registry["registryVersion"],
         "rules": rules,
@@ -252,22 +283,35 @@ def phase1a_bindings_for_doc(
         for component in slide["components"]:
             data = component["data"]
             if component["type"] == "statement":
-                if "text" in data:
-                    result.append(f"{component['binding']}.text")
+                for field in rules["components"]["statement"]["fields"]:
+                    if field in data:
+                        result.append(
+                            f"{component['binding']}.{field}"
+                        )
             elif component["type"] == "bullet-list":
                 for item in data.get("items", []):
-                    if isinstance(item, Mapping) and "text" in item:
-                        result.append(
-                            f"{component['binding']}.items.{item['id']}.text"
-                        )
+                    if not isinstance(item, Mapping):
+                        continue
+                    for field in rules["components"]["bullet-list"][
+                        "itemFields"
+                    ]:
+                        if field in item:
+                            result.append(
+                                f"{component['binding']}.items."
+                                f"{item['id']}.{field}"
+                            )
             elif component["type"] == "info-cards":
                 for item in data.get("items", []):
                     if not isinstance(item, Mapping):
                         continue
-                    if "title" in item:
-                        result.append(
-                            f"{component['binding']}.items.{item['id']}.title"
-                        )
+                    for field in rules["components"]["info-cards"][
+                        "itemFields"
+                    ]:
+                        if field in item:
+                            result.append(
+                                f"{component['binding']}.items."
+                                f"{item['id']}.{field}"
+                            )
                     body = next(
                         (
                             field
@@ -283,11 +327,21 @@ def phase1a_bindings_for_doc(
                             f"{component['binding']}.items.{item['id']}.{body}"
                         )
 
-    visual = tuple(binding["path"] for binding in bindings_for_doc(doc))
+    visual_bindings = bindings_for_doc(doc)
+    visual = tuple(binding["path"] for binding in visual_bindings)
+    policy_by_path = {
+        binding["path"]: binding["policyRef"]
+        for binding in visual_bindings
+    }
     visual_set = set(visual)
     if any(path not in visual_set for path in result):
         raise ContractError("Phase 1A field is not a registered visual binding")
-    result_set = set(result)
+    result_set = {
+        path
+        for path in result
+        if policy["policyRules"][policy_by_path[path]]["level"]
+        == "constrained"
+    }
     return tuple(path for path in visual if path in result_set)
 
 

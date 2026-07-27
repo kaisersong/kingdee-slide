@@ -278,7 +278,7 @@ def test_structured_validator_rejects_dom_tamper_even_with_valid_embedded_doc(ta
 
     report = validate_html_text(str(soup))
 
-    assert "structured_contract_invalid" in report.codes
+    assert "integrity-error" in report.codes
     assert not report.ok
 
 
@@ -323,7 +323,7 @@ def test_structured_validator_rejects_locked_derived_and_unregistered_attr_tampe
 
     report = validate_html_text(str(soup))
 
-    assert "structured_contract_invalid" in report.codes
+    assert "integrity-error" in report.codes
     assert not report.ok
 
 
@@ -338,7 +338,7 @@ def test_structured_validator_rejects_visible_binding_business_order_tamper():
 
     report = validate_html_text(str(soup), _validated_standard().deck)
 
-    assert "structured_contract_invalid" in report.codes
+    assert "integrity-error" in report.codes
     assert not report.ok
 
 
@@ -433,7 +433,7 @@ def test_structured_validator_converts_deep_binding_json_to_stable_failure():
 
     report = validate_html_text(str(soup))
 
-    assert "structured_contract_invalid" in report.codes
+    assert "integrity-error" in report.codes
     assert not report.ok
 
 

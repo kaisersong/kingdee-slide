@@ -3,7 +3,6 @@ from __future__ import annotations
 import base64
 import binascii
 import hashlib
-import json
 import re
 from collections import Counter
 from collections.abc import Mapping
@@ -16,9 +15,9 @@ from bs4 import BeautifulSoup, Tag
 from kingdee_slide.errors import ContractError
 from kingdee_slide.media import (
     ROLE_DIRECTORIES,
+    load_canonical_media_manifest,
     parse_manifest_reference,
     parse_media_reference,
-    validate_canonical_media_manifest,
 )
 from kingdee_slide.renderer.html import _catalog
 from kingdee_slide.renderer.layouts import RENDERERS
@@ -111,13 +110,15 @@ def _url_slots(html_text: str) -> list[tuple[tuple[int, ...], str, int, str]]:
     for selector, attribute in _URL_ATTRIBUTES:
         for node in soup.select(selector):
             value = str(node.get(attribute, ""))
-            if value:
-                slots.append((_node_path(node), attribute, 0, value))
+            _assert_url_literal(value)
+            slots.append((_node_path(node), attribute, 0, value))
     for node in soup.select("[style]"):
         style = str(node.get("style", ""))
         values = [
             match.group(2) for match in _CSS_URL_RE.finditer(style)
         ] + _CSS_IMPORT_RE.findall(style)
+        for value in values:
+            _assert_url_literal(value)
         slots.extend(
             (_node_path(node), "style-url", index, value)
             for index, value in enumerate(values)
@@ -127,11 +128,22 @@ def _url_slots(html_text: str) -> list[tuple[tuple[int, ...], str, int, str]]:
         values = [
             match.group(2) for match in _CSS_URL_RE.finditer(text)
         ] + _CSS_IMPORT_RE.findall(text)
+        for value in values:
+            _assert_url_literal(value)
         slots.extend(
             (_node_path(node), "style-text-url", index, value)
             for index, value in enumerate(values)
         )
     return sorted(slots)
+
+
+def _assert_url_literal(value: str) -> None:
+    if (
+        not value
+        or value != value.strip()
+        or any(ord(character) < 0x20 or ord(character) == 0x7F for character in value)
+    ):
+        raise ContractError("URL surface value is empty or contains controls")
 
 
 def _decode_data_url(value: str) -> bytes:
@@ -275,12 +287,8 @@ def _assert_sidecar_assets(
     )
     if not manifest_path.is_file():
         raise ContractError("sidecar manifest is missing")
-    try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
-        raise ContractError("sidecar manifest is invalid") from exc
-    manifest = validate_canonical_media_manifest(
-        manifest,
+    manifest = load_canonical_media_manifest(
+        manifest_path,
         sidecar_name=sidecar_name,
     )
     if manifest["bundle_id"] != bundle_id:
