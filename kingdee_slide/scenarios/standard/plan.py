@@ -9,6 +9,7 @@ from kingdee_slide.fragmentation import (
     FragmentPartitions,
     expected_source_fragment_partition_records,
     load_fragmentation_policy,
+    replay_fragment_candidate_projection,
 )
 from kingdee_slide.ir import (
     COMPONENT_COLLECTION_FIELDS,
@@ -344,7 +345,10 @@ def _plan_standard_structured(model: StandardModel) -> KingdeeDeck:
             "structured standard model requires fragment projection"
         )
     rebuilt_projection = validate_standard_identity_v1_model(model)
-    if rebuilt_projection != model.fragment_projection:
+    stored_projection = replay_fragment_candidate_projection(
+        model.fragment_projection
+    )
+    if rebuilt_projection != stored_projection:
         raise ContractError("structured standard fragment projection drift")
     frozen_policy = load_fragmentation_policy()
     records = expected_source_fragment_partition_records(

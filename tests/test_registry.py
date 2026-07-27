@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from kingdee_slide.errors import InputSchemaError, ScenarioNotFoundError
+from kingdee_slide.errors import ContractError, InputSchemaError, ScenarioNotFoundError
 from kingdee_slide.registry import ScenarioRegistry
 from kingdee_slide.scenarios.meeting_report import MEETING_REPORT_SCENARIO
 from kingdee_slide.scenarios.standard import STANDARD_SCENARIO
@@ -84,6 +84,44 @@ def test_registry_rejects_incomplete_scenario():
             ),
             STANDARD_MANIFEST,
         )
+
+
+@pytest.mark.parametrize(
+    ("scenario_impl", "manifest", "raw"),
+    [
+        (
+            STANDARD_SCENARIO,
+            STANDARD_MANIFEST,
+            yaml.safe_load(
+                (ROOT / "tests/fixtures/standard-identity-v1.yaml").read_text(
+                    encoding="utf-8"
+                )
+            ),
+        ),
+        (
+            MEETING_REPORT_SCENARIO,
+            MEETING_MANIFEST,
+            yaml.safe_load(
+                (ROOT / "tests/fixtures/meeting-identity-v1.json").read_text(
+                    encoding="utf-8"
+                )
+            ),
+        ),
+    ],
+)
+@pytest.mark.parametrize("version", [True, 1.0, "1", None, 0, 2])
+def test_registry_rejects_non_exact_identity_capability(
+    scenario_impl, manifest, raw, version
+):
+    raw = copy.deepcopy(raw)
+    raw["identity"]["version"] = version
+    registered = ScenarioRegistry().register_from_manifest(
+        scenario_impl,
+        manifest,
+    )
+
+    with pytest.raises(ContractError, match=r"\$\.identity\.version"):
+        registered.validate_input(raw)
 
 
 def test_registry_rejects_mismatched_id_and_sorts_ids():

@@ -8,6 +8,7 @@ from kingdee_slide.fragmentation import (
     FragmentPartitions,
     expected_source_fragment_partition_records,
     load_fragmentation_policy,
+    replay_fragment_candidate_projection,
 )
 from kingdee_slide.ir import (
     Component,
@@ -259,7 +260,10 @@ def _plan_meeting_structured(model: MeetingModel) -> KingdeeDeck:
     if model.fragment_projection is None:
         raise ContractError("structured meeting model requires fragment projection")
     rebuilt_projection = validate_meeting_identity_v1_model(model)
-    if rebuilt_projection != model.fragment_projection:
+    stored_projection = replay_fragment_candidate_projection(
+        model.fragment_projection
+    )
+    if rebuilt_projection != stored_projection:
         raise ContractError("structured meeting fragment projection drift")
     frozen_policy = load_fragmentation_policy()
     records = expected_source_fragment_partition_records(

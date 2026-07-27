@@ -729,6 +729,31 @@ def test_meeting_policy_rejects_structured_capability_downgrade_and_forged_envel
 @pytest.mark.parametrize(
     "mutate",
     [
+        lambda projection: object.__setattr__(projection, "version", True),
+        lambda projection: object.__setattr__(projection, "version", 1.0),
+        lambda projection: object.__setattr__(
+            projection.families[0].members[0],
+            "weight_facts",
+            tuple(
+                (key, float(value) if key == "text_chars" else value)
+                for key, value in projection.families[0]
+                .members[0]
+                .weight_facts
+            ),
+        ),
+    ],
+)
+def test_meeting_planner_replays_stored_projection_exact_types(mutate):
+    model = normalize_meeting(identity_input())
+    mutate(model.fragment_projection)
+
+    with pytest.raises(ContractError, match="projection|weight fact"):
+        plan_meeting(model)
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
         lambda deck: object.__setattr__(deck, "identity_version", True),
         lambda deck: object.__setattr__(deck, "identity_version", 1.0),
         lambda deck: object.__setattr__(deck.fragment_partitions, "version", True),

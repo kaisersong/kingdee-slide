@@ -1009,6 +1009,48 @@ class FragmentCandidateProjection:
             raise ContractError("projection persisted family identities must be unique")
 
 
+def replay_fragment_candidate_projection(
+    projection: FragmentCandidateProjection,
+) -> FragmentCandidateProjection:
+    if not isinstance(projection, FragmentCandidateProjection):
+        raise ContractError(
+            "stored projection must be FragmentCandidateProjection"
+        )
+    replayed_families: list[FragmentFamilyCandidate] = []
+    for family in _tuple(projection.families, "projection.families"):
+        if not isinstance(family, FragmentFamilyCandidate):
+            raise ContractError(
+                "projection families must contain FragmentFamilyCandidate"
+            )
+        replayed_members: list[FragmentMemberCandidate] = []
+        for member in _tuple(family.members, "members"):
+            if not isinstance(member, FragmentMemberCandidate):
+                raise ContractError(
+                    "members must contain FragmentMemberCandidate"
+                )
+            replayed_members.append(
+                FragmentMemberCandidate(
+                    member_id=member.member_id,
+                    member_kind=member.member_kind,
+                    weight_facts=member.weight_facts,
+                )
+            )
+        replayed_families.append(
+            FragmentFamilyCandidate(
+                family_key=family.family_key,
+                family_kind=family.family_kind,
+                base_slide_id=family.base_slide_id,
+                base_component_id=family.base_component_id,
+                members=tuple(replayed_members),
+            )
+        )
+    return FragmentCandidateProjection(
+        version=projection.version,
+        scenario=projection.scenario,
+        families=tuple(replayed_families),
+    )
+
+
 def _partition_family(
     family: FragmentFamilyCandidate,
     policy: FragmentationPolicy,

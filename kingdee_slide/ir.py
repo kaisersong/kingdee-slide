@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence
 
+from .canonical_json import canonical_json_bytes
 from .errors import ContractError
 
 
@@ -511,6 +512,31 @@ class Slide:
 
 
 def validate_structured_identity(deck: "KingdeeDeck") -> None:
+    if deck.identity_version is not None or deck.fragment_partitions is not None:
+        if (
+            isinstance(deck.identity_version, bool)
+            or not isinstance(deck.identity_version, int)
+            or deck.identity_version != 1
+        ):
+            raise ContractError(
+                "identity_version must be the literal integer 1"
+            )
+        try:
+            payload = deck.to_dict()
+            replayed_payload = KingdeeDeck.from_dict(payload).to_dict()
+            if canonical_json_bytes(payload) != canonical_json_bytes(
+                replayed_payload
+            ):
+                raise ContractError(
+                    "structured deck exact-type replay drift"
+                )
+        except ContractError:
+            raise
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            raise ContractError(
+                "structured deck exact-type replay failed"
+            ) from exc
+
     identities: dict[str, str] = {}
 
     def require_unique(value: Any, path: str) -> None:

@@ -200,6 +200,54 @@ def test_standard_identity_fixture_normalizes_plans_and_round_trips_exact_author
     )
 
 
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda projection: object.__setattr__(projection, "version", True),
+        lambda projection: object.__setattr__(projection, "version", 1.0),
+        lambda projection: object.__setattr__(
+            projection.families[0].members[0],
+            "weight_facts",
+            (("member_count", True),),
+        ),
+        lambda projection: object.__setattr__(
+            projection.families[0].members[0],
+            "weight_facts",
+            (("member_count", 1.0),),
+        ),
+    ],
+)
+def test_standard_planner_replays_stored_projection_exact_types(mutate):
+    model = normalize_standard(identity_input())
+    mutate(model.fragment_projection)
+
+    with pytest.raises(ContractError, match="projection|weight fact"):
+        plan_standard(model)
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda deck: object.__setattr__(deck, "identity_version", True),
+        lambda deck: object.__setattr__(deck, "identity_version", 1.0),
+        lambda deck: object.__setattr__(deck.fragment_partitions, "version", True),
+        lambda deck: object.__setattr__(deck.fragment_partitions, "version", 1.0),
+        lambda deck: object.__setattr__(
+            deck.fragment_partitions.families[0].fragments[0], "ordinal", True
+        ),
+        lambda deck: object.__setattr__(
+            deck.fragment_partitions.families[0].fragments[0], "ordinal", 1.0
+        ),
+    ],
+)
+def test_shared_structured_validator_replays_deck_exact_types(mutate):
+    deck = plan_standard(normalize_standard(identity_input()))
+    mutate(deck)
+
+    with pytest.raises(ContractError):
+        validate_structured_identity(deck)
+
+
 def test_comparison_left_right_normalizes_and_builds_as_multi_component_family():
     raw = comparison_input()
 
