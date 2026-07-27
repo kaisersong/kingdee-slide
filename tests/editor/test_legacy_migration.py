@@ -15,6 +15,7 @@ import yaml
 from bs4 import BeautifulSoup
 
 from kingdee_slide.errors import ContractError
+from kingdee_slide.ir import KingdeeDeck, Slide
 from kingdee_slide.renderer import html as renderer_html
 from kingdee_slide.scenarios.meeting_report import (
     MEETING_REPORT_SCENARIO,
@@ -417,6 +418,36 @@ def test_renderer_marks_relaxed_source_output_ineligible_without_deck_hash():
     assert classify_legacy_html(str(body.parent)) == (
         "legacy-v1-recognized-ineligible"
     )
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {"title": "direct", "confidentiality": "内部资料"},
+        {"title": "direct"},
+    ],
+)
+def test_direct_ir_legacy_body_always_writes_canonical_classification(
+    metadata: dict[str, object],
+):
+    deck = KingdeeDeck(
+        deck_id="direct-ir-classification",
+        scenario="standard",
+        metadata={
+            **metadata,
+            "brand_profile": "kingdee-standard-v1",
+        },
+        slides=(
+            Slide(id="cover", role="cover", title="Direct IR"),
+            Slide(id="closing", role="closing", title="谢谢"),
+        ),
+    )
+    validated = validate_deck_or_raise(deck, scenario=STANDARD_SCENARIO)
+    rendered = renderer_html.render_deck(validated)
+    body = BeautifulSoup(rendered, "html.parser").body
+
+    assert body["data-classification"] == "04-internal"
+    assert classify_legacy_html(rendered) != "malformed-kingdee"
 
 
 def test_standard_closing_preview_is_digest_only_and_zero_write(
