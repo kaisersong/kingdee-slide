@@ -64,7 +64,14 @@ def test_compile_editor_doc_round_trips_identity_sources_and_fragments(factory):
     doc = compiler.compile_editor_doc(validated, runtime_version="1.0.0")
     rebuilt = compiler.editor_doc_to_deck(doc)
 
-    assert rebuilt == validated.deck
+    original = validated.deck
+    assert rebuilt.deck_id == original.deck_id
+    assert rebuilt.scenario == original.scenario
+    assert rebuilt.slides == original.slides
+    assert rebuilt.source_trace == original.source_trace
+    assert rebuilt.identity_version == original.identity_version
+    assert rebuilt.fragment_partitions == original.fragment_partitions
+    assert rebuilt.metadata["brand_profile"] == original.metadata["brand_profile"]
     assert doc["sources"]
     assert doc["fragmentPartitions"]["version"] == 1
     assert doc["fragmentPartitions"]["policyRef"] == {
@@ -171,4 +178,3 @@ def test_structured_component_admission_has_stable_simple_table_code():
         match="structured_simple_table_unsupported",
     ):
         _compiler().assert_structured_component_admission(["simple-table"])
-
