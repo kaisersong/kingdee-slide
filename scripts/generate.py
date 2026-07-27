@@ -46,6 +46,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Disable the delivery evidence transaction; requires --relaxed",
     )
+    parser.add_argument(
+        "--editor-mode",
+        choices=("legacy", "structured"),
+        default="legacy",
+        help="Generate legacy HTML or the structured read-only development shell",
+    )
     return parser
 
 
@@ -62,6 +68,10 @@ def main(
         parser.error("--relaxed and --no-evidence must be used together")
     if args.report and not args.relaxed:
         parser.error("--report is only valid with --relaxed --no-evidence")
+    if args.editor_mode == "structured" and not args.relaxed:
+        parser.error(
+            "--editor-mode structured requires --relaxed --no-evidence until Task 8C"
+        )
     if args.relaxed:
         result = generate_file(
             args.scenario,
@@ -70,6 +80,7 @@ def main(
             strict=False,
             report_path=args.report,
             browser_runner=browser_runner or production_browser_runner,
+            editor_mode=args.editor_mode,
         )
     else:
         result = generate_release(

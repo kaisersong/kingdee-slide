@@ -83,7 +83,7 @@ def _catalog(scenario: str, brand: BrandContract) -> AssetCatalog:
     return AssetCatalog(tuple(manifests), icons)
 
 
-def render_deck(validated: ValidatedDeck) -> str:
+def _render_legacy_deck(validated: ValidatedDeck) -> str:
     if not isinstance(validated, ValidatedDeck):
         raise TypeError("render_deck requires ValidatedDeck")
     deck = validated.deck
@@ -196,3 +196,45 @@ def render_deck(validated: ValidatedDeck) -> str:
 </script>
 </body>
 </html>"""
+
+
+def render_deck(
+    validated: ValidatedDeck,
+    *,
+    editor_mode: str = "legacy",
+    runtime_version: str = "1.0.0",
+) -> str:
+    if editor_mode not in {"legacy", "structured"}:
+        raise ValueError(f"unsupported editor_mode: {editor_mode}")
+    legacy_html = _render_legacy_deck(validated)
+    if editor_mode == "legacy":
+        return legacy_html
+
+    from bs4 import BeautifulSoup
+
+    from kingdee_slide.editor.compiler import compile_editor_doc
+    from kingdee_slide.editor.reconcile import (
+        assert_snapshot_matches_doc,
+        render_structured_shell,
+    )
+    from kingdee_slide.validation.structure import structured_structure_sha256
+
+    doc = compile_editor_doc(validated, runtime_version=runtime_version)
+    html_text = render_structured_shell(legacy_html, doc)
+    soup = BeautifulSoup(html_text, "html.parser")
+    assert soup.body is not None
+    soup.body["data-kingdee-artifact"] = "structured"
+    soup.body["data-runtime-version"] = runtime_version
+    soup.body["data-document-sha256"] = doc["documentHash"]
+    soup.body["data-static-snapshot-sha256"] = doc["staticSnapshotHash"]
+    soup.body["data-integrity-sha256"] = doc["integrityHash"]
+    soup.body["data-editor-state"] = doc["provenance"]["state"]
+    soup.body["data-source-trace-status"] = (
+        "verified"
+        if doc["provenance"]["state"] in {"verified", "verified-after-edit"}
+        else "unverified"
+    )
+    soup.body["data-structure-sha256"] = structured_structure_sha256(doc)
+    html_text = str(soup)
+    assert_snapshot_matches_doc(html_text, doc)
+    return html_text

@@ -1164,10 +1164,30 @@ def generate_file(
     report_path: str | Path | None = None,
     media_source_root: str | Path | None = None,
     browser_runner: BrowserRunner = production_browser_runner,
+    editor_mode: str = "legacy",
 ) -> PipelineResult:
     output = Path(output_path)
     stage_root: Path | None = None
     media_bundle: MediaBundlePlan | None = None
+    if editor_mode not in {"legacy", "structured"}:
+        return _failure(
+            ValidationReport(
+                (Issue("editor_mode_invalid", f"unsupported editor mode: {editor_mode}"),)
+            ),
+            report_path,
+        )
+    if editor_mode == "structured" and strict:
+        return _failure(
+            ValidationReport(
+                (
+                    Issue(
+                        "structured_release_not_enabled",
+                        "structured mode is development-only until Task 8C",
+                    ),
+                )
+            ),
+            report_path,
+        )
     path_report = _path_contract_report(input_path, output_path, report_path)
     if not path_report.ok:
         return PipelineResult(path_report)
@@ -1226,6 +1246,14 @@ def generate_file(
 
         try:
             deck = scenario.plan(model)
+            if editor_mode == "structured" and media_bundle is not None:
+                deck = replace(
+                    deck,
+                    metadata={
+                        **deck.metadata,
+                        "_editor_media_manifest": media_bundle.manifest_payload,
+                    },
+                )
             preflight = _scenario_preflight(scenario, model, deck)
             if scenario_id == "standard" and not preflight.ok:
                 return _failure(preflight, report_path, deck)
@@ -1235,7 +1263,11 @@ def generate_file(
                 model=model,
                 escalate_codes=STRICT_ESCALATION_CODES if strict else None,
             )
-            html_text = render_deck(validated)
+            html_text = render_deck(
+                validated,
+                editor_mode=editor_mode,
+                runtime_version="1.0.0",
+            )
         except (KingdeeSlideError, KeyError, TypeError, ValueError) as exc:
             return _failure(
                 ValidationReport(
@@ -1388,7 +1420,11 @@ def generate_file(
                     model=retry_validation_model,
                     escalate_codes=STRICT_ESCALATION_CODES if strict else None,
                 )
-                html_text = render_deck(validated)
+                html_text = render_deck(
+                    validated,
+                    editor_mode=editor_mode,
+                    runtime_version="1.0.0",
+                )
             except (KingdeeSlideError, KeyError, TypeError, ValueError) as exc:
                 return _failure(
                     ValidationReport(

@@ -20,6 +20,7 @@
     "metadata",
     "policyRef",
     "provenance",
+    "fragmentPartitions",
     "sources",
     "slides",
     "assets",
@@ -44,6 +45,7 @@
     "metadata": {"$ref": "#/$defs/metadata"},
     "policyRef": {"$ref": "#/$defs/policyRef"},
     "provenance": {"$ref": "#/$defs/provenance"},
+    "fragmentPartitions": {"$ref": "#/$defs/fragmentPartitions"},
     "sources": {
       "type": "array",
       "items": {"$ref": "#/$defs/source"}
@@ -82,6 +84,113 @@
       "properties": {
         "id": {"$ref": "#/$defs/stableId"},
         "digest": {"$ref": "#/$defs/hash"}
+      }
+    },
+    "fragmentMapping": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ordinal",
+        "slideId",
+        "semanticKey",
+        "componentId",
+        "memberIds"
+      ],
+      "properties": {
+        "ordinal": {"type": "integer", "minimum": 1},
+        "slideId": {"$ref": "#/$defs/stableId"},
+        "semanticKey": {"$ref": "#/$defs/stableId"},
+        "componentId": {
+          "anyOf": [{"type": "null"}, {"$ref": "#/$defs/stableId"}]
+        },
+        "memberIds": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/stableId"}
+        }
+      }
+    },
+    "fragmentFamily": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stage",
+        "familyKind",
+        "baseSlideId",
+        "baseComponentId",
+        "operations",
+        "roundNumber",
+        "parentSignatureDigest",
+        "inputMemberIds",
+        "partitions",
+        "fragments",
+        "signatureDigest"
+      ],
+      "properties": {
+        "stage": {"enum": ["source-density", "layout-retry"]},
+        "familyKind": {"enum": ["multi-component", "single-collection"]},
+        "baseSlideId": {"$ref": "#/$defs/stableId"},
+        "baseComponentId": {
+          "anyOf": [{"type": "null"}, {"$ref": "#/$defs/stableId"}]
+        },
+        "operations": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": {
+            "enum": [
+              "density-slide",
+              "density-component",
+              "retry-slide",
+              "retry-component"
+            ]
+          }
+        },
+        "roundNumber": {
+          "anyOf": [
+            {"type": "null"},
+            {"type": "integer", "minimum": 1, "maximum": 3}
+          ]
+        },
+        "parentSignatureDigest": {
+          "anyOf": [{"type": "null"}, {"$ref": "#/$defs/hash"}]
+        },
+        "inputMemberIds": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/stableId"}
+        },
+        "partitions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {"$ref": "#/$defs/stableId"}
+          }
+        },
+        "fragments": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/fragmentMapping"}
+        },
+        "signatureDigest": {"$ref": "#/$defs/hash"}
+      }
+    },
+    "fragmentPartitions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "policyRef", "families"],
+      "properties": {
+        "version": {"const": 1},
+        "policyRef": {"$ref": "#/$defs/policyRef"},
+        "families": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/fragmentFamily"}
+        }
       }
     },
     "metadata": {

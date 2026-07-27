@@ -311,7 +311,8 @@ def _validate_editor_doc(
 
     asset_by_id: dict[str, Mapping[str, Any]] = {}
     asset_urls: set[str] = set()
-    manifest_refs: set[str] = set()
+    bundle_to_manifest: dict[str, str] = {}
+    manifest_to_bundle: dict[str, str] = {}
     for index, asset in enumerate(normalized["assets"]):
         path = f"$.assets[{index}]"
         asset_id = asset["id"]
@@ -322,13 +323,16 @@ def _validate_editor_doc(
             raise ContractError(f"duplicate asset url: {asset['url']}")
         asset_urls.add(asset_url_key)
         manifest_ref = asset["manifestRef"]
-        if manifest_ref is not None:
-            if manifest_ref in manifest_refs:
-                raise ContractError(f"duplicate asset manifest reference: {manifest_ref}")
-            manifest_refs.add(manifest_ref)
         if asset["sidecar"]:
             if not asset["bundleId"] or not manifest_ref:
                 raise ContractError(f"sidecar asset requires bundleId and manifestRef at {path}")
+            bundle_id = asset["bundleId"]
+            prior_manifest = bundle_to_manifest.setdefault(bundle_id, manifest_ref)
+            prior_bundle = manifest_to_bundle.setdefault(manifest_ref, bundle_id)
+            if prior_manifest != manifest_ref or prior_bundle != bundle_id:
+                raise ContractError(
+                    "sidecar bundleId and manifestRef must form a one-to-one mapping"
+                )
         elif asset["bundleId"] is not None or manifest_ref is not None:
             raise ContractError(
                 f"inline asset cannot declare bundleId or manifestRef at {path}"
@@ -374,7 +378,10 @@ def _validate_editor_doc(
             register_identity(component_id, f"{component_path}.id")
             component_type = component["type"]
             if component_type == "simple-table":
-                raise ContractError("simple-table is not supported by structured schema v1")
+                raise ContractError(
+                    "structured_simple_table_unsupported: simple-table is not "
+                    "supported by structured schema v1"
+                )
             if component_type not in allowed_component_types:
                 raise ContractError(f"unknown structured component type: {component_type}")
             if component["binding"] != component_id:
@@ -415,6 +422,23 @@ def _validate_editor_doc(
                         f"asset kind must match component type at "
                         f"{component_path}.data.assetId"
                     )
+                if component_type == "video":
+                    for field, kind in (
+                        ("posterAssetId", "poster"),
+                        ("captionsAssetId", "captions"),
+                    ):
+                        optional_asset_id = data.get(field)
+                        if optional_asset_id is None:
+                            continue
+                        if (
+                            not isinstance(optional_asset_id, str)
+                            or optional_asset_id not in asset_by_id
+                            or asset_by_id[optional_asset_id]["kind"] != kind
+                        ):
+                            raise ContractError(
+                                f"asset kind must match {field} at "
+                                f"{component_path}.data.{field}"
+                            )
 
     changed_binding_names: set[str] = set()
     for index, changed in enumerate(normalized["provenance"]["changedBindings"]):
@@ -433,6 +457,15 @@ def _validate_editor_doc(
 
     _validate_extensions(normalized["extensions"])
     source_binding_map(normalized)
+    from .compiler import (
+        _fragment_reconciles,
+        editor_doc_to_fragment_partitions,
+    )
+
+    partitions = editor_doc_to_fragment_partitions(
+        normalized["fragmentPartitions"]
+    )
+    _fragment_reconciles(normalized, partitions)
     return normalized
 
 

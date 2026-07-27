@@ -9,6 +9,7 @@ from urllib.parse import unquote_to_bytes
 from bs4 import BeautifulSoup
 
 from kingdee_slide.ir import KingdeeDeck
+from kingdee_slide.errors import ContractError
 from kingdee_slide.media import (
     is_canonical_media_reference,
     is_safe_caption_data_url,
@@ -65,6 +66,83 @@ def validate_html_text(
 ) -> ValidationReport:
     soup = BeautifulSoup(html_text, "html.parser")
     issues: list[Issue] = []
+    artifact_kind = (
+        str(soup.body.get("data-kingdee-artifact", ""))
+        if soup.body is not None
+        else ""
+    )
+    structured_doc = None
+    if artifact_kind == "structured":
+        try:
+            from kingdee_slide.editor.compiler import editor_doc_to_deck
+            from kingdee_slide.editor.hashes import (
+                document_hash,
+                integrity_hash,
+                static_snapshot_hash,
+            )
+            from kingdee_slide.editor.reconcile import (
+                assert_snapshot_matches_doc,
+                snapshot_from_html,
+            )
+            from kingdee_slide.editor.schema import (
+                _decode_editor_doc_json,
+                validate_editor_doc,
+            )
+            from kingdee_slide.validation.structure import (
+                structured_structure_sha256,
+            )
+
+            doc_scripts = soup.select('script#kingdee-doc[type="application/json"]')
+            if len(doc_scripts) != 1:
+                raise ContractError(
+                    "structured artifact requires exactly one #kingdee-doc script"
+                )
+            raw_doc = (doc_scripts[0].string or doc_scripts[0].get_text()).encode(
+                "utf-8"
+            )
+            structured_doc = validate_editor_doc(_decode_editor_doc_json(raw_doc))
+            editor_doc_to_deck(structured_doc)
+            actual_document_hash = document_hash(structured_doc)
+            if actual_document_hash != structured_doc["documentHash"]:
+                raise ContractError("structured documentHash mismatch")
+            snapshot = snapshot_from_html(html_text)
+            if static_snapshot_hash(snapshot) != structured_doc["staticSnapshotHash"]:
+                raise ContractError("structured staticSnapshotHash mismatch")
+            assert_snapshot_matches_doc(html_text, structured_doc)
+            trace_status = (
+                "verified"
+                if structured_doc["provenance"]["state"]
+                in {"verified", "verified-after-edit"}
+                else "unverified"
+            )
+            actual_integrity = integrity_hash(
+                document_hash_value=structured_doc["documentHash"],
+                snapshot_hash_value=structured_doc["staticSnapshotHash"],
+                editor_state=structured_doc["provenance"]["state"],
+                source_trace_status=trace_status,
+                policy_version=structured_doc["policyVersion"],
+                runtime_version=structured_doc["runtimeVersion"],
+                brand_contract_digest=structured_doc["brandContractDigest"],
+                provenance=structured_doc["provenance"],
+            )
+            if actual_integrity != structured_doc["integrityHash"]:
+                raise ContractError("structured integrityHash mismatch")
+            body_hashes = {
+                "data-document-sha256": structured_doc["documentHash"],
+                "data-static-snapshot-sha256": structured_doc["staticSnapshotHash"],
+                "data-integrity-sha256": structured_doc["integrityHash"],
+                "data-structure-sha256": structured_structure_sha256(structured_doc),
+            }
+            for name, expected in body_hashes.items():
+                if str(soup.body.get(name, "")) != expected:
+                    raise ContractError(f"structured body hash mismatch: {name}")
+        except (ContractError, KeyError, TypeError, ValueError) as exc:
+            issues.append(
+                Issue(
+                    "structured_contract_invalid",
+                    f"structured artifact contract failed: {exc}",
+                )
+            )
     encoded_size = len(html_text.encode("utf-8"))
     if encoded_size > ARTIFACT_PAYLOAD_WARNING_BYTES:
         issues.append(
@@ -211,19 +289,43 @@ def validate_html_text(
             issues.append(Issue("closing_role_identity", "last slide must retain closing role"))
         if any(not slide.has_attr("data-notes") for slide in slides):
             issues.append(Issue("notes_missing", "every slide must include data-notes"))
-        script_text = "\n".join(script.get_text() for script in soup.find_all("script"))
-        for marker in ("class SlidePresentation", "class PresentMode", "function saveFile"):
-            if marker not in script_text:
-                issues.append(Issue("runtime_marker_missing", f"missing runtime marker: {marker}"))
-
-        declared_digest = str(soup.body.get("data-structure-sha256", "")) if soup.body else ""
-        actual_digest = structure_sha256(html_structure(slides))
-        if not declared_digest:
-            issues.append(Issue("structure_digest_missing", "artifact structure digest is missing"))
-        elif declared_digest != actual_digest:
-            issues.append(
-                Issue("structure_digest_mismatch", "artifact structure digest does not match slides")
+        if artifact_kind != "structured":
+            script_text = "\n".join(
+                script.get_text() for script in soup.find_all("script")
             )
+            for marker in (
+                "class SlidePresentation",
+                "class PresentMode",
+                "function saveFile",
+            ):
+                if marker not in script_text:
+                    issues.append(
+                        Issue(
+                            "runtime_marker_missing",
+                            f"missing runtime marker: {marker}",
+                        )
+                    )
+
+            declared_digest = (
+                str(soup.body.get("data-structure-sha256", ""))
+                if soup.body
+                else ""
+            )
+            actual_digest = structure_sha256(html_structure(slides))
+            if not declared_digest:
+                issues.append(
+                    Issue(
+                        "structure_digest_missing",
+                        "artifact structure digest is missing",
+                    )
+                )
+            elif declared_digest != actual_digest:
+                issues.append(
+                    Issue(
+                        "structure_digest_mismatch",
+                        "artifact structure digest does not match slides",
+                    )
+                )
 
     if expected_deck is not None:
         expected_ids = [slide.id for slide in expected_deck.slides]

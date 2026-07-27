@@ -87,6 +87,41 @@ class EditorSlide(TypedDict):
     sourceRefs: list[str]
 
 
+class EditorFragmentMapping(TypedDict):
+    ordinal: int
+    slideId: str
+    semanticKey: str
+    componentId: str | None
+    memberIds: list[str]
+
+
+class EditorFragmentFamily(TypedDict):
+    stage: Literal["source-density", "layout-retry"]
+    familyKind: Literal["multi-component", "single-collection"]
+    baseSlideId: str
+    baseComponentId: str | None
+    operations: list[
+        Literal[
+            "density-slide",
+            "density-component",
+            "retry-slide",
+            "retry-component",
+        ]
+    ]
+    roundNumber: int | None
+    parentSignatureDigest: str | None
+    inputMemberIds: list[str]
+    partitions: list[list[str]]
+    fragments: list[EditorFragmentMapping]
+    signatureDigest: str
+
+
+class EditorFragmentPartitions(TypedDict):
+    version: Literal[1]
+    policyRef: PolicyReference
+    families: list[EditorFragmentFamily]
+
+
 class EditorDoc(TypedDict):
     format: Literal["kingdee-slide"]
     schemaVersion: Literal[1]
@@ -103,6 +138,7 @@ class EditorDoc(TypedDict):
     metadata: dict[str, JsonValue]
     policyRef: PolicyReference
     provenance: EditorProvenance
+    fragmentPartitions: EditorFragmentPartitions
     sources: list[SourceRecord]
     slides: list[EditorSlide]
     assets: list[AssetRecord]
@@ -173,7 +209,7 @@ class EditorPolicy(TypedDict):
 
 class Binding(TypedDict):
     path: str
-    policyRef: str
+    policyRef: NotRequired[str]
     value: NotRequired[JsonValue]
 
 
@@ -232,6 +268,7 @@ __all__ = [
     "Binding",
     "EditPatchEnvelope",
     "EditorDoc",
+    "EditorFragmentPartitions",
     "EditorPolicy",
     "EditorProvenance",
     "EditorState",
