@@ -363,15 +363,16 @@ def _plan_meeting_structured(model: MeetingModel) -> KingdeeDeck:
     closing_summary = (
         model.closing.summary or model.report.summary or "待补充：会议总结"
     )
+    closing_source_path = (
+        "closing.summary" if model.closing.summary else "report.summary"
+    )
     add(
         "sys.closing",
         "closing",
         "会议小结",
         subtitle=closing_summary,
         notes="结束汇报，回顾材料中已明确的结论与待补充项。",
-        source_refs=_trace_refs(
-            model.source_trace, "closing.summary", "report.summary"
-        ),
+        source_refs=_trace_refs(model.source_trace, closing_source_path),
     )
     metadata = {
         **model.metadata,

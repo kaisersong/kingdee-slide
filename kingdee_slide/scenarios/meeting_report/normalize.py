@@ -585,12 +585,12 @@ def _identity_visible_fact_paths(raw: Mapping[str, Any]) -> tuple[str, ...]:
             "confidentiality",
         ):
             value = meeting.get(field)
-            if isinstance(value, str) and value:
+            if isinstance(value, str) and _text(value):
                 paths.append(f"meeting.{field}")
     report = raw.get("report")
     if isinstance(report, Mapping):
         purpose = report.get("purpose")
-        if isinstance(purpose, str) and purpose:
+        if isinstance(purpose, str) and _text(purpose):
             paths.append("report.purpose")
     topics = raw.get("topics")
     if not isinstance(topics, list):
@@ -610,7 +610,7 @@ def _identity_visible_fact_paths(raw: Mapping[str, Any]) -> tuple[str, ...]:
             continue
         for field in ("title", "question", "stance"):
             value = topic.get(field)
-            if isinstance(value, str) and value:
+            if isinstance(value, str) and _text(value):
                 paths.append(f"topics[{topic_index}].{field}")
         for field in VISIBLE_LIST_FIELDS:
             if (
@@ -626,11 +626,11 @@ def _identity_visible_fact_paths(raw: Mapping[str, Any]) -> tuple[str, ...]:
                 )
     closing = raw.get("closing")
     closing_summary = closing.get("summary") if isinstance(closing, Mapping) else None
-    if isinstance(closing_summary, str) and closing_summary:
+    if isinstance(closing_summary, str) and _text(closing_summary):
         paths.append("closing.summary")
     elif isinstance(raw.get("report"), Mapping):
         report_summary = raw["report"].get("summary")
-        if isinstance(report_summary, str) and report_summary:
+        if isinstance(report_summary, str) and _text(report_summary):
             paths.append("report.summary")
     return tuple(paths)
 

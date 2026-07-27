@@ -162,6 +162,16 @@ def test_meeting_identity_absent_keeps_legacy_ids_and_flexible_lists():
     raw = identity_input()
     raw.pop("identity")
     raw["meeting"].pop("deck_id")
+    raw["meeting"].update(
+        {
+            "edition": "2026-Q3",
+            "date_location": "7 月 27 日 · 深圳",
+            "speaker": "汇报人",
+            "department": "经营部",
+            "classification": "04-internal",
+            "confidentiality": "内部",
+        }
+    )
     raw["topics"][0].pop("id")
     raw["topics"][0]["recommendations"] = ["legacy suggestion"]
     raw["requested_detail_pages"][0] = {
@@ -169,12 +179,41 @@ def test_meeting_identity_absent_keeps_legacy_ids_and_flexible_lists():
         "topic": 1,
         "source_ref": "source-detail-intent",
     }
+    raw["source_trace"].extend(
+        {
+            "id": f"source-legacy-cover-{index}",
+            "field_path": field_path,
+            "source_excerpt": "legacy cover source",
+            "transform": "copy",
+            "verified": True,
+            "missing": False,
+        }
+        for index, field_path in enumerate(
+            (
+                "meeting.title",
+                "meeting.subtitle",
+                "meeting.group",
+                "meeting.edition",
+                "meeting.date_location",
+                "meeting.speaker",
+                "meeting.department",
+                "meeting.classification",
+                "meeting.confidentiality",
+                "report.purpose",
+            ),
+            start=1,
+        )
+    )
 
     deck = build_deck(raw)
+    cover = deck.slides[0]
 
     assert deck.identity_version is None
     assert deck.fragment_partitions is None
     assert any(slide.id == "slide-topic-01" for slide in deck.slides)
+    assert set(cover.source_refs) == {
+        f"source-legacy-cover-{index}" for index in range(1, 8)
+    }
 
 
 @pytest.mark.parametrize(
@@ -594,7 +633,8 @@ def test_meeting_v1_condense_trace_remains_a_legal_legacy_alias():
 
 def test_meeting_v1_strict_trace_covers_visible_leaves_not_identity_or_empty_lists():
     raw = identity_input()
-    raw["meeting"]["classification"] = "public"
+    raw["meeting"]["classification"] = "04-internal"
+    raw["meeting"]["confidentiality"] = "内部"
     raw["topics"][0]["risks"] = [{"id": "risk-unrequested", "text": "未授权风险"}]
     raw["source_trace"] = [
         {
@@ -620,6 +660,7 @@ def test_meeting_v1_strict_trace_covers_visible_leaves_not_identity_or_empty_lis
                 "meeting.subtitle",
                 "meeting.group",
                 "meeting.classification",
+                "meeting.confidentiality",
                 "report.purpose",
                 "topics[0].title",
                 "topics[0].question",
@@ -643,10 +684,16 @@ def test_meeting_v1_strict_trace_covers_visible_leaves_not_identity_or_empty_lis
         for trace in model.source_trace
         if trace.field_path == "meeting.classification"
     )
+    confidentiality_trace = next(
+        trace.id
+        for trace in model.source_trace
+        if trace.field_path == "meeting.confidentiality"
+    )
 
     assert model.normalization_report.ok
     assert purpose_trace in cover.source_refs
     assert classification_trace in cover.source_refs
+    assert confidentiality_trace in cover.source_refs
 
     raw["source_trace"] = [
         trace
@@ -701,6 +748,44 @@ def test_meeting_policy_replays_exact_numeric_identity_and_envelope(mutate):
     model = normalize_meeting(identity_input())
     deck = plan_meeting(model)
     mutate(deck)
+
+    report = MEETING_REPORT_SCENARIO.validate(model, deck)
+
+    assert not report.ok
+    with pytest.raises(ContractError, match="deck validation failed"):
+        validate_deck_or_raise(deck, scenario=MEETING_REPORT_SCENARIO, model=model)
+
+
+@pytest.mark.parametrize(("field", "value"), [("verified", 1), ("missing", 0)])
+def test_meeting_policy_replays_exact_source_trace_booleans(field, value):
+    model = normalize_meeting(identity_input())
+    deck = plan_meeting(model)
+    forged_trace = replace(deck.source_trace[0], **{field: value})
+    forged = replace(
+        deck,
+        source_trace=(forged_trace, *deck.source_trace[1:]),
+    )
+
+    report = MEETING_REPORT_SCENARIO.validate(model, forged)
+
+    assert not report.ok
+    with pytest.raises(ContractError, match="deck validation failed"):
+        validate_deck_or_raise(forged, scenario=MEETING_REPORT_SCENARIO, model=model)
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda envelope: object.__setattr__(envelope, "families", None),
+        lambda envelope: object.__setattr__(envelope, "families", (42,)),
+        lambda envelope: object.__setattr__(envelope, "policy_ref", None),
+        lambda envelope: object.__setattr__(envelope.families[0], "fragments", None),
+    ],
+)
+def test_meeting_policy_contains_malformed_envelope_errors(mutate):
+    model = normalize_meeting(identity_input())
+    deck = plan_meeting(model)
+    mutate(deck.fragment_partitions)
 
     report = MEETING_REPORT_SCENARIO.validate(model, deck)
 
@@ -856,15 +941,52 @@ def test_meeting_public_generate_file_uses_structured_path_and_invalid_input_ski
         lambda raw: raw["meeting"].__setitem__("classification", {}),
         lambda raw: raw["topics"][0].pop("id"),
         lambda raw: raw["topics"][0].__setitem__("id", "topic-growth.part-02"),
+        lambda raw: raw["topics"][0].pop("recommendations"),
+        lambda raw: raw["topics"][0].__setitem__("recommendations", []),
         lambda raw: raw["topics"][0].__setitem__("recommendations", ["legacy"]),
+        lambda raw: raw["topics"][0]["recommendations"][0].__setitem__(
+            "id", "sys.recommendation"
+        ),
+        lambda raw: raw["topics"][0]["recommendations"][1].__setitem__(
+            "id", "recommendation-focus"
+        ),
+        lambda raw: raw["closing"].__setitem__("next_steps", ["legacy"]),
         lambda raw: raw["source_trace"][0].__setitem__("id", "topic-growth"),
+        lambda raw: raw["source_trace"][0].__setitem__("id", "sys.source"),
         lambda raw: raw["source_trace"][0].__setitem__("field_path", " \t "),
+        lambda raw: raw["source_trace"][0].__setitem__("verified", False),
+        lambda raw: raw["source_trace"][0].__setitem__("missing", True),
+        lambda raw: raw["source_trace"][0].__setitem__(
+            "source_excerpt", "请为增长议题单独生成风险页"
+        ),
+        lambda raw: raw["source_trace"][0].__setitem__(
+            "source_excerpt", "如果需要请为增长议题生成行动页"
+        ),
+        lambda raw: raw["source_trace"][0].__setitem__(
+            "source_excerpt", "不要为增长议题生成行动页"
+        ),
         lambda raw: raw["requested_detail_pages"][0].__setitem__("type", []),
+        lambda raw: raw["requested_detail_pages"][0].__setitem__(
+            "id", "detail-growth-actions.part-02"
+        ),
         lambda raw: raw["requested_detail_pages"][0].__setitem__(
             "source_ref", "missing"
         ),
         lambda raw: raw["requested_detail_pages"][0].__setitem__(
             "topic_ref", "missing"
+        ),
+        lambda raw: raw["requested_detail_pages"][0].__setitem__("topic_ref", 1),
+        lambda raw: raw["requested_detail_pages"].append(
+            {
+                **raw["requested_detail_pages"][0],
+                "type": "metrics",
+            }
+        ),
+        lambda raw: raw["requested_detail_pages"].append(
+            {
+                **raw["requested_detail_pages"][0],
+                "id": "detail-growth-actions-copy",
+            }
         ),
     ],
 )
@@ -900,6 +1022,70 @@ def test_meeting_public_invalid_identity_matrix_never_calls_planner(
 
     assert not result.report.ok
     assert not output.exists()
+
+
+def test_meeting_strict_trace_uses_normalized_closing_fallback_and_owner():
+    raw = identity_input()
+    raw["closing"]["summary"] = " \t "
+    raw["source_trace"] = [
+        {
+            "id": "source-detail-intent",
+            "field_path": "user_request",
+            "source_excerpt": "请为增长议题单独生成行动页",
+            "transform": "copy",
+            "verified": True,
+            "missing": False,
+        }
+    ] + [
+        {
+            "id": f"source-visible-{index}",
+            "field_path": field_path,
+            "source_excerpt": "已确认来源",
+            "transform": "copy",
+            "verified": True,
+            "missing": False,
+        }
+        for index, field_path in enumerate(
+            (
+                "meeting.title",
+                "meeting.subtitle",
+                "meeting.group",
+                "report.purpose",
+                "topics[0].title",
+                "topics[0].question",
+                "topics[0].stance",
+                "topics[0].recommendations",
+                "topics[0].actions",
+                "closing.summary",
+            ),
+            start=1,
+        )
+    ]
+
+    missing = normalize_meeting(raw, strict_trace=True)
+
+    assert "meeting_source_trace_uncovered" in {
+        issue.code for issue in missing.normalization_report.fatal
+    }
+
+    raw["source_trace"].append(
+        {
+            "id": "source-report-summary",
+            "field_path": "report.summary",
+            "source_excerpt": "已确认会议总结",
+            "transform": "copy",
+            "verified": True,
+            "missing": False,
+        }
+    )
+    model = normalize_meeting(raw, strict_trace=True)
+    deck = plan_meeting(model)
+    closing = deck.slides[-1]
+
+    assert model.normalization_report.ok
+    assert closing.subtitle == raw["report"]["summary"]
+    assert "source-report-summary" in closing.source_refs
+    assert "source-visible-10" not in closing.source_refs
 
 
 @pytest.mark.parametrize(

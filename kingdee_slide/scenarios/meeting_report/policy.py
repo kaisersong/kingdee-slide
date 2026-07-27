@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from collections import Counter
 
+from kingdee_slide.canonical_json import canonical_json_bytes
 from kingdee_slide.errors import ContractError
-from kingdee_slide.fragmentation import FragmentPartitions
 from kingdee_slide.ir import KingdeeDeck, validate_structured_identity
 from kingdee_slide.validation.issues import Issue, ValidationReport
 
@@ -16,6 +16,7 @@ def validate_meeting(
     deck: KingdeeDeck,
 ) -> ValidationReport:
     issues: list[Issue] = []
+    structured_replay_ok = False
     if model is not None and model.identity_version == 1:
         if type(deck.identity_version) is not int or deck.identity_version != 1:
             issues.append(
@@ -26,28 +27,34 @@ def validate_meeting(
             )
         else:
             try:
-                if not isinstance(deck.fragment_partitions, FragmentPartitions):
-                    raise ContractError(
-                        "structured meeting deck requires FragmentPartitions envelope"
-                    )
-                replayed_envelope = FragmentPartitions.from_ir_dict(
-                    deck.fragment_partitions.to_ir_dict()
-                )
-                if replayed_envelope != deck.fragment_partitions:
-                    raise ContractError(
-                        "structured meeting fragment envelope replay drift"
-                    )
+                deck_payload = deck.to_dict()
+                replayed_payload = KingdeeDeck.from_dict(deck_payload).to_dict()
+                deck_bytes = canonical_json_bytes(deck_payload)
+                if canonical_json_bytes(replayed_payload) != deck_bytes:
+                    raise ContractError("structured meeting deck replay drift")
+                structured_replay_ok = True
                 expected = plan_meeting(model)
-                if deck != expected:
+                if deck_bytes != canonical_json_bytes(expected.to_dict()):
                     issues.append(
                         Issue(
                             "meeting_structured_model_deck",
                             "structured meeting deck must exactly match its model plan",
                         )
                     )
-            except ContractError as exc:
-                issues.append(Issue("meeting_structured_model", str(exc)))
-    if deck.identity_version == 1:
+            except (
+                AttributeError,
+                ContractError,
+                KeyError,
+                TypeError,
+                ValueError,
+            ) as exc:
+                issues.append(
+                    Issue(
+                        "meeting_structured_model",
+                        f"invalid structured meeting deck: {exc}",
+                    )
+                )
+    if type(deck.identity_version) is int and deck.identity_version == 1:
         try:
             validate_structured_identity(deck)
         except ContractError as exc:
@@ -117,9 +124,7 @@ def validate_meeting(
             fragment_slide_ids = {
                 fragment.slide_id
                 for record in (
-                    deck.fragment_partitions.families
-                    if deck.fragment_partitions
-                    else ()
+                    deck.fragment_partitions.families if structured_replay_ok else ()
                 )
                 for fragment in record.fragments
             }
