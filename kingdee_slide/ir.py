@@ -7,7 +7,6 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence
 
-from .canonical_json import canonical_json_bytes
 from .errors import ContractError
 
 
@@ -527,6 +526,8 @@ def validate_structured_identity(deck: "KingdeeDeck") -> None:
             raise ContractError(
                 "identity_version=1 requires a FragmentPartitions envelope"
             )
+        from .canonical_json import canonical_json_bytes
+
         try:
             deck.fragment_partitions.__post_init__()
             payload = deck.to_dict()
