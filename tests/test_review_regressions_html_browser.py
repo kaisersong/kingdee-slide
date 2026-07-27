@@ -21,6 +21,7 @@ from kingdee_slide.validation.browser import run_browser_qa
 from kingdee_slide.validation.html import validate_html_text
 from kingdee_slide.validation.ir import validate_deck_or_raise
 from kingdee_slide.validation.issues import Issue, ValidationReport
+from test_standard_quality_closure import _complete_standard_input
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,6 +64,47 @@ def structured_retry_input() -> dict:
     raw["sections"][1]["slides"][0]["components"] = raw["sections"][1][
         "slides"
     ][0]["components"][:3]
+    return raw
+
+
+def strict_structured_metrics_input() -> dict:
+    raw = _complete_standard_input()
+    raw["identity"] = {"version": 1}
+    raw["metadata"]["deck_id"] = "strict-metrics-retry"
+    section = raw["sections"][0]
+    section["id"] = "section-metrics"
+    slide = section["slides"][0]
+    slide["id"] = "slide-metrics"
+    slide["layout"] = "wide"
+    slide["components"] = [
+        {
+            "id": "component-metrics",
+            "kind": "metrics",
+            "source_refs": ["trace-body-01"],
+            "data": {
+                "items": [
+                    {
+                        "id": f"metric-{index:02d}",
+                        "label": f"指标 {index}",
+                        "value": str(index),
+                    }
+                    for index in range(1, 5)
+                ]
+            },
+        }
+    ]
+    body_trace = next(
+        trace
+        for trace in raw["source_trace"]
+        if trace["id"] == "trace-body-01"
+    )
+    body_trace.update(
+        {
+            "field_path": "sections[0].slides[0].components[0].data.items",
+            "field_pointer": "/sections/0/slides/0/components/0/data/items",
+            "source_excerpt": "指标 1 至指标 4",
+        }
+    )
     return raw
 
 
@@ -793,3 +835,80 @@ def test_structured_pipeline_reports_closed_family_at_bounded_round(
             scenario=STANDARD_SCENARIO,
         )
     )
+
+
+def test_meeting_structured_pipeline_accepts_layout_only_retry(
+    tmp_path: Path,
+):
+    source = tmp_path / "meeting.json"
+    output = tmp_path / "meeting.html"
+    source.write_text(
+        (
+            ROOT / "tests/fixtures/meeting-identity-v1.json"
+        ).read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    calls = 0
+
+    def retry_once(_: Path) -> ValidationReport:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return ValidationReport(
+                (
+                    Issue(
+                        "occupancy_underuse",
+                        "force meeting structured layout retry",
+                        slide_id="topic-growth",
+                    ),
+                )
+            )
+        return ValidationReport()
+
+    result = generate_file(
+        "meeting-report",
+        source,
+        output,
+        browser_runner=retry_once,
+    )
+
+    assert result.ok, result.report.to_dict()
+    assert calls == 2
+    assert output.is_file()
+
+
+def test_strict_structured_pipeline_accepts_identity_preserving_split(
+    tmp_path: Path,
+):
+    source = tmp_path / "input.yaml"
+    output = tmp_path / "deck.html"
+    write_input(source, strict_structured_metrics_input())
+    calls = 0
+
+    def split_once(_: Path) -> ValidationReport:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return ValidationReport(
+                (
+                    Issue(
+                        "browser_overflow",
+                        "force structured metrics split",
+                        slide_id="slide-metrics",
+                    ),
+                )
+            )
+        return ValidationReport()
+
+    result = generate_file(
+        "standard",
+        source,
+        output,
+        strict=True,
+        browser_runner=split_once,
+    )
+
+    assert result.ok, result.report.to_dict()
+    assert calls == 2
+    assert output.is_file()
+    assert "strict_retry_source_mapping_changed" not in result.report.codes

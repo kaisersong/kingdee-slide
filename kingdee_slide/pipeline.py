@@ -30,6 +30,7 @@ from kingdee_slide.fragmentation import (
 )
 from kingdee_slide.io import load_structured, write_json_atomic
 from kingdee_slide.ir import (
+    COMPONENT_COLLECTION_FIELDS,
     Component,
     KingdeeDeck,
     Slide,
@@ -408,12 +409,104 @@ def _structured_retry_source_record(
     return source_record
 
 
+def _structured_retry_emission_members(
+    slide: Slide,
+    record: FragmentPartitionRecord,
+    component_id: str | None,
+) -> tuple[str, ...]:
+    if record.family_kind == "multi-component":
+        return tuple(component.id for component in slide.components)
+    matching_components = tuple(
+        component
+        for component in slide.components
+        if component.id == component_id
+    )
+    if (
+        record.family_kind != "single-collection"
+        or len(matching_components) != 1
+    ):
+        raise ContractError(
+            "structured retry fragment/emission family mismatch: "
+            f"{record.base_slide_id}"
+        )
+    component = matching_components[0]
+    collection_fields = COMPONENT_COLLECTION_FIELDS.get(component.kind, ())
+    item_field = (
+        collection_fields[0]
+        if collection_fields
+        else "rows" if component.kind == "simple-table" else None
+    )
+    values = component.data.get(item_field) if item_field else None
+    if not isinstance(values, list) or not all(
+        isinstance(item, dict) for item in values
+    ):
+        raise ContractError(
+            "structured retry fragment/emission collection mismatch: "
+            f"{record.base_slide_id}"
+        )
+    member_ids = tuple(item.get("id") for item in values)
+    if not all(isinstance(member_id, str) for member_id in member_ids):
+        raise ContractError(
+            "structured retry fragment/emission item identity mismatch: "
+            f"{record.base_slide_id}"
+        )
+    return member_ids
+
+
+def _validate_structured_retry_identity(deck: KingdeeDeck) -> None:
+    try:
+        validate_structured_identity(deck)
+        envelope = deck.fragment_partitions
+        if not isinstance(envelope, FragmentPartitions):
+            raise ContractError(
+                "structured retry requires a FragmentPartitions envelope"
+            )
+        slides_by_id = {slide.id: slide for slide in deck.slides}
+        active_records: dict[
+            tuple[str, str, str | None],
+            FragmentPartitionRecord,
+        ] = {}
+        for record in envelope.families:
+            family_key = (
+                record.family_kind,
+                record.base_slide_id,
+                record.base_component_id,
+            )
+            current = active_records.get(family_key)
+            if current is None or record.stage == "layout-retry":
+                active_records[family_key] = record
+        for record in active_records.values():
+            for fragment in record.fragments:
+                slide = slides_by_id.get(fragment.slide_id)
+                if (
+                    slide is None
+                    or slide.semantic_key != fragment.semantic_key
+                    or _structured_retry_emission_members(
+                        slide,
+                        record,
+                        fragment.component_id,
+                    )
+                    != fragment.member_ids
+                ):
+                    raise ContractError(
+                        "structured retry fragment/emission mismatch: "
+                        f"{fragment.slide_id}"
+                    )
+    except ContractError:
+        raise
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise ContractError(
+            f"invalid structured deck for layout retry: {exc}"
+        ) from exc
+
+
 def _structured_retry_after_split_message(
     deck: KingdeeDeck,
     targets: dict[str, set[str]],
 ) -> str | None:
     if deck.identity_version != 1:
         return None
+    _validate_structured_retry_identity(deck)
     global_codes = targets.get(GLOBAL_RETRY_TARGET, set())
     selected = (
         slide
@@ -603,10 +696,10 @@ def _structured_split_single_component_slide(
     return slides, record
 
 
-def _with_structured_retry_record(
+def _with_structured_retry_records(
     deck: KingdeeDeck,
     slides: tuple[Slide, ...],
-    record: FragmentPartitionRecord,
+    records: tuple[FragmentPartitionRecord, ...],
 ) -> KingdeeDeck:
     envelope = deck.fragment_partitions
     if not isinstance(envelope, FragmentPartitions):
@@ -618,7 +711,7 @@ def _with_structured_retry_record(
         policy_ref=envelope.policy_ref,
         families=tuple(
             sorted(
-                (*envelope.families, record),
+                (*envelope.families, *records),
                 key=_fragment_record_key,
             )
         ),
@@ -628,7 +721,7 @@ def _with_structured_retry_record(
         slides=slides,
         fragment_partitions=fragment_partitions,
     )
-    validate_structured_identity(retried)
+    _validate_structured_retry_identity(retried)
     return retried
 
 
@@ -638,7 +731,7 @@ def _retry_layout(
     round_number: int,
 ) -> KingdeeDeck | None:
     if deck.identity_version is not None or deck.fragment_partitions is not None:
-        validate_structured_identity(deck)
+        _validate_structured_retry_identity(deck)
         if (
             isinstance(round_number, bool)
             or not isinstance(round_number, int)
@@ -657,7 +750,8 @@ def _retry_layout(
     existing_ids = {slide.id for slide in deck.slides}
     changed = False
     slides: list[Slide] = []
-    for slide_index, slide in enumerate(deck.slides):
+    retry_records: list[FragmentPartitionRecord] = []
+    for slide in deck.slides:
         if slide.id not in selected or slide.role != "content":
             slides.append(slide)
             continue
@@ -683,12 +777,7 @@ def _retry_layout(
             slides.extend(split)
             changed = changed or split != (slide,)
             if retry_record is not None:
-                slides.extend(deck.slides[slide_index + 1 :])
-                return _with_structured_retry_record(
-                    deck,
-                    tuple(slides),
-                    retry_record,
-                )
+                retry_records.append(retry_record)
             continue
         if round_number == MAX_LAYOUT_RETRY_ROUNDS:
             retry_record = None
@@ -703,12 +792,7 @@ def _retry_layout(
             slides.extend(split)
             changed = changed or split != (slide,)
             if retry_record is not None:
-                slides.extend(deck.slides[slide_index + 1 :])
-                return _with_structured_retry_record(
-                    deck,
-                    tuple(slides),
-                    retry_record,
-                )
+                retry_records.append(retry_record)
             continue
         layout = slide.layout or (
             "wide" if len(slide.components) <= 1 else "two-column"
@@ -732,19 +816,20 @@ def _retry_layout(
             slides.extend(split)
             changed = changed or split != (slide,)
             if retry_record is not None:
-                slides.extend(deck.slides[slide_index + 1 :])
-                return _with_structured_retry_record(
-                    deck,
-                    tuple(slides),
-                    retry_record,
-                )
+                retry_records.append(retry_record)
         else:
             slides.append(slide)
     if not changed:
         return None
+    if retry_records:
+        return _with_structured_retry_records(
+            deck,
+            tuple(slides),
+            tuple(retry_records),
+        )
     retried = replace(deck, slides=tuple(slides))
     if deck.identity_version == 1:
-        validate_structured_identity(retried)
+        _validate_structured_retry_identity(retried)
     return retried
 
 
@@ -1131,8 +1216,14 @@ def generate_file(
             if retried is None:
                 report = _write_report(report_path, report)
                 return PipelineResult(report, None, deck)
-            if strict and scenario_id == "standard" and (
-                _source_mapping_shape(retried) != _source_mapping_shape(deck)
+            if (
+                strict
+                and scenario_id == "standard"
+                and deck.identity_version != 1
+                and (
+                    _source_mapping_shape(retried)
+                    != _source_mapping_shape(deck)
+                )
             ):
                 return _failure(
                     report.merge(
@@ -1152,14 +1243,27 @@ def generate_file(
                     deck,
                 )
             deck = retried
+            # The model/deck pair was validated before Browser QA. A structured
+            # meeting retry is a closed lineage transformation, so revalidate
+            # the derived deck without re-running the initial exact-plan check.
+            retry_validation_model = (
+                None
+                if scenario_id == "meeting-report"
+                and deck.identity_version == 1
+                else model
+            )
             try:
-                preflight = _scenario_preflight(scenario, model, deck)
+                preflight = _scenario_preflight(
+                    scenario,
+                    retry_validation_model,
+                    deck,
+                )
                 if scenario_id == "standard" and not preflight.ok:
                     return _failure(preflight, report_path, deck)
                 validated = validate_deck_or_raise(
                     deck,
                     scenario=scenario,
-                    model=model,
+                    model=retry_validation_model,
                     escalate_codes=STRICT_ESCALATION_CODES if strict else None,
                 )
                 html_text = render_deck(validated)

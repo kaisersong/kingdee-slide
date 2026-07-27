@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import deepcopy
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -330,6 +331,134 @@ def test_structured_retry_replays_current_envelope_before_reading_lineage():
             deck,
             {"slide-actions": {"browser_overflow"}},
             3,
+        )
+
+
+def test_structured_retry_terminal_probe_normalizes_malformed_dto():
+    deck = structured_deck()
+    source_record = record_for(deck, "source-density", "slide-actions")
+    object.__delattr__(source_record, "fragments")
+
+    with pytest.raises(ContractError, match="structured deck.*fragments"):
+        pipeline._structured_retry_after_split_message(
+            deck,
+            {"slide-actions": {"browser_overflow"}},
+        )
+
+
+@pytest.mark.parametrize("global_target", [False, True])
+def test_structured_retry_splits_every_selected_family_in_same_round(
+    global_target,
+):
+    raw = identity_input()
+    second_slide = deepcopy(raw["sections"][1]["slides"][0])
+    second_slide["id"] = "slide-actions-two"
+    second_slide["title"] = "第二组行动"
+    for index, component in enumerate(
+        second_slide["components"],
+        start=1,
+    ):
+        component["id"] = f"action-two-{index:02d}"
+    raw["sections"][1]["slides"].append(second_slide)
+    deck = plan_standard(normalize_standard(raw))
+    targets = (
+        {pipeline.GLOBAL_RETRY_TARGET: {"browser_overflow"}}
+        if global_target
+        else {
+            "slide-actions": {"browser_overflow"},
+            "slide-actions-two": {"browser_overflow"},
+        }
+    )
+
+    retried = pipeline._retry_layout(
+        deck,
+        targets,
+        3,
+    )
+
+    assert retried is not None
+    assert {
+        record.base_slide_id
+        for record in retried.fragment_partitions.families
+        if record.stage == "layout-retry"
+    }.issuperset({"slide-actions", "slide-actions-two"})
+    assert [
+        slide.id
+        for slide in retried.slides
+        if slide.id == "slide-actions-two"
+        or slide.id.startswith("slide-actions-two.retry-")
+    ] == [
+        "slide-actions-two",
+        "slide-actions-two.retry-r03-p02",
+        "slide-actions-two.retry-r03-p03",
+    ]
+
+
+def test_structured_layout_retry_rejects_signed_emission_order_drift():
+    deck = structured_deck()
+    source_record = record_for(deck, "source-density", "slide-actions")
+    reordered_members = (
+        source_record.input_member_ids[1],
+        source_record.input_member_ids[0],
+        *source_record.input_member_ids[2:],
+    )
+    partitions = (reordered_members,)
+    policy = load_fragmentation_policy()
+    signature = fragment_partition_signature(
+        policy_digest=policy.policy_ref.digest,
+        stage=source_record.stage,
+        family_kind=source_record.family_kind,
+        base_slide_id=source_record.base_slide_id,
+        base_component_id=source_record.base_component_id,
+        operations=source_record.operations,
+        round_number=source_record.round_number,
+        parent_signature_digest=source_record.parent_signature_digest,
+        partitions=partitions,
+    )
+    forged_record = FragmentPartitionRecord(
+        stage=source_record.stage,
+        family_kind=source_record.family_kind,
+        base_slide_id=source_record.base_slide_id,
+        base_component_id=source_record.base_component_id,
+        operations=source_record.operations,
+        round_number=source_record.round_number,
+        parent_signature_digest=source_record.parent_signature_digest,
+        input_member_ids=reordered_members,
+        partitions=partitions,
+        fragments=allocate_fragment_ordinals(
+            policy_digest=policy.policy_ref.digest,
+            stage=source_record.stage,
+            family_kind=source_record.family_kind,
+            base_slide_id=source_record.base_slide_id,
+            base_component_id=source_record.base_component_id,
+            operations=source_record.operations,
+            round_number=source_record.round_number,
+            parent_signature_digest=source_record.parent_signature_digest,
+            partitions=partitions,
+            signature_digest=signature,
+        ),
+        signature_digest=signature,
+    )
+    assert deck.fragment_partitions is not None
+    object.__setattr__(
+        deck,
+        "fragment_partitions",
+        FragmentPartitions(
+            version=deck.fragment_partitions.version,
+            policy_ref=deck.fragment_partitions.policy_ref,
+            families=tuple(
+                forged_record if record is source_record else record
+                for record in deck.fragment_partitions.families
+            ),
+        ),
+    )
+    validate_structured_identity(deck)
+
+    with pytest.raises(ContractError, match="emission"):
+        pipeline._retry_layout(
+            deck,
+            {"slide-actions": {"occupancy_underuse"}},
+            1,
         )
 
 
