@@ -329,6 +329,70 @@ def test_compile_rejects_noncanonical_builder_manifest_drift():
         )
 
 
+@pytest.mark.parametrize("drift", ["uppercase-extension", "nul-source-name"])
+def test_compile_rejects_sidecar_values_not_emitted_by_builder(drift):
+    base = _validated_standard()
+    digest = "a" * 64
+    extension = "MP4" if drift == "uppercase-extension" else "mp4"
+    source_name = "demo\x00.mp4" if drift == "nul-source-name" else "demo.mp4"
+    manifest_core = {
+        "schema_version": "1.0",
+        "deck_file": "deck.html",
+        "inline_image_max_bytes": 512 * 1024,
+        "assets": [
+            {
+                "role": "video",
+                "path": f"videos/{digest}.{extension}",
+                "mime_type": "video/mp4",
+                "byte_size": 24,
+                "sha256": digest,
+                "source_name": source_name,
+            }
+        ],
+    }
+    bundle_id = canonical_bundle_id(manifest_core)
+    media_url = f"./deck.assets/{bundle_id}/videos/{digest}.{extension}"
+    slides = list(base.deck.slides)
+    slide_index = next(
+        index for index, slide in enumerate(slides) if slide.id == "slide-actions"
+    )
+    slide = slides[slide_index]
+    components = list(slide.components)
+    components[0] = Component(
+        id=components[0].id,
+        kind="video",
+        data={"src": media_url, "alt": "产品演示"},
+        source_refs=components[0].source_refs,
+    )
+    slides[slide_index] = replace(slide, components=tuple(components))
+    validated = validate_deck_or_raise(
+        replace(
+            base.deck,
+            slides=tuple(slides),
+            metadata={
+                **base.deck.metadata,
+                "media_manifest": (
+                    f"./deck.assets/{bundle_id}/media-manifest.json"
+                ),
+                "media_bundle_id": bundle_id,
+                "media_deck_file": "deck.html",
+                "_editor_media_manifest": {
+                    **manifest_core,
+                    "bundle_id": bundle_id,
+                },
+            },
+        ),
+        scenario=STANDARD_SCENARIO,
+        model=None,
+    )
+
+    with pytest.raises(ContractError, match="canonical|extension|manifest"):
+        _compiler().compile_editor_doc(
+            validated,
+            runtime_version="1.0.0",
+        )
+
+
 def test_compile_accepts_exact_sidecar_manifest_used_by_component():
     base = _validated_standard()
     digest = "a" * 64
