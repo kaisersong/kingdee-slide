@@ -32,6 +32,8 @@
 
 封面严格为 `identity-only`，只允许标题、副标题、汇报人、部门、会议组、版本、日期地点和分级。KPI、metrics、卡片、列表、表格、时间线、流程、引语和图片组件都必须移到内容页。
 
+封面身份字段规范化后必须去重；例如 `speaker` 与 `department` 完全相同时只显示一次，并保留非致命 `cover_identity_duplicate` 诊断。章节页的 `SECTION 01..NN` 使用独立章节序号，页脚仍使用全稿页码，不能用全稿页索引冒充章节序号。
+
 ## 分级与表面
 
 - 新输入使用 `classification`：`01-top-secret`、`02-confidential`、`03-secret`、`04-internal` 或 `public`。
@@ -50,4 +52,17 @@
 
 - 单一观点使用 `wide`；两项内容使用 `two-column`；图片组合按实际内容选择图片布局。
 - 多个同类项目才使用网格，项目不足时不得留下空槽；表格、图标列表和长列表超量时拆页。
-- 不得用撑满的空卡伪造占用率。最终以 Browser QA 的真实内容占用、溢出、重叠、安全区、空槽、标题和非空像素结果为准。
+- `wide` 恰好 1 个顶层组件；`two-column` 恰好 2 个；`grid` 恰好 2 或 4 个；`stacked` 只允许 1 个组件或 2 个 compact 组件。full-span 组件不能嵌入双栏或网格，`statement` 默认独占一页。
+- 不得用撑满的空卡伪造占用率。Browser QA 同时记录 `surface_occupancy`、`semantic_occupancy` 和 `surface_to_semantic_ratio`；背景、边框和整张 card surface 不计入 semantic area。首期的 `stretched_surface_density` 只作 warning，阈值必须由独立 fixture 校准。
+
+## 导航与控件安全区
+
+- 总页数不超过 12 时显示全部导航；超过 12 时只显示首页、尾页、当前页前后各 2 页和不可点击、`aria-hidden="true"` 的省略号。窗口外按钮 hidden 且不可聚焦，活动页始终是唯一 `aria-current="page"`，可访问标签包含页码和页标题。
+- 导航必须避开左下编辑按钮、右下演示按钮和页脚。`.edit-actions`、`.nav-dots`、`#present-btn`、`.progress-bar` 都进入碰撞检测。
+- Browser QA 将碰撞区分为 `content_element_overlap` 与 `runtime_control_overlap`，并记录 viewport、selector pair、双方 rect 和 overlap 尺寸。runtime control 冲突直接失败，不得触发内容拆页或布局重试。
+
+## 资源与中文排版诊断
+
+- heading 或 card title 至少两行且最后一行只有一个中日韩字符时，Browser QA 报 `cjk_heading_widow`；先改写或平衡标题，不能缩小到字号下限以下。
+- 相同完整 data URI 重复造成的解码浪费超过 `128 KiB` 时警告 `duplicate_inline_asset`；raster natural/rendered 面积比超过 `16` 时警告 `oversized_rendered_asset`；HTML 超过 `3 MiB` 时警告 `artifact_payload_large`。
+- 以上资源项本阶段是非致命 warning，但必须留在 evidence 并接受人工审阅；不得为了消除 warning 改变官方资产语义、下载远程替代品或静默转码。

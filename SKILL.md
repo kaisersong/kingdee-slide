@@ -21,23 +21,61 @@ description: Use when users request standard Kingdee/金蝶 business presentatio
 ## 生成
 
 1. 从材料提取事实并写入 YAML 或 JSON；不得补造指标、结论、责任人、日期或会议共识。
-2. 新生成默认使用 `group-standard-2024` 和结构化 `classification`；只有用户明确要求旧版兼容时才设置 `kingdee-standard-v1`。缺失分级会兼容默认到 `04-internal` 并产生 warning，不能把该默认当作合规确认。
-3. 用显式场景调用唯一生成入口：
+2. 正式 `standard` 输入必须先登记不可变 `source_registry`，再用精确 RFC 6901 `field_pointer` 的 `source_trace` 覆盖每张内容页标题和每个组件。`source_registry.sha256` 必须与真实来源文件一致；来源文件和结构化输入都会进入 evidence。`meeting-report` 按其场景规则使用 `source_trace`；未另行登记来源时，正式入口把结构化 input 本身作为来源快照纳入 evidence，不能据此把事实保障提升为一手来源已核验。
+3. 正式 `standard` 输入还必须填写顶层 `presentation_contract`，以及每张内容页的 `intent.evidence_refs` 和 `intent.implication`。标题就是该页唯一 claim，不复制第二份 claim 字段；组件签名由实际组件顺序推导。
+4. 新生成默认使用 `group-standard-2024` 和结构化 `classification`；只有用户明确要求旧版兼容时才设置 `kingdee-standard-v1`。缺失分级会兼容默认到 `04-internal` 并产生 warning，不能把该默认当作合规确认。
+5. 用显式场景调用唯一正式生成入口：
 
 ```bash
-python3 scripts/generate.py --scenario standard --input input.yaml --output deck.html --report deck.validation.json
-python3 scripts/generate.py --scenario meeting-report --input meeting.yaml --output meeting.html --report meeting.validation.json
+python3 scripts/generate.py --scenario standard --input input.yaml --output deck.html
+python3 scripts/generate.py --scenario meeting-report --input meeting.yaml --output meeting.html
 ```
 
-这是正式产物的唯一生成入口。禁止直接调用 `build_deck`、`render_deck` 或自行拼装最终 HTML；这些低层 API 不承担完整的浏览器门禁与原子发布。命令退出码为 `0` 且报告为 `ok: true` 后，产物才存在交付资格。
+生产模式默认就是 strict/evidence，不需要再加 `--strict`。流程先在输出目录旁的 staging 中生成，运行完整四视口 Browser QA 和最终复验，绑定同一 `run_id` 与 artifact SHA-256，安装 content-addressed `<deck>.evidence/<artifact-sha256>/`，最后才原子替换 HTML。任一输入、来源、报告、截图、hash 或运行时门禁失败，都不得覆盖上一版 HTML。`--report` 只可选地复制命令摘要，不能代替 evidence 中的三份报告。
 
-4. 保留可审计的四视口浏览器报告：
+这是正式产物的唯一生成入口。禁止直接调用 `build_deck`、`render_deck`、`scripts/browser_qa.py` 的单独结果或自行拼装 HTML 充当最终交付；这些路径不承担完整的证据事务与原子发布。
+
+6. 仅在迁移旧输入、定位策略错误或开发 smoke test 时，才允许显式使用无交付资格的诊断路径：
 
 ```bash
-python3 scripts/browser_qa.py deck.html --report deck.browser.json --work-dir deck-screenshots
+python3 scripts/generate.py --scenario standard --input legacy.yaml --output diagnostic.html --relaxed --no-evidence
 ```
 
-5. 只有验证报告与浏览器报告均为 `ok: true` 才交付。存在 `<deck>.assets` 时，HTML、整个同名目录和两份报告是一个交付单元；复制到新目录后还要保持名称与同级拓扑执行一次 `file://` 搬迁验证。失败时修改结构化输入并重新生成。**Do not hand-edit** 最终 HTML 绕过验证。
+`--relaxed` 与 `--no-evidence` 必须同时出现；该输出不能验证、打包、交付或被描述为生产版本。失败时修改结构化输入并重新正式生成。**Do not hand-edit** 最终 HTML 绕过验证；浏览器内保存会把来源状态改为 `edited-unvalidated`，也必须重新走正式生成。
+
+## 来源、故事与整稿门禁
+
+- `trace_coverage` 与 `fact_assurance` 是两个独立维度。HTML 必须分别输出 `data-source-trace-coverage="complete|partial|missing"` 和 `data-source-fact-assurance="rendered-source|primary-source-verified|unverified"`。
+- `verified: true` 只表示某条字段映射已核对，不会提升来源本身的事实保障。从旧 HTML 重建即使映射完整，也只能是 `complete + rendered-source`，不能写成业务事实已由一手材料核验；source excerpt 不嵌入最终 HTML。
+- `presentation_contract` 至少说明受众、目标、期望决策或行动、时长与目标页数。最终页数超过 `target_slides + 2` 时，必须提供非空 `long_deck_reason`，否则 strict 失败。
+- 内容页的 `intent.evidence_refs` 必须与 slide/component 的 `source_refs` 相容；`intent.implication` 说明证据对受众意味着什么。自动拆页后必须收窄并复验 intent、来源覆盖、页数预算和布局合同，不能透明丢失映射。
+- 至少 8 张内容页时检查组件种类占比超过 60%（`component_monoculture`）、连续三张相同组件签名（`repeated_component_signature`）、statement 与卡片内容预算（`statement_content_budget`、`card_content_budget`）；至少 12 张内容页时还检查章节碎片化（`section_fragmentation`）。production strict 中这些 deck-level lint 为 fatal，relaxed 中仅用于诊断；规则不要求最低图表数量。
+
+## 浏览器与资源门禁
+
+- Browser QA 固定覆盖 `1280×720`、`1440×900`、`1920×1080` 和 `390×844`，以及正常、编辑、播放相关运行时状态。长稿不超过 12 页时显示全部导航；超过 12 页时只显示首页、尾页、当前页前后各 2 页和不可点击省略号。窗口外按钮必须 hidden、不可聚焦且不进入 accessibility tree，活动页始终是唯一 `aria-current="page"`。
+- 几何碰撞必须结构化区分 `content_element_overlap` 和 `runtime_control_overlap`，detail 至少包含 viewport、selector pair、双方 rect 和交叠宽高。`.edit-actions`、`.nav-dots`、`#present-btn` 和 `.progress-bar` 都属于 runtime chrome；runtime 碰撞直接失败，不能靠内容拆页重试掩盖。
+- `surface_occupancy` 只反映容器占位，不能证明内容密度。报告必须同时保留 `semantic_occupancy` 与 `surface_to_semantic_ratio`；拉伸空卡造成的高 surface/低 semantic 首期作为 `stretched_surface_density` warning 收集，阈值必须由独立 fixture 校准，不能用待验稿自己校准并升级 fatal。
+- 资源诊断是非致命 warning：完整 data URI 重复造成的解码浪费超过 `128 KiB` 报 `duplicate_inline_asset`，raster natural/rendered 面积比超过 `16` 报 `oversized_rendered_asset`，HTML 超过 `3 MiB` 报 `artifact_payload_large`。warning 不阻断交付，但必须在审阅记录中解释或消除，不能从报告中删除。
+
+## 验证、打包与完成定义
+
+正式生成退出码为 `0` 后仍要从已安装位置执行独立验证：
+
+```bash
+python3 scripts/verify_delivery.py deck.html --report deck.delivery-verify.json
+python3 scripts/package_delivery.py deck.html --output deck.delivery.zip
+```
+
+只有以下条件同时成立才可声明完成：
+
+1. `scripts/generate.py` 与 `scripts/verify_delivery.py` 都返回 `0`，且报告 `ok: true`；
+2. `<deck>.evidence/<artifact-sha256>/delivery-manifest.json` 存在，结构化输入、所有登记来源、`generate`/`browser`/`final` 三份 `ok: true` 报告和全部四视口截图的 hash、`run_id`、artifact SHA-256 一致；
+3. Browser QA 没有容器或文字绘制溢出、文字重叠、指标换行、空白页、空槽、字号、深色表面、控件碰撞、媒体加载、中文标题单字孤行或运行时 fatal；
+4. 人工检查 contact sheet，确认标题是结论而非模糊话题标签，视觉签名不过度重复，warning 已解释或消除；
+5. 存在 `<deck>.assets` 时，HTML、整个同名目录和 evidence 一起保持同级拓扑，复制到新目录后通过 `file://` 搬迁复验。
+
+ZIP 只允许从已经通过 `verify_delivery.py` 的交付物生成；它是便携封装，不替代 HTML 原子发布或 evidence。`package_delivery.py` 也必须返回 `0`，其 `run_id` 与 artifact SHA-256 必须和 delivery manifest 一致。
 
 ## 不可协商门禁
 
@@ -50,11 +88,12 @@ python3 scripts/browser_qa.py deck.html --report deck.browser.json --work-dir de
 - `two-column` 和 `grid` 至少需要两个同级组件；单个 `info-cards` 即使包含多张卡片仍是一个组件，必须使用 `wide`。
 - `metrics` 的数值和单位必须保持单行，同页使用统一字号档位；5 至 6 项固定使用 `3×2`，不得排成 5 或 6 个单行窄卡。超过 6 项先拆页，Browser QA 报 `metric_value_wrap` 时必须重新生成。
 - `simple-table` 的 8 行短表默认保留一页并使用 `24px` 正文；只有超过明确容量或 Browser QA 证明真实溢出时才拆页和增加“（续）”，不得机械套用通用 6 项上限。
+- strict 布局合同必须与顶层组件数和语义一致：`wide=1`；`two-column=2`；`grid=2或4`；`stacked=1或2` 且双组件均为 compact；`media-left/right=2` 且恰有一个媒体；`image-grid=2或4` 张图片；`image-mosaic=3` 张图片。`statement` 默认独占页面，full-span 组件不得塞入双栏或网格。
 - 源材料明确提供至少 2 个同量纲、同粒度的分类数值时，优先使用带 `source_refs` 的 `bar-chart`；2 至 6 个互斥且共同构成整体的分类值可使用 `donut-chart`，总数只能由分类值求和。角色交叉等重叠分类不得使用环形图，优先用 `metrics`；步骤、阶段、依赖或责任关系优先使用 `process`、`timeline` 或 `matrix`。不得从单一汇总值反推分类或为了视觉丰富造数。
 - 用户图片按原始或解码后字节数处理：`<= 512 KiB` 内联 Base64，超过阈值写入 `<deck>.assets`；MP4/WebM 永不内联，WebVTT 字幕为保证 `file://` 播放而以内联 `data:text/vtt;base64` 交付。不得下载远程媒体或静默转码。
 - sidecar 模式必须同时交付 HTML 和完整 `.assets/`，并禁用会丢失外置媒体的单 HTML Save；详细目录、输入字段、格式和搬迁规则见 `references/media.md`。
 - standard + `group-standard-2024` 省略 `legal` 时默认生成固定法律页；显式 `legal: false` 才关闭。其他 brand 省略时保持 false，meeting-report 不受影响。合法末页结构是 `closing -> legal`，法律正文不得由用户自由改写。
 - 集团 standard 致谢页不再放任何标题、副标题、KPI 或内容组件，只保留官方背景、Thanks 字标和既有版权页脚、保密标识、页码。
 - 编辑按钮必须在打开 HTML 后常显且可点击，保存按钮只在编辑态出现；不得依赖透明热区或隐藏侧栏。
-- Browser QA 必须覆盖容器与文字绘制溢出、文字重叠、指标单行、非空像素、封面角色、`data-type-role` 字号、深色表面、导航、播放、编辑和无 JavaScript 回退。
+- Browser QA 必须覆盖容器与文字绘制溢出、文字重叠、指标单行、非空像素、封面角色、`data-type-role` 字号、深色表面、长稿导航、结构化碰撞、播放、编辑、保存重开和无 JavaScript 回退。
 - 本技能只交付 HTML 或便携 HTML 媒体包；导出发生在有效交付物之后，且仍由 `$kai-html-export` 完成。
