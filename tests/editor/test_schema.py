@@ -289,6 +289,27 @@ def test_asset_record_references_are_closed_unique_and_resolved():
         _validate(document)
 
 
+def test_multiple_assets_share_one_manifest_but_mapping_stays_one_to_one():
+    document = _fixture("editor-doc-with-sidecar.json")
+    second = copy.deepcopy(document["assets"][0])
+    second.update(
+        {
+            "id": "asset-quarterly-poster",
+            "kind": "poster",
+            "url": "./deck.assets/bundle-001/posters/poster.png",
+            "contentHash": "sha256:" + ("b" * 64),
+            "sizeBytes": 2048,
+        }
+    )
+    document["assets"].append(second)
+    assert len(_validate(document)["assets"]) == 2
+
+    contradictory = copy.deepcopy(document)
+    contradictory["assets"][1]["bundleId"] = "bundle-002"
+    with pytest.raises(ContractError, match="one-to-one|bundle|manifest"):
+        _validate(contradictory)
+
+
 @pytest.mark.parametrize(
     ("component_type", "component_policy", "asset_kind"),
     [
