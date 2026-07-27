@@ -6,12 +6,28 @@ from pathlib import Path
 from kingdee_slide.brand.assets import AssetManifest, AssetManifestError, load_asset_manifest
 from kingdee_slide.brand.contract import BrandContract, resolve_brand
 from kingdee_slide.brand.icons import IconCatalog, load_icon_catalog
+from kingdee_slide.scenarios.standard.policy import SOURCE_ISSUE_CODES
 from kingdee_slide.validation.ir import ValidatedDeck
 from kingdee_slide.validation.structure import deck_structure, structure_sha256
 
 from .layouts import RENDERERS
 from .runtime import RUNTIME_JS
 from .styles import render_styles
+
+
+LEGACY_SOURCE_ELIGIBILITY_ISSUE_CODES = SOURCE_ISSUE_CODES | frozenset(
+    {
+        "meeting_source_trace_type",
+        "meeting_source_trace_missing",
+        "meeting_source_trace_entry",
+        "meeting_source_trace_duplicate",
+        "meeting_source_trace_invalid",
+        "meeting_source_trace_uncovered",
+        "source_trace_missing",
+        "source_missing",
+        "source_unverified",
+    }
+)
 
 
 class AssetCatalog:
@@ -79,13 +95,6 @@ def render_deck(validated: ValidatedDeck) -> str:
     )
     title = html.escape(str(deck.metadata.get("title", deck.deck_id)))
     structure_digest = structure_sha256(deck_structure(deck))
-    trace_issue_codes = {
-        "meeting_source_trace_missing",
-        "meeting_source_trace_uncovered",
-        "source_missing",
-        "source_trace_missing",
-        "source_unverified",
-    }
     if deck.scenario == "standard":
         trace_coverage = str(
             deck.metadata.get("source_trace_coverage", "missing")
@@ -101,13 +110,24 @@ def render_deck(validated: ValidatedDeck) -> str:
             "unverified",
         }:
             fact_assurance = "unverified"
-        trace_status = trace_coverage
+        eligible = bool(
+            trace_coverage == "complete"
+            and fact_assurance
+            in {"rendered-source", "primary-source-verified"}
+            and not any(
+                issue.code in LEGACY_SOURCE_ELIGIBILITY_ISSUE_CODES
+                for issue in validated.report.issues
+            )
+        )
     else:
         if not deck.source_trace:
             trace_status = "missing"
         elif any(
             not trace.verified or trace.missing for trace in deck.source_trace
-        ) or any(issue.code in trace_issue_codes for issue in validated.report.issues):
+        ) or any(
+            issue.code in LEGACY_SOURCE_ELIGIBILITY_ISSUE_CODES
+            for issue in validated.report.issues
+        ):
             trace_status = "unverified"
         else:
             trace_status = "verified"
@@ -123,6 +143,14 @@ def render_deck(validated: ValidatedDeck) -> str:
             if trace_status == "verified"
             else "unverified"
         )
+        eligible = trace_status == "verified"
+    editor_state = "verified" if eligible else "validation-required"
+    trace_status = "verified" if eligible else "unverified"
+    deck_digest_attribute = (
+        f' data-deck-sha256="{validated.digest}"'
+        if eligible
+        else ""
+    )
     media_manifest = str(deck.metadata.get("media_manifest", ""))
     media_attributes = (
         f' data-media-manifest="{html.escape(media_manifest)}"'
@@ -146,7 +174,7 @@ def render_deck(validated: ValidatedDeck) -> str:
 {render_styles(brand)}
 </style>
 </head>
-<body data-export-progress="true" data-preset="Kingdee" data-scenario="{html.escape(deck.scenario)}" data-deck-id="{html.escape(deck.deck_id)}" data-policy-version="1" data-brand-contract="{html.escape(brand.id)}" data-classification="{html.escape(str(deck.metadata.get('classification', '')))}" data-source-trace-status="{trace_status}" data-source-trace-coverage="{trace_coverage}" data-source-fact-assurance="{fact_assurance}" data-deck-sha256="{validated.digest}" data-structure-sha256="{structure_digest}"{media_attributes}>
+<body data-export-progress="true" data-preset="Kingdee" data-kingdee-artifact="legacy" data-kingdee-artifact-version="1" data-scenario="{html.escape(deck.scenario)}" data-deck-id="{html.escape(deck.deck_id)}" data-policy-version="1" data-brand-contract="{html.escape(brand.id)}" data-classification="{html.escape(str(deck.metadata.get('classification', '')))}" data-editor-state="{editor_state}" data-source-trace-status="{trace_status}" data-source-trace-coverage="{trace_coverage}" data-source-fact-assurance="{fact_assurance}"{deck_digest_attribute} data-structure-sha256="{structure_digest}"{media_attributes}>
 <main class="deck-viewport" aria-label="Kingdee presentation">
   <div class="deck-stage">{slides}</div>
 </main>

@@ -709,7 +709,7 @@ def test_browser_qa_keeps_v1_body_floor_at_18px(tmp_path):
     ) == 18
 
 
-def test_browser_qa_keeps_title_floor_for_v1_closing_with_visible_title(tmp_path):
+def test_browser_qa_ignores_obsolete_standard_closing_title_css(tmp_path):
     source = tmp_path / "v1-closing.yaml"
     output = tmp_path / "v1-closing.html"
     write_standard_input(source)
@@ -724,6 +724,7 @@ def test_browser_qa_keeps_title_floor_for_v1_closing_with_visible_title(tmp_path
         "standard", source, output, browser_runner=passing_browser_runner
     )
     assert generated.ok, generated.report.to_dict()
+    assert 'class="closing-title' not in output.read_text(encoding="utf-8")
     output.write_text(
         output.read_text(encoding="utf-8").replace(
             "</style>", ".closing-title{font-size:10px!important}</style>", 1
@@ -733,7 +734,7 @@ def test_browser_qa_keeps_title_floor_for_v1_closing_with_visible_title(tmp_path
 
     result = run_browser_qa(output, viewports=[(1280, 720)])
 
-    assert "title_type_floor" in result.report.codes
+    assert "title_type_floor" not in result.report.codes
 
 
 def test_browser_qa_rejects_nonwhite_text_on_dark_surface(tmp_path):

@@ -69,6 +69,10 @@ CONDITIONAL_INTENT_RE = re.compile(
 REPORTED_INTENT_RE = re.compile(
     r"有人说|他人|转述|据说|quoted?|they\s+said", re.IGNORECASE
 )
+_YEAR_TITLE_RE = re.compile(
+    r"^(?P<year>[0-9]{4})(?:年(?!度)|[./·-]|[ \t]+)"
+    r"[ \t]*(?P<title>\S(?:.*\S)?)$"
+)
 
 
 def _require_mapping(value: Any, path: str) -> Mapping[str, Any]:
@@ -171,11 +175,16 @@ def _validate_meeting_identity_v1_raw(raw: Mapping[str, Any]) -> None:
             "date_location",
             "speaker",
             "department",
+            "year",
             "brand_profile",
             "classification",
             "confidentiality",
         },
     )
+    if "classification" in meeting and "confidentiality" in meeting:
+        raise ContractError(
+            "$.meeting identity-v1 cannot contain both classification and confidentiality"
+        )
     for field_name in (
         "title",
         "subtitle",
@@ -188,6 +197,11 @@ def _validate_meeting_identity_v1_raw(raw: Mapping[str, Any]) -> None:
     ):
         if field_name in meeting and not isinstance(meeting[field_name], str):
             raise ContractError(f"$.meeting.{field_name} must be a string")
+    if "year" in meeting and (
+        type(meeting["year"]) is not int
+        or not 1900 <= meeting["year"] <= 2099
+    ):
+        raise ContractError("$.meeting.year must be an integer from 1900 to 2099")
     if "brand_profile" in meeting:
         brand_profile = meeting["brand_profile"]
         if not isinstance(brand_profile, str):
@@ -396,6 +410,32 @@ def _text(value: Any) -> str:
     return "" if value is None else str(value).strip()
 
 
+def _meeting_year_and_title(meeting: Mapping[str, Any]) -> tuple[int | None, str]:
+    title = _text(meeting.get("title"))
+    explicit = meeting.get("year")
+    if explicit is None:
+        year = None
+    else:
+        if type(explicit) is not int or not 1900 <= explicit <= 2099:
+            raise ContractError("$.meeting.year must be an integer from 1900 to 2099")
+        year = explicit
+
+    prefix = _YEAR_TITLE_RE.fullmatch(title)
+    if prefix is not None and prefix.group("title")[0] in "./·-":
+        raise ContractError("$.meeting.title has a malformed year prefix")
+    if prefix is None and (
+        re.match(r"^[0-9]{1,3}年", title)
+        or re.match(r"^[0-9]{4}", title)
+    ):
+        raise ContractError("$.meeting.title has a malformed year prefix")
+    if year is None or prefix is None:
+        return year, title
+    prefix_year = int(prefix.group("year"))
+    if prefix_year != year:
+        raise ContractError("$.meeting.year conflicts with $.meeting.title")
+    return year, prefix.group("title")
+
+
 def _list(value: Any) -> tuple[str, ...]:
     if value is None:
         return ()
@@ -583,11 +623,15 @@ def _identity_visible_fact_paths(raw: Mapping[str, Any]) -> tuple[str, ...]:
             "date_location",
             "speaker",
             "department",
+            "year",
             "classification",
             "confidentiality",
         ):
             value = meeting.get(field)
-            if isinstance(value, str) and _text(value):
+            if (
+                (isinstance(value, str) and _text(value))
+                or (field == "year" and type(value) is int)
+            ):
                 paths.append(f"meeting.{field}")
     report = raw.get("report")
     if isinstance(report, Mapping):
@@ -642,6 +686,7 @@ def _identity_source_visibility_inputs(
 ) -> tuple[tuple[str, str], ...]:
     inputs: list[tuple[str, str]] = []
     meeting = raw["meeting"]
+    normalized_year, normalized_title = _meeting_year_and_title(meeting)
     for field in (
         "title",
         "subtitle",
@@ -650,10 +695,17 @@ def _identity_source_visibility_inputs(
         "date_location",
         "speaker",
         "department",
+        "year",
         "classification",
         "confidentiality",
     ):
-        inputs.append((f"meeting.{field}", _text(meeting.get(field))))
+        if field == "title":
+            value = normalized_title
+        elif field == "year":
+            value = _text(normalized_year)
+        else:
+            value = _text(meeting.get(field))
+        inputs.append((f"meeting.{field}", value))
     report = raw.get("report", {})
     for field in ("purpose", "summary"):
         inputs.append((f"report.{field}", _text(report.get(field))))
@@ -706,6 +758,7 @@ def _expected_visible_source_paths(model: MeetingModel) -> tuple[str, ...]:
         "date_location",
         "speaker",
         "department",
+        "year",
         "classification",
         "confidentiality",
     ):
@@ -766,6 +819,7 @@ def _validate_source_visibility_projection(model: MeetingModel) -> None:
             "date_location",
             "speaker",
             "department",
+            "year",
             "classification",
             "confidentiality",
         )
@@ -800,6 +854,13 @@ def _validate_source_visibility_projection(model: MeetingModel) -> None:
         for field, expected in meeting_expectations.items()
     ):
         raise ContractError("source_visibility_inputs meeting projection drift")
+    expected_year = (
+        int(values["meeting.year"])
+        if values["meeting.year"]
+        else None
+    )
+    if model.metadata.get("year") != expected_year:
+        raise ContractError("source_visibility_inputs meeting year projection drift")
     classification, _ = normalize_classification(
         {
             key: values[f"meeting.{key}"]
@@ -941,6 +1002,7 @@ def _normalize_meeting_identity_v1(
     meeting_raw = _require_mapping(raw["meeting"], "$.meeting")
     report_raw = _require_mapping(raw.get("report", {}), "$.report")
     closing_raw = _require_mapping(raw.get("closing", {}), "$.closing")
+    year, title = _meeting_year_and_title(meeting_raw)
     metadata, classification_report = normalize_classification(
         {
             key: meeting_raw.get(key)
@@ -951,9 +1013,10 @@ def _normalize_meeting_identity_v1(
     brand = resolve_brand(str(metadata.get("brand_profile") or "") or None)
     metadata["brand_profile"] = brand.id
     metadata["deck_id"] = meeting_raw["deck_id"]
+    metadata["year"] = year
     issues.extend(classification_report.issues)
     meeting = MeetingInfo(
-        title=_text(meeting_raw.get("title")) or "金蝶会议汇报",
+        title=title or "金蝶会议汇报",
         subtitle=_text(meeting_raw.get("subtitle")) or "会议汇报",
         group=_text(meeting_raw.get("group")),
         edition=_text(meeting_raw.get("edition")),
@@ -1237,6 +1300,7 @@ def normalize_meeting(
     meeting_raw = _mapping(raw.get("meeting"), "meeting", issues)
     report_raw = _mapping(raw.get("report"), "report", issues)
     closing_raw = _mapping(raw.get("closing"), "closing", issues)
+    year, title = _meeting_year_and_title(meeting_raw)
     metadata, classification_report = normalize_classification(
         {
             key: meeting_raw.get(key)
@@ -1246,9 +1310,9 @@ def normalize_meeting(
     )
     brand = resolve_brand(str(metadata.get("brand_profile") or "") or None)
     metadata["brand_profile"] = brand.id
+    metadata["year"] = year
     issues.extend(classification_report.issues)
 
-    title = _text(meeting_raw.get("title"))
     group = _text(meeting_raw.get("group"))
     if not title:
         issues.append(

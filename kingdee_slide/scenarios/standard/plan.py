@@ -494,10 +494,7 @@ def _plan_standard_structured(model: StandardModel) -> KingdeeDeck:
     add(
         "sys.closing",
         "closing",
-        str(model.closing.get("title", "谢谢")),
-        subtitle=str(model.closing.get("subtitle", "")),
-        notes=str(model.closing.get("notes", "")),
-        source_refs=tuple(model.closing.get("source_refs", ())),
+        "谢谢",
     )
     if model.legal:
         add("sys.legal", "legal", "法律声明")
@@ -627,10 +624,7 @@ def plan_standard(model: StandardModel) -> KingdeeDeck:
                     )
     add(
         "closing",
-        str(model.closing.get("title", "谢谢")),
-        subtitle=str(model.closing.get("subtitle", "")),
-        notes=str(model.closing.get("notes", "")),
-        source_refs=tuple(model.closing.get("source_refs", ())),
+        "谢谢",
     )
     if model.legal:
         add("legal", "法律声明")

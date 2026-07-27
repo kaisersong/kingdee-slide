@@ -505,11 +505,15 @@ def _validate_standard_artifact_content(
         scenario=STANDARD_SCENARIO,
         model=model,
     )
-    if body.get("data-deck-sha256") != validated.digest:
+    expected_html = render_deck(validated)
+    expected_body = BeautifulSoup(expected_html, "html.parser").body
+    if expected_body is None or body.get(
+        "data-deck-sha256"
+    ) != expected_body.get("data-deck-sha256"):
         raise ValueError(
             "standard artifact content digest does not match the input"
         )
-    if render_deck(validated) != html_text:
+    if expected_html != html_text:
         raise ValueError(
             "standard artifact content does not match the planned render"
         )

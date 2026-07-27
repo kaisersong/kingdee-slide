@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
-from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -653,6 +652,17 @@ def _meeting_raw(**meeting_overrides) -> dict[str, object]:
         "subtitle": "经营复盘",
         "group": "第一组",
     }
+    meeting.update(meeting_overrides)
+    return {
+        "meeting": meeting,
+        "topics": [
+            {
+                "title": "议题一",
+                "question": "如何推进增长？",
+                "recommendations": ["聚焦客户价值"],
+            }
+        ],
+    }
 
 
 def test_registered_schemas_close_meeting_year_and_standard_closing():
@@ -676,17 +686,6 @@ def test_registered_schemas_close_meeting_year_and_standard_closing():
         "type": "object",
         "maxProperties": 0,
         "additionalProperties": False,
-    }
-    meeting.update(meeting_overrides)
-    return {
-        "meeting": meeting,
-        "topics": [
-            {
-                "title": "议题一",
-                "question": "如何推进增长？",
-                "recommendations": ["聚焦客户价值"],
-            }
-        ],
     }
 
 

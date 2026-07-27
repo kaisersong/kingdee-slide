@@ -92,6 +92,10 @@ def _validate_standard_identity_v1_raw(raw: Mapping[str, Any]) -> None:
         return seed
 
     metadata = _require_raw_mapping(raw.get("metadata"), "$.metadata")
+    if "classification" in metadata and "confidentiality" in metadata:
+        raise ContractError(
+            "$.metadata identity-v1 cannot contain both classification and confidentiality"
+        )
     register(metadata.get("deck_id"), "$.metadata.deck_id")
     sections = _require_raw_list(raw.get("sections"), "$.sections")
     for section_index, raw_section_value in enumerate(sections):
@@ -476,6 +480,9 @@ def normalize_standard(
     identity_version = parse_identity_capability(raw, path="$")
     if identity_version == 1:
         _validate_standard_identity_v1_raw(raw)
+    closing = raw.get("closing", {})
+    if not isinstance(closing, Mapping) or closing:
+        raise ContractError("standard closing must be absent or an empty object")
     metadata, classification_report = normalize_classification(
         dict(raw.get("metadata", {}))
     )
@@ -554,7 +561,7 @@ def normalize_standard(
     return StandardModel(
         metadata=metadata,
         sections=normalized_sections,
-        closing=dict(raw.get("closing", {})),
+        closing={},
         legal=legal,
         source_trace=tuple(trace for trace, _ in normalized_traces),
         normalization_report=classification_report.merge(identity_report),

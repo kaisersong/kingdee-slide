@@ -19,6 +19,11 @@
         "group": {"type": "string"},
         "edition": {"type": "string"},
         "date_location": {"type": "string"},
+        "year": {
+          "type": "integer",
+          "minimum": 1900,
+          "maximum": 2099
+        },
         "speaker": {"type": "string"},
         "department": {"type": "string"},
         "deck_id": {"type": "string", "minLength": 1},

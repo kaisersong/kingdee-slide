@@ -770,11 +770,25 @@ def validate_standard(
         (slide for slide in reversed(deck.slides) if slide.role == "closing"),
         None,
     )
-    if closing is not None and closing.components:
+    if model is not None and model.closing != {}:
         issues.append(
             Issue(
-                "standard_closing_components",
-                "standard closing must have no components",
+                "standard_closing_model",
+                "standard normalized closing must be an empty object",
+            )
+        )
+    if closing is not None and (
+        closing.title != "谢谢"
+        or closing.subtitle
+        or closing.notes
+        or closing.source_refs
+        or closing.components
+        or closing.layout
+    ):
+        issues.append(
+            Issue(
+                "standard_closing_template",
+                "standard closing must equal the locked template",
             )
         )
     legal = [slide for slide in deck.slides if slide.role == "legal"]

@@ -1,5 +1,6 @@
 meeting:
   title: 2026年金蝶中期经营大会
+  year: 2026
   subtitle: 经营中心报告分组讨论
   group: 第3组
   date_location: 2026.07.10-12 中国·深圳
@@ -37,6 +38,12 @@ topics:
 closing:
   summary: 三个议题的共同点是把总部策略翻译成一线可理解、可复制的打法，并在会上形成清晰共识。
 source_trace:
+  - id: meeting-year
+    field_path: meeting.year
+    source_excerpt: "2026"
+    transform: copy
+    verified: true
+    missing: false
   - id: meeting-title
     field_path: meeting.title
     source_excerpt: 2026年金蝶中期经营大会

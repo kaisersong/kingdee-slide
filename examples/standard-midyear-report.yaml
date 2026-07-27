@@ -93,10 +93,6 @@ sections:
                 - title: 交付
                   text: 复用验证方法
 
-closing:
-  title: 谢谢
-  subtitle: 共创 AI 原生管理新世界
-
 source_trace:
   - id: std-results-title
     field_path: sections[0].slides[0].title

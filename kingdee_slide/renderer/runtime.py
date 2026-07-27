@@ -269,7 +269,9 @@ function saveFile() {
   const clone = document.documentElement.cloneNode(true);
   const clonedBody = clone.querySelector('body');
   clonedBody.classList.remove('editing', 'presenting', 'present-controls-visible');
-  clonedBody.setAttribute('data-source-trace-status', 'edited-unvalidated');
+  clonedBody.dataset.editorState = 'validation-required';
+  clonedBody.dataset.sourceTraceStatus = 'unverified';
+  clonedBody.removeAttribute('data-deck-sha256');
   clonedBody.setAttribute('data-source-trace-coverage', 'partial');
   clonedBody.setAttribute('data-source-fact-assurance', 'unverified');
   clone.querySelector('.deck-stage').style.removeProperty('transform');

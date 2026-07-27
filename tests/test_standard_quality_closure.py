@@ -420,8 +420,7 @@ def test_rendered_source_never_claims_primary_source_verification() -> None:
 
     assert 'data-source-trace-coverage="complete"' in html
     assert 'data-source-fact-assurance="rendered-source"' in html
-    assert 'data-source-trace-status="complete"' in html
-    assert 'data-source-trace-status="verified"' not in html
+    assert 'data-source-trace-status="verified"' in html
     assert 'data-source-fact-assurance="primary-source-verified"' not in html
 
 

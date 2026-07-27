@@ -634,7 +634,6 @@ def test_meeting_v1_condense_trace_remains_a_legal_legacy_alias():
 def test_meeting_v1_strict_trace_covers_visible_leaves_not_identity_or_empty_lists():
     raw = identity_input()
     raw["meeting"]["classification"] = "04-internal"
-    raw["meeting"]["confidentiality"] = "内部"
     raw["topics"][0]["risks"] = [{"id": "risk-unrequested", "text": "未授权风险"}]
     raw["source_trace"] = [
         {
@@ -660,7 +659,6 @@ def test_meeting_v1_strict_trace_covers_visible_leaves_not_identity_or_empty_lis
                 "meeting.subtitle",
                 "meeting.group",
                 "meeting.classification",
-                "meeting.confidentiality",
                 "report.purpose",
                 "topics[0].title",
                 "topics[0].question",
@@ -684,16 +682,9 @@ def test_meeting_v1_strict_trace_covers_visible_leaves_not_identity_or_empty_lis
         for trace in model.source_trace
         if trace.field_path == "meeting.classification"
     )
-    confidentiality_trace = next(
-        trace.id
-        for trace in model.source_trace
-        if trace.field_path == "meeting.confidentiality"
-    )
-
     assert model.normalization_report.ok
     assert purpose_trace in cover.source_refs
     assert classification_trace in cover.source_refs
-    assert confidentiality_trace in cover.source_refs
 
     raw["source_trace"] = [
         trace
@@ -1153,24 +1144,13 @@ def test_meeting_strict_trace_uses_normalized_closing_fallback_and_owner():
         ("report", "purpose", "report.purpose", "cover"),
         ("topic", "question", "topics[0].question", "content"),
         ("topic", "title", "topics[0].title", "content"),
-        (
-            "meeting",
-            "confidentiality",
-            "meeting.confidentiality",
-            "cover",
-        ),
     ],
 )
 def test_meeting_structured_owner_ignores_normalized_away_trace(
     container, field, field_path, owner_role
 ):
     raw = identity_input()
-    raw["meeting"].update(
-        {
-            "classification": "04-internal",
-            "confidentiality": "内部",
-        }
-    )
+    raw["meeting"]["classification"] = "04-internal"
     target = raw["topics"][0] if container == "topic" else raw[container]
     target[field] = " \t "
     visible_paths = (
@@ -1178,7 +1158,6 @@ def test_meeting_structured_owner_ignores_normalized_away_trace(
         "meeting.subtitle",
         "meeting.group",
         "meeting.classification",
-        "meeting.confidentiality",
         "report.purpose",
         "report.summary",
         "topics[0].title",

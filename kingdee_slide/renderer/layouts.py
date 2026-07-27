@@ -39,26 +39,10 @@ def _footer(
     )
 
 
-_LEADING_YEAR = re.compile(r"^\s*((?:19|20)\d{2})(?!\d)\s*(?:年(?:度)?)?\s*")
-_ANY_YEAR = re.compile(r"(?<!\d)((?:19|20)\d{2})(?!\d)")
-
-
 def _meeting_title_parts(title: str, metadata: dict[str, object]) -> tuple[str, str]:
-    prefix = _LEADING_YEAR.match(title)
-    prefix_year = prefix.group(1) if prefix else ""
     explicit = str(metadata.get("year") or "").strip()
     explicit_year = explicit if re.fullmatch(r"(?:19|20)\d{2}", explicit) else ""
-    date_match = _ANY_YEAR.search(str(metadata.get("date_location") or ""))
-    year = explicit_year or prefix_year or (date_match.group(1) if date_match else "")
-
-    if explicit_year and prefix_year and explicit_year != prefix_year:
-        return "", title
-    if prefix and prefix_year == year:
-        remaining = title[prefix.end() :].strip()
-        if remaining:
-            return year, remaining
-        return "", title
-    return year, title
+    return explicit_year, title
 
 
 def _cover_identities(metadata: dict[str, object], fields: tuple[str, ...]) -> str:
@@ -132,7 +116,7 @@ def render_cover(
         f'aria-hidden="false"{_style_background(assets, background)}>'
         '<div class="slide-shell">'
         f'{content}<span class="cover-confidentiality" '
-        f'data-cover-field="confidentiality" data-type-role="footer">{classification}</span>'
+        f'data-cover-field="classification" data-type-role="footer">{classification}</span>'
         "</div></section>"
     )
 
@@ -257,7 +241,7 @@ def render_closing(
         if meeting
         else f'<img class="closing-wordmark" src="{assets.data_url(brand.assets["thanks"])}" alt="">'
     )
-    if not meeting and brand.id == "group-standard-2024":
+    if not meeting:
         return (
             f'<section id="{_escape(slide.id)}" class="slide closing" '
             f'data-role="closing" data-layout="closing" data-surface="dark" '
