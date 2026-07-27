@@ -14,6 +14,7 @@ import yaml
 from kingdee_slide.errors import ContractError
 from kingdee_slide.fragmentation import fragment_partitions_digest
 from kingdee_slide.ir import Component
+from kingdee_slide.media import canonical_bundle_id
 from kingdee_slide.scenarios.meeting_report import (
     MEETING_REPORT_SCENARIO,
     normalize_meeting,
@@ -226,7 +227,7 @@ def test_structured_component_admission_has_stable_simple_table_code():
 def test_compile_rejects_forged_private_media_manifest_authority(mutate):
     base = _validated_standard()
     digest = "a" * 64
-    manifest = {
+    manifest_core = {
         "schema_version": "1.0",
         "deck_file": "deck.html",
         "inline_image_max_bytes": 512 * 1024,
@@ -240,12 +241,13 @@ def test_compile_rejects_forged_private_media_manifest_authority(mutate):
                 "source_name": "forged.mp4",
             }
         ],
-        "bundle_id": "b-aaaaaaaaaaaa",
     }
+    bundle_id = canonical_bundle_id(manifest_core)
+    manifest = {**manifest_core, "bundle_id": bundle_id}
     metadata = {
         **base.deck.metadata,
-        "media_manifest": "./deck.assets/b-aaaaaaaaaaaa/media-manifest.json",
-        "media_bundle_id": "b-aaaaaaaaaaaa",
+        "media_manifest": f"./deck.assets/{bundle_id}/media-manifest.json",
+        "media_bundle_id": bundle_id,
         "media_deck_file": "deck.html",
         "_editor_media_manifest": manifest,
     }
@@ -264,11 +266,12 @@ def test_compile_rejects_forged_private_media_manifest_authority(mutate):
         _compiler().compile_editor_doc(forged, runtime_version="1.0.0")
 
 
-def test_compile_accepts_exact_sidecar_manifest_used_by_component():
+def test_compile_rejects_noncanonical_builder_manifest_drift():
     base = _validated_standard()
+    path_digest = "a" * 64
+    declared_digest = "b" * 64
     bundle_id = "b-aaaaaaaaaaaa"
-    digest = "a" * 64
-    media_url = f"./deck.assets/{bundle_id}/videos/{digest}.mp4"
+    media_url = f"./deck.assets/{bundle_id}/videos/{path_digest}.mp4"
     slides = list(base.deck.slides)
     slide_index = next(
         index for index, slide in enumerate(slides) if slide.id == "slide-actions"
@@ -289,6 +292,53 @@ def test_compile_accepts_exact_sidecar_manifest_used_by_component():
         "assets": [
             {
                 "role": "video",
+                "path": f"videos/{path_digest}.mp4",
+                "mime_type": "video/webm",
+                "byte_size": 24,
+                "sha256": declared_digest,
+                "source_name": "../forged.mp4",
+            }
+        ],
+        "bundle_id": bundle_id,
+    }
+    validated = validate_deck_or_raise(
+        replace(
+            base.deck,
+            slides=tuple(slides),
+            metadata={
+                **base.deck.metadata,
+                "media_manifest": (
+                    f"./deck.assets/{bundle_id}/media-manifest.json"
+                ),
+                "media_bundle_id": bundle_id,
+                "media_deck_file": "deck.html",
+                "_editor_media_manifest": manifest,
+            },
+        ),
+        scenario=STANDARD_SCENARIO,
+        model=None,
+    )
+
+    with pytest.raises(
+        ContractError,
+        match="canonical|bundle|manifest|digest|MIME|source",
+    ):
+        _compiler().compile_editor_doc(
+            validated,
+            runtime_version="1.0.0",
+        )
+
+
+def test_compile_accepts_exact_sidecar_manifest_used_by_component():
+    base = _validated_standard()
+    digest = "a" * 64
+    manifest_core = {
+        "schema_version": "1.0",
+        "deck_file": "deck.html",
+        "inline_image_max_bytes": 512 * 1024,
+        "assets": [
+            {
+                "role": "video",
                 "path": f"videos/{digest}.mp4",
                 "mime_type": "video/mp4",
                 "byte_size": 24,
@@ -296,8 +346,23 @@ def test_compile_accepts_exact_sidecar_manifest_used_by_component():
                 "source_name": "demo.mp4",
             }
         ],
-        "bundle_id": bundle_id,
     }
+    bundle_id = canonical_bundle_id(manifest_core)
+    media_url = f"./deck.assets/{bundle_id}/videos/{digest}.mp4"
+    slides = list(base.deck.slides)
+    slide_index = next(
+        index for index, slide in enumerate(slides) if slide.id == "slide-actions"
+    )
+    slide = slides[slide_index]
+    components = list(slide.components)
+    components[0] = Component(
+        id=components[0].id,
+        kind="video",
+        data={"src": media_url, "alt": "产品演示"},
+        source_refs=components[0].source_refs,
+    )
+    slides[slide_index] = replace(slide, components=tuple(components))
+    manifest = {**manifest_core, "bundle_id": bundle_id}
     deck = replace(
         base.deck,
         slides=tuple(slides),
@@ -431,9 +496,32 @@ def test_compile_maps_inline_image_hash_and_decoded_size_exactly():
 
 def test_compile_maps_video_poster_sidecars_and_inline_captions_exactly():
     base = _validated_standard()
-    bundle_id = "b-aaaaaaaaaaaa"
     video_digest = "a" * 64
     poster_digest = "b" * 64
+    manifest_core = {
+        "schema_version": "1.0",
+        "deck_file": "deck.html",
+        "inline_image_max_bytes": 512 * 1024,
+        "assets": [
+            {
+                "role": "video",
+                "path": f"videos/{video_digest}.mp4",
+                "mime_type": "video/mp4",
+                "byte_size": 24,
+                "sha256": video_digest,
+                "source_name": "demo.mp4",
+            },
+            {
+                "role": "poster",
+                "path": f"posters/{poster_digest}.png",
+                "mime_type": "image/png",
+                "byte_size": 12,
+                "sha256": poster_digest,
+                "source_name": "poster.png",
+            },
+        ],
+    }
+    bundle_id = canonical_bundle_id(manifest_core)
     base_path = f"./deck.assets/{bundle_id}"
     video_url = f"{base_path}/videos/{video_digest}.mp4"
     poster_url = f"{base_path}/posters/{poster_digest}.png"
@@ -459,30 +547,7 @@ def test_compile_maps_video_poster_sidecars_and_inline_captions_exactly():
         source_refs=components[0].source_refs,
     )
     slides[slide_index] = replace(slide, components=tuple(components))
-    manifest = {
-        "schema_version": "1.0",
-        "deck_file": "deck.html",
-        "inline_image_max_bytes": 512 * 1024,
-        "assets": [
-            {
-                "role": "video",
-                "path": f"videos/{video_digest}.mp4",
-                "mime_type": "video/mp4",
-                "byte_size": 24,
-                "sha256": video_digest,
-                "source_name": "demo.mp4",
-            },
-            {
-                "role": "poster",
-                "path": f"posters/{poster_digest}.png",
-                "mime_type": "image/png",
-                "byte_size": 12,
-                "sha256": poster_digest,
-                "source_name": "poster.png",
-            },
-        ],
-        "bundle_id": bundle_id,
-    }
+    manifest = {**manifest_core, "bundle_id": bundle_id}
     validated = validate_deck_or_raise(
         replace(
             base.deck,
