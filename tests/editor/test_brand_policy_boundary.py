@@ -4,6 +4,7 @@ import copy
 import hashlib
 import inspect
 import json
+import typing
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
@@ -242,6 +243,50 @@ def test_direct_editor_policy_input_rejects_self_signed_forged_owner_value(
 
     with pytest.raises(ContractError, match=owner):
         EditorPolicyInput(**wire)
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+@pytest.mark.parametrize(
+    ("owner", "path", "replacement_kind"),
+    [
+        ("brand_contract", ("typeScale", "cover_min"), "float"),
+        ("normative_page_rules", ("version",), "bool"),
+        ("media_rules", ("version",), "bool"),
+        ("brand_asset_manifest", ("base", "version"), "bool"),
+    ],
+)
+def test_direct_editor_policy_input_rejects_python_equal_scalar_type_forgery(
+    profile: str,
+    owner: str,
+    path: tuple[str, ...],
+    replacement_kind: str,
+):
+    EditorPolicyInput, build, _, _ = _api()
+    wire = build(profile).to_dict()
+    value = wire[owner]["value"]
+    target = value
+    for segment in path[:-1]:
+        target = target[segment]
+    original = target[path[-1]]
+    replacement = float(original) if replacement_kind == "float" else bool(original)
+    assert target[path[-1]] == replacement
+    assert type(target[path[-1]]) is not type(replacement)
+    target[path[-1]] = replacement
+    wire[owner]["source"]["digest"] = (
+        "sha256:" + hashlib.sha256(canonical_json_bytes(value)).hexdigest()
+    )
+
+    with pytest.raises(ContractError, match=owner):
+        EditorPolicyInput(**wire)
+
+
+def test_public_classification_type_hints_are_runtime_resolvable():
+    from kingdee_slide.brand.classification import normalize_classification
+    from kingdee_slide.validation.issues import ValidationReport
+
+    return_type = typing.get_type_hints(normalize_classification)["return"]
+
+    assert ValidationReport in typing.get_args(return_type)
 
 
 @pytest.mark.parametrize("profile", PROFILES)

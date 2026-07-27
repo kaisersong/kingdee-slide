@@ -682,6 +682,44 @@ def test_all_migration_failures_are_nondisclosing_and_atomic(
     assert not missing.exists()
 
 
+def test_migration_raised_exception_channel_never_discloses_removed_copy(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+):
+    sentinel = "SENSITIVE-EXCEPTION-07da8776"
+    closing = (
+        '<section class="slide closing" data-role="closing" '
+        f'data-slide-title="{sentinel}" data-notes="{sentinel}-notes">'
+        '<div class="closing-content">'
+        f'<h2 class="closing-title">{sentinel}</h2>'
+        "</div></section>"
+    )
+    output = tmp_path / "existing.html"
+    output.write_text("keep-existing", encoding="utf-8")
+    before = output.read_bytes()
+    module = importlib.import_module("scripts.migrate_legacy_html")
+
+    def fail_replace(source: str, target: Path) -> None:
+        raise OSError("atomic replacement failed")
+
+    monkeypatch.setattr(module.os, "replace", fail_replace)
+
+    with pytest.raises(OSError) as caught:
+        migrate_legacy_file(
+            tmp_path / "input.html",
+            output,
+            html=_legacy_html(closing=closing),
+            confirm_remove_standard_closing_content=True,
+            executed_at=NOW,
+        )
+
+    captured = capsys.readouterr()
+    serialized = repr(caught.value) + captured.out + captured.err
+    assert sentinel not in serialized
+    assert output.read_bytes() == before
+
+
 def test_confirmed_standard_closing_migration_removes_copy_and_never_upgrades():
     sentinel = "SENSITIVE-CLOSING-d39c83a2"
     closing = (
@@ -846,6 +884,39 @@ def test_meeting_migration_rejects_present_whitespace_only_binding_atomically(
 
 
 @pytest.mark.parametrize(
+    "cover",
+    [
+        (
+            '<section class="slide cover" data-role="cover" '
+            'data-slide-title="2026年经营大会" data-notes="">'
+            '<h1 data-cover-field="title">'
+            '<span data-cover-field="year">2026</span>年经营大会</h1>'
+            '<p data-cover-field="date_location">2026.07 · 深圳</p>'
+            '<span data-cover-field="classification">'
+            "④ 内部公开 请勿外传</span></section>"
+        ),
+        (
+            '<section class="slide cover" data-role="cover" '
+            'data-slide-title="2026年经营大会" data-notes="">'
+            '<h1 data-cover-field="title">2026年经营大会</h1>'
+            '<p data-cover-field="date_location">'
+            '<span data-cover-field="year">2026</span>.07 · 深圳</p>'
+            '<span data-cover-field="classification">'
+            "④ 内部公开 请勿外传</span></section>"
+        ),
+    ],
+)
+def test_meeting_migration_rejects_nested_year_authority_binding(cover: str):
+    result = migrate_legacy_html_text(
+        _legacy_html(scenario="meeting-report", cover=cover),
+        executed_at=NOW,
+    )
+
+    assert not result.ok
+    assert result.html is None
+
+
+@pytest.mark.parametrize(
     ("year", "date", "title"),
     [
         ("2025", "2026.07 · 深圳", "2026年经营大会"),
@@ -908,6 +979,42 @@ def test_classification_alias_equal_normalizes_and_conflict_is_zero_output():
     assert not cover.select('[data-cover-field="confidentiality"]')
     assert not rejected.ok
     assert rejected.html is None
+
+
+@pytest.mark.parametrize(
+    "binding",
+    [
+        (
+            '<span data-cover-field="confidentiality">'
+            '<span data-cover-field="classification">'
+            "④ 内部公开 请勿外传"
+            "</span></span>"
+        ),
+        (
+            '<span data-cover-field="classification">'
+            '<span data-cover-field="confidentiality">'
+            "④ 内部公开 请勿外传"
+            "</span></span>"
+        ),
+    ],
+)
+def test_migration_rejects_nested_classification_authority_bindings(
+    binding: str,
+):
+    cover = (
+        '<section class="slide cover" data-role="cover" '
+        'data-slide-title="年度汇报" data-notes="">'
+        '<h1 data-cover-field="title">年度汇报</h1>'
+        f"{binding}</section>"
+    )
+
+    result = migrate_legacy_html_text(
+        _legacy_html(cover=cover),
+        executed_at=NOW,
+    )
+
+    assert not result.ok
+    assert result.html is None
 
 
 def test_public_classification_with_empty_display_label_is_migratable():
@@ -1263,3 +1370,83 @@ def test_standard_policy_rejects_a_missing_template_closing():
 
     assert not report.ok
     assert any("closing" in issue.code for issue in report.issues)
+
+
+@pytest.mark.parametrize("rogue", [False, True])
+@pytest.mark.parametrize("model_aware", [False, True])
+def test_standard_policy_rejects_duplicate_closing_pages(
+    rogue: bool,
+    model_aware: bool,
+):
+    model = normalize_standard(_complete_standard_input())
+    deck = plan_standard(model)
+    closing = next(slide for slide in deck.slides if slide.role == "closing")
+    duplicate = (
+        replace(
+            closing,
+            id="rogue-closing",
+            title="敏感伪造标题",
+            subtitle="敏感副标题",
+            notes="敏感备注",
+        )
+        if rogue
+        else replace(closing, id="duplicate-closing")
+    )
+    tampered = replace(
+        deck,
+        slides=deck.slides[:-1] + (duplicate, closing),
+    )
+
+    report = STANDARD_SCENARIO.validate(
+        model if model_aware else None,
+        tampered,
+    )
+
+    assert not report.ok
+    assert any("closing" in issue.code for issue in report.issues)
+
+
+@pytest.mark.parametrize(
+    "issue_code",
+    [
+        "standard_source_trace_missing",
+        "standard_source_trace_uncovered",
+        "standard_source_ref_missing",
+    ],
+)
+def test_standard_non_strict_source_issue_always_renders_ineligible_legacy(
+    issue_code: str,
+):
+    raw = _complete_standard_input()
+    slide = raw["sections"][0]["slides"][0]
+    if issue_code == "standard_source_trace_missing":
+        raw["source_trace"] = []
+        slide["source_refs"] = []
+        slide["intent"]["evidence_refs"] = []
+        for component in slide["components"]:
+            component["source_refs"] = []
+    elif issue_code == "standard_source_trace_uncovered":
+        raw["source_trace"][0]["field_path"] = (
+            "sections[0].slides[0].subtitle"
+        )
+        raw["source_trace"][0]["field_pointer"] = (
+            "/sections/0/slides/0/subtitle"
+        )
+    else:
+        slide["source_refs"] = []
+
+    model = normalize_standard(raw)
+    deck = plan_standard(model)
+    validated = validate_deck_or_raise(
+        deck,
+        scenario=STANDARD_SCENARIO,
+        model=model,
+    )
+    rendered = renderer_html.render_deck(validated)
+    body = BeautifulSoup(rendered, "html.parser").body
+
+    assert issue_code in validated.report.codes
+    assert body["data-editor-state"] == "validation-required"
+    assert body["data-source-trace-status"] == "unverified"
+    assert not body.has_attr("data-deck-sha256")
+    assert classify_legacy_html(rendered) == "legacy-v1-recognized-ineligible"
