@@ -18,6 +18,8 @@ description: Use when users request standard Kingdee/金蝶 business presentatio
 
 读取 `references/brand-standard.md` 和 `references/content-rules.md`，再只读取所选场景的 `references/standard.md` 或 `references/meeting-report.md`。材料包含图片、视频、海报或字幕时，还要读取 `references/media.md`。仅在新增场景时读取 `references/scenario-authoring.md`。
 
+**写 YAML/JSON 结构化输入之前，先读完 `references/content-rules.md` 开头的"写 YAML 前必查清单"**（组件字段名、字数上限、页数预算公式、布局与组件多样性规划）。这些规则对应的都是 strict 模式下的 fatal 检查，靠试错学习——写错字段名、超字数、超页数预算、连续同版式——每失败一轮就要重新走一次完整生成加四视口 Browser QA，成本远高于提前读完这份清单。
+
 ## 生成
 
 1. 从材料提取事实并写入 YAML 或 JSON；不得补造指标、结论、责任人、日期或会议共识。

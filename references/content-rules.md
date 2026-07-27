@@ -1,5 +1,55 @@
 # 内容与来源纪律
 
+## 写 YAML 前必查清单
+
+**先读完这份清单再动笔写结构化输入，不要靠 strict 生成报错来试错学习门禁**——每条规则都对应一个 fatal 检查，写错要重新走一次完整生成 + 四视口 Browser QA，单轮成本很高。
+
+### 组件字段名（照抄，不要按直觉猜）
+
+| kind | 必须字段 | 常见错误 |
+|---|---|---|
+| `statement` | `text`（可选 `emphasis`） | 不是 `body` |
+| `info-cards` | `items`（每项 `title` + `text`，可选 `description`） | 不是 `cards` |
+| `metrics` | `items`（每项 `value` + `label`） | — |
+| `bar-chart` | `items`（每项 `label`+`value`，可选 `display`），顶层还需 `source_refs` | — |
+| `donut-chart` | 同 `bar-chart`，可选 `total_label` | — |
+| `comparison` | `items`（每项 `title`+`text`） | — |
+| `process` | `steps`（每项 `title`+`text`） | 不是 `items` |
+| `timeline` | `items`（每项 `title`+`text`） | 不是 `steps`；和 `process` 恰好反过来 |
+| `matrix` | `items`/`rows`/`columns` | — |
+| `quote` | `text`（可选 `attribution`） | — |
+| `icon-grid` | `items`（每项 `icon`+`title`，`title` 去首尾空白后 ≤ 16 字符） | `icon` 必须是集团图标目录里的合法 id；这条 16 字符限制是 `icon-grid` 专属检查，和下面 `info-cards` 的字数上限是两套独立规则，不要混用 |
+| `icon-feature-list` | `items`（每项 `icon`+`title`+`text`） | `icon` 同上，且这三个字段全部必填 |
+| `simple-table` | `columns`+`rows` | — |
+| `image` | `asset`/`src`/`file` 三者恰好给一个 | — |
+| `video` | `file`（必填），可选 `poster_file`/`captions_file` | — |
+
+不确定就去看 `kingdee_slide/ir.py` 里的 `COMPONENT_FIELDS` 和 `kingdee_slide/scenarios/standard/schema.json`，这两处是唯一的字段真相来源，比记忆或猜测可靠。
+
+### 字数上限（超过直接 fatal，不是建议）
+
+- `statement.text` ≤ 70 个字符。
+- `info-cards` 每项 `title` ≤ 16 个字符。
+- `info-cards` 每项 `text`/`description` ≤ 60 个字符。
+- 计数规则（`_equivalent_text_length`）：去除全部空白字符后按字符数计数，中英文不区分权重，一个汉字和一个字母都算 1。
+- 超限不要硬编，先精简措辞；实在压不下去就拆页，不要指望"先生成再看报错再改"。
+
+### 页数预算：写 sections 前先算一遍
+
+总页数 = `1`（封面） + `1`（目录，仅当 `sections` 数量 ≥ 2 时才有） + `章节数`（每个 section 自动加 1 张分节页） + `内容页总数`（跨所有 section 累加，`_split_spec` 自动拆页后可能比你写的条目更多） + `1`（致谢） + `1`（法律声明，`group-standard-2024` 默认开启，除非显式 `legal: false`）。
+
+写完 `presentation_contract.target_slides` 之后，先用这个公式倒推草稿的章节数和每章内容页数，而不是先把材料全部塞进 sections 再让 strict 报 `slide_budget_exceeded`（超出 `target_slides + 2` 才会 fatal，但预留量很小）。如果确实需要超出，提前想好非空的 `long_deck_reason`，不要等报错才补。
+
+### 布局与组件多样性：写之前先规划序列，别写完再补救
+
+- **连续 3 张内容页不能是同一种版式骨架**：判定标准是 `(content-area 布局模式, 组件家族)`，不是组件 kind 是否字面相同——`info-cards`（wide）→`process`（wide）→`process`（wide）一样会触发 `repeated_component_signature`，因为三张都是"wide + 单组件、无对比"这同一个骨架。写 sections 前先在纸面上排一遍每张内容页的 `layout` 序列（`wide`/`two-column`/`grid`/...），确保任意连续 3 张不同时满足"同布局 + 单组件"。
+- **内容页 ≥ 8 张时，任何单一组件 kind 占比不能超过 60%**（`component_monoculture`）。规划阶段就混用 `info-cards`/`metrics`/`process`/`comparison`/`bar-chart` 等，不要图省事全用同一种。
+- 上面两条规则都只在内容页 ≥ 8 张时才启用检查（同一个阈值），短稿不受影响，但长稿几乎必然触发，规划时按此假设。
+
+### 无法靠读文档提前避免、只能靠浏览器渲染发现的问题
+
+- 中文标题末行只剩一个汉字（`cjk_heading_widow`）——语义分词换行在字符层面很难静态预测，写标题时尽量避免"办公室""选择权"这类完整词语被拆到两行，但最终仍需跑一次生成 + Browser QA 才能确认。这是唯一预期需要靠实际生成来验证、而非提前读文档就能完全避免的一类问题。
+
 ## 事实边界
 
 - 只使用用户材料和明确标注的示例数据，不推测真实指标、增长率、金额、责任人、日期、风险或会议决策。
