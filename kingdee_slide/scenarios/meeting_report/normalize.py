@@ -472,7 +472,17 @@ def _identity_visible_fact_paths(raw: Mapping[str, Any]) -> tuple[str, ...]:
     paths: list[str] = []
     meeting = raw.get("meeting")
     if isinstance(meeting, Mapping):
-        for field in ("title", "subtitle"):
+        for field in (
+            "title",
+            "subtitle",
+            "group",
+            "edition",
+            "date_location",
+            "speaker",
+            "department",
+            "classification",
+            "confidentiality",
+        ):
             value = meeting.get(field)
             if isinstance(value, str) and value:
                 paths.append(f"meeting.{field}")

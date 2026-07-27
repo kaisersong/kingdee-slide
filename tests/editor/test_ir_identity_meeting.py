@@ -454,6 +454,7 @@ def test_meeting_v1_strict_trace_covers_visible_leaves_not_identity_or_empty_lis
             (
                 "meeting.title",
                 "meeting.subtitle",
+                "meeting.group",
                 "topics[0].title",
                 "topics[0].question",
                 "topics[0].stance",
