@@ -17,6 +17,7 @@ FIXTURES = Path(__file__).with_name("fixtures")
 EDITOR_DIR = Path(__file__).parents[2] / "kingdee_slide" / "editor"
 PRODUCTION_POLICY = EDITOR_DIR / "policy-v1.json"
 PRODUCTION_SNAPSHOT = EDITOR_DIR / "editor-snapshot-contract-v1.json"
+PRODUCTION_EXPORT_REGISTRY = EDITOR_DIR / "export-eligibility-registry-v1.json"
 TEST_BRAND = FIXTURES / "test-only-brand-contract-v1.json"
 TEST_POLICY = FIXTURES / "test-only-policy-v1.json"
 TEST_SNAPSHOT = FIXTURES / "test-only-snapshot-contract-v1.json"
@@ -35,6 +36,45 @@ POLICY_DIGEST_FIELDS = (
     "policyRules",
     "slideTextPolicyRefs",
     "snapshotContractDigest",
+)
+AUTHORITY_FIELDS = (
+    "schemaVersion",
+    "policyVersion",
+    "runtimeVersion",
+    "brandProfile",
+    "scenario",
+    "brandContractDigest",
+)
+PRODUCTION_COMPONENT_TYPES = (
+    "statement",
+    "bullet-list",
+    "info-cards",
+    "metrics",
+    "bar-chart",
+    "donut-chart",
+    "comparison",
+    "process",
+    "timeline",
+    "matrix",
+    "quote",
+    "image",
+    "video",
+    "icon-grid",
+    "icon-feature-list",
+)
+PRODUCTION_SLIDE_ROLES = (
+    "cover",
+    "agenda",
+    "section",
+    "content",
+    "closing",
+    "legal",
+)
+PRODUCTION_TUPLES = (
+    ("kingdee-standard-v1", "standard"),
+    ("kingdee-standard-v1", "meeting-report"),
+    ("group-standard-2024", "standard"),
+    ("group-standard-2024", "meeting-report"),
 )
 
 
@@ -156,6 +196,99 @@ def _repin_registry_to_snapshot(
                 if field != "entryDigest"
             }
         )
+
+
+def _export_registry_digest(registry: dict[str, Any]) -> str:
+    return _digest(
+        {
+            field: value
+            for field, value in registry.items()
+            if field != "registryDigest"
+        }
+    )
+
+
+def _write_complete_authority(
+    tmp_path: Path,
+    registry: dict[str, Any],
+    snapshot: dict[str, Any],
+    export_registry: dict[str, Any],
+) -> tuple[Path, Path, Path]:
+    policy_path, snapshot_path = _write_authority(tmp_path, registry, snapshot)
+    export_path = tmp_path / "export-eligibility-registry-v1.json"
+    export_path.write_text(
+        json.dumps(export_registry, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    return policy_path, snapshot_path, export_path
+
+
+def _load_mutated_complete_authority(
+    tmp_path: Path,
+    *,
+    registry: dict[str, Any] | None = None,
+    snapshot: dict[str, Any] | None = None,
+    export_registry: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    paths = _write_complete_authority(
+        tmp_path,
+        copy.deepcopy(
+            _read_json(PRODUCTION_POLICY) if registry is None else registry
+        ),
+        copy.deepcopy(
+            _read_json(PRODUCTION_SNAPSHOT) if snapshot is None else snapshot
+        ),
+        copy.deepcopy(
+            _read_json(PRODUCTION_EXPORT_REGISTRY)
+            if export_registry is None
+            else export_registry
+        ),
+    )
+    return _api("_load_complete_editor_authority")(*paths)
+
+
+def _repin_complete_authority(
+    registry: dict[str, Any],
+    snapshot: dict[str, Any],
+    export_registry: dict[str, Any],
+    *,
+    sync_export_authorities: bool = True,
+) -> None:
+    _repin_registry_to_snapshot(registry, snapshot)
+    export_registry["snapshotContractDigest"] = registry["snapshotContractDigest"]
+    if sync_export_authorities:
+        export_registry["authorities"] = [
+            {
+                field: copy.deepcopy(entry[field])
+                for field in AUTHORITY_FIELDS
+            }
+            | {"policyRef": copy.deepcopy(entry["policyRef"])}
+            for entry in registry["entries"]
+        ]
+    export_registry["registryDigest"] = _export_registry_digest(export_registry)
+
+
+def _production_document(
+    entry: dict[str, Any],
+) -> dict[str, Any]:
+    document = _fixture()
+    for field in (
+        "schemaVersion",
+        "policyVersion",
+        "runtimeVersion",
+        "brandProfile",
+        "brandContractDigest",
+        "scenario",
+    ):
+        document[field] = copy.deepcopy(entry[field])
+    document["policyRef"] = copy.deepcopy(entry["policyRef"])
+    if entry["scenario"] == "meeting-report":
+        document["metadata"]["year"] = 2026
+    from kingdee_slide.editor.hashes import document_hash
+
+    document["documentHash"] = document_hash(document)
+    document["provenance"]["lastVerifiedDocumentHash"] = document["documentHash"]
+    return document
 
 
 def test_test_only_registry_exactly_resolves_the_frozen_document_tuple():
@@ -560,30 +693,63 @@ def test_policy_registry_is_not_a_decorative_json_file(tmp_path: Path):
         _load_mutated_authority(tmp_path, registry=registry)
 
 
-def test_task3a_production_policy_entries_are_literal_empty():
+def test_task3b_production_authorities_are_nonempty_and_exactly_projected():
     registry = _read_json(PRODUCTION_POLICY)
-    assert registry["entries"] == [], (
-        "Task 3A production policy authority must remain inert until Task 3B"
+    snapshot = _read_json(PRODUCTION_SNAPSHOT)
+    assert PRODUCTION_EXPORT_REGISTRY.exists()
+    export_registry = _read_json(PRODUCTION_EXPORT_REGISTRY)
+
+    expected_five = [
+        (1, 1, "1.0.0", brand_profile, scenario)
+        for brand_profile, scenario in PRODUCTION_TUPLES
+    ]
+    policy_five = [
+        tuple(entry[field] for field in PROJECTION_FIELDS)
+        for entry in registry["entries"]
+    ]
+    snapshot_five = [
+        tuple(combination[field] for field in PROJECTION_FIELDS)
+        for combination in snapshot["supportedCombinations"]
+    ]
+    export_five = [
+        tuple(authority[field] for field in PROJECTION_FIELDS)
+        for authority in export_registry["authorities"]
+    ]
+    assert policy_five == expected_five
+    assert snapshot_five == expected_five
+    assert export_five == expected_five
+    assert len(set(policy_five)) == len(expected_five)
+    assert len(set(snapshot_five)) == len(expected_five)
+    assert len(set(export_five)) == len(expected_five)
+
+    policy_full = [
+        tuple(entry[field] for field in AUTHORITY_FIELDS)
+        + (entry["policyRef"]["id"], entry["policyRef"]["digest"])
+        for entry in registry["entries"]
+    ]
+    export_full = [
+        tuple(authority[field] for field in AUTHORITY_FIELDS)
+        + (authority["policyRef"]["id"], authority["policyRef"]["digest"])
+        for authority in export_registry["authorities"]
+    ]
+    assert export_full == policy_full
+    assert export_registry["registryDigest"] == _export_registry_digest(
+        export_registry
     )
 
 
-def test_task3a_production_snapshot_combinations_are_literal_empty():
-    snapshot = _read_json(PRODUCTION_SNAPSHOT)
-    assert snapshot["supportedCombinations"] == [], (
-        "Task 3A production snapshot authority must not activate a tuple"
-    )
-
-
-def test_task3a_production_registry_top_level_pins_the_whole_snapshot_contract():
+def test_task3b_production_registry_top_level_pins_the_whole_snapshot_contract():
     registry = _read_json(PRODUCTION_POLICY)
     snapshot = _read_json(PRODUCTION_SNAPSHOT)
+    export_registry = _read_json(PRODUCTION_EXPORT_REGISTRY)
     assert "snapshotContractDigest" in registry, (
         "policy registry must carry the top-level snapshot authority pin"
     )
     assert registry["snapshotContractDigest"] == _digest(snapshot)
+    assert export_registry["snapshotContractDigest"] == _digest(snapshot)
 
 
-def test_task3a_production_authority_contains_no_placeholder_or_test_tuple():
+def test_task3b_production_authority_contains_no_placeholder_or_test_tuple():
     authority_text = "\n".join(
         path.read_text(encoding="utf-8")
         for path in sorted(EDITOR_DIR.rglob("*"))
@@ -598,16 +764,152 @@ def test_task3a_production_authority_contains_no_placeholder_or_test_tuple():
     assert "test-only-editor-policy-v1" not in authority_text
 
 
-def test_public_production_loaders_successfully_load_inert_authority():
+def test_public_production_loaders_successfully_load_complete_authority():
     registry = _api("load_editor_policy_registry")()
     snapshot = _api("load_snapshot_contract")()
+    export_registry = _api("load_export_eligibility_registry")()
 
     assert registry["registryVersion"] == 1
-    assert registry["entries"] == []
+    assert len(registry["entries"]) == 4
     assert registry["snapshotContractDigest"] == _digest(snapshot)
     assert snapshot["contractVersion"] == 1
-    assert snapshot["supportedCombinations"] == []
+    assert len(snapshot["supportedCombinations"]) == 4
     assert snapshot["goldenVectors"]
+    assert export_registry["registryVersion"] == 1
+    assert len(export_registry["authorities"]) == 4
+    assert export_registry["registryDigest"] == _export_registry_digest(
+        export_registry
+    )
+
+
+def test_production_policy_payload_is_the_exact_approved_v1_contract():
+    registry = _api("load_editor_policy_registry")()
+    expected_slide_refs = [
+        item
+        for role in PRODUCTION_SLIDE_ROLES
+        for item in (f"{role}-title", f"{role}-subtitle")
+    ]
+    expected_component_refs = [
+        f"{component_type}-data-v1"
+        for component_type in PRODUCTION_COMPONENT_TYPES
+    ]
+    expected_component_levels = {
+        **{
+            f"{component_type}-data-v1": "constrained"
+            for component_type in ("statement", "bullet-list", "info-cards")
+        },
+        **{
+            f"{component_type}-data-v1": "data-only"
+            for component_type in ("metrics", "bar-chart", "donut-chart")
+        },
+        **{
+            f"{component_type}-data-v1": "agent-only"
+            for component_type in PRODUCTION_COMPONENT_TYPES[6:]
+        },
+    }
+    for entry in registry["entries"]:
+        assert entry["permissionLevels"] == [
+            "locked",
+            "constrained",
+            "data-only",
+            "agent-only",
+        ]
+        assert entry["allowedComponentTypes"] == list(PRODUCTION_COMPONENT_TYPES)
+        assert entry["allowedPolicyRefs"] == (
+            expected_slide_refs + expected_component_refs
+        )
+        assert entry["componentPolicyRefs"] == {
+            component_type: f"{component_type}-data-v1"
+            for component_type in PRODUCTION_COMPONENT_TYPES
+        }
+        assert entry["slideTextPolicyRefs"] == {
+            role: {
+                "title": f"{role}-title",
+                "subtitle": f"{role}-subtitle",
+            }
+            for role in PRODUCTION_SLIDE_ROLES
+        }
+        assert {
+            policy_ref: rule["level"]
+            for policy_ref, rule in entry["policyRules"].items()
+            if policy_ref in expected_component_levels
+        } == expected_component_levels
+        expected_slide_levels = {
+            "cover": "constrained",
+            "agenda": "locked",
+            "section": "constrained",
+            "content": "constrained",
+            "closing": (
+                "locked"
+                if entry["scenario"] == "standard"
+                else "constrained"
+            ),
+            "legal": "locked",
+        }
+        for role, level in expected_slide_levels.items():
+            assert entry["policyRules"][f"{role}-title"]["level"] == level
+            assert entry["policyRules"][f"{role}-subtitle"]["level"] == level
+
+
+def test_production_brand_digests_are_fresh_task2_authority():
+    from kingdee_slide.brand.contract import brand_contract_digest
+
+    registry = _api("load_editor_policy_registry")()
+    for entry in registry["entries"]:
+        assert entry["brandContractDigest"] == brand_contract_digest(
+            entry["brandProfile"]
+        )
+
+
+@pytest.mark.parametrize(
+    "entry_index",
+    range(4),
+)
+def test_public_resolver_and_validator_accept_each_real_production_tuple(
+    entry_index: int,
+):
+    registry = _api("load_editor_policy_registry")()
+    document = _production_document(registry["entries"][entry_index])
+    resolved = _api("resolve_editor_policy")(document)
+    assert resolved == registry["entries"][entry_index]
+    assert (
+        importlib.import_module("kingdee_slide.editor.schema").validate_editor_doc(
+            document
+        )
+        == document
+    )
+
+
+@pytest.mark.parametrize(
+    ("field_path", "value"),
+    [
+        (("schemaVersion",), 2),
+        (("policyVersion",), 2),
+        (("runtimeVersion",), "9.9.9"),
+        (("brandProfile",), "unknown-brand"),
+        (("scenario",), "unknown-scenario"),
+        (("brandContractDigest",), "sha256:" + ("1" * 64)),
+        (("policyRef", "id"), "unknown-policy"),
+        (("policyRef", "digest"), "sha256:" + ("2" * 64)),
+    ],
+)
+def test_public_production_tuple_rejects_every_dimension_mismatch(
+    field_path: tuple[str, ...],
+    value: Any,
+):
+    registry = _read_json(PRODUCTION_POLICY)
+    document = _production_document(registry["entries"][0])
+    target: Any = document
+    for part in field_path[:-1]:
+        target = target[part]
+    target[field_path[-1]] = value
+    from kingdee_slide.editor.hashes import document_hash
+
+    document["documentHash"] = document_hash(document)
+    document["provenance"]["lastVerifiedDocumentHash"] = document["documentHash"]
+
+    with pytest.raises(ContractError, match="integrity-error"):
+        _api("resolve_editor_policy")(document)
 
 
 def test_public_authority_api_signatures_expose_no_override_seam():
@@ -616,6 +918,7 @@ def test_public_authority_api_signatures_expose_no_override_seam():
     expected = {
         policy_module.load_editor_policy_registry: [],
         policy_module.load_snapshot_contract: [],
+        policy_module.load_export_eligibility_registry: [],
         policy_module.resolve_editor_policy: ["doc"],
         schema_module.validate_editor_doc: ["value"],
     }
@@ -626,6 +929,8 @@ def test_public_authority_api_signatures_expose_no_override_seam():
         policy_module.load_editor_policy_registry(TEST_POLICY)
     with pytest.raises(TypeError):
         policy_module.load_snapshot_contract(TEST_SNAPSHOT)
+    with pytest.raises(TypeError):
+        policy_module.load_export_eligibility_registry(PRODUCTION_EXPORT_REGISTRY)
 
 
 def test_private_authority_cores_require_the_complete_registry_snapshot_pair():
@@ -658,6 +963,7 @@ def test_private_authority_seams_are_not_exported():
             "validate_editor_doc",
         },
         policy_module: {
+            "load_export_eligibility_registry",
             "load_editor_policy_registry",
             "load_snapshot_contract",
             "resolve_editor_policy",
@@ -773,7 +1079,8 @@ def test_cwd_environment_and_fixture_placement_cannot_activate_test_authority(
 ):
     load_registry = _api("load_editor_policy_registry")
     load_snapshot = _api("load_snapshot_contract")
-    baseline = (load_registry(), load_snapshot())
+    load_export_registry = _api("load_export_eligibility_registry")
+    baseline = (load_registry(), load_snapshot(), load_export_registry())
 
     (tmp_path / "policy-v1.json").write_text(
         TEST_POLICY.read_text(encoding="utf-8"),
@@ -783,15 +1090,31 @@ def test_cwd_environment_and_fixture_placement_cannot_activate_test_authority(
         TEST_SNAPSHOT.read_text(encoding="utf-8"),
         encoding="utf-8",
     )
+    (tmp_path / "export-eligibility-registry-v1.json").write_text(
+        json.dumps(
+            {
+                "registryVersion": 1,
+                "snapshotContractDigest": "sha256:" + ("1" * 64),
+                "authorities": [],
+                "registryDigest": "sha256:" + ("2" * 64),
+            }
+        ),
+        encoding="utf-8",
+    )
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("KINGDEE_SLIDE_POLICY_PATH", str(TEST_POLICY))
     monkeypatch.setenv("KINGDEE_SLIDE_EDITOR_POLICY_PATH", str(TEST_POLICY))
     monkeypatch.setenv("KINGDEE_SLIDE_SNAPSHOT_PATH", str(TEST_SNAPSHOT))
+    monkeypatch.setenv(
+        "KINGDEE_SLIDE_EXPORT_ELIGIBILITY_PATH",
+        str(tmp_path / "export-eligibility-registry-v1.json"),
+    )
     monkeypatch.setenv("KINGDEE_SLIDE_EDITOR_AUTHORITY_DIR", str(FIXTURES))
 
-    assert (load_registry(), load_snapshot()) == baseline
-    assert baseline[0]["entries"] == []
-    assert baseline[1]["supportedCombinations"] == []
+    assert (load_registry(), load_snapshot(), load_export_registry()) == baseline
+    assert len(baseline[0]["entries"]) == 4
+    assert len(baseline[1]["supportedCombinations"]) == 4
+    assert len(baseline[2]["authorities"]) == 4
 
 
 @pytest.mark.parametrize("difference", ["brandContractDigest", "policyRef.digest"])
@@ -861,3 +1184,168 @@ def test_top_level_snapshot_pin_rejects_tampered_snapshot_authority(tmp_path: Pa
 
     with pytest.raises(ContractError, match="digest|integrity-error|pinned"):
         _load_mutated_authority(tmp_path, snapshot=snapshot)
+
+
+@pytest.mark.parametrize("value", [True, 1.0, 2])
+def test_export_registry_version_is_exact_integer_one(
+    tmp_path: Path,
+    value: Any,
+):
+    export_registry = _read_json(PRODUCTION_EXPORT_REGISTRY)
+    export_registry["registryVersion"] = value
+    export_registry["registryDigest"] = _export_registry_digest(export_registry)
+
+    with pytest.raises(ContractError, match="registryVersion|integer|version"):
+        _load_mutated_complete_authority(
+            tmp_path,
+            export_registry=export_registry,
+        )
+
+
+@pytest.mark.parametrize("location", ["root", "authority", "policyRef"])
+def test_export_registry_is_closed_at_every_object_boundary(
+    tmp_path: Path,
+    location: str,
+):
+    export_registry = _read_json(PRODUCTION_EXPORT_REGISTRY)
+    if location == "root":
+        export_registry["unexpected"] = True
+    elif location == "authority":
+        export_registry["authorities"][0]["unexpected"] = True
+    else:
+        export_registry["authorities"][0]["policyRef"]["unexpected"] = True
+    export_registry["registryDigest"] = _export_registry_digest(export_registry)
+
+    with pytest.raises(ContractError, match="additional|closed|unknown"):
+        _load_mutated_complete_authority(
+            tmp_path,
+            export_registry=export_registry,
+        )
+
+
+def test_export_registry_digest_drift_fails_closed(tmp_path: Path):
+    export_registry = _read_json(PRODUCTION_EXPORT_REGISTRY)
+    export_registry["registryDigest"] = "sha256:" + ("1" * 64)
+
+    with pytest.raises(ContractError, match="registry.*digest|digest.*registry"):
+        _load_mutated_complete_authority(
+            tmp_path,
+            export_registry=export_registry,
+        )
+
+
+def test_export_registry_snapshot_pin_drift_fails_after_registry_rehash(
+    tmp_path: Path,
+):
+    export_registry = _read_json(PRODUCTION_EXPORT_REGISTRY)
+    export_registry["snapshotContractDigest"] = "sha256:" + ("1" * 64)
+    export_registry["registryDigest"] = _export_registry_digest(export_registry)
+
+    with pytest.raises(ContractError, match="snapshot|pinned|digest|integrity-error"):
+        _load_mutated_complete_authority(
+            tmp_path,
+            export_registry=export_registry,
+        )
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    ["missing", "extra", "duplicate", "projection"],
+)
+def test_export_authorities_must_deep_exact_match_policy_entries(
+    tmp_path: Path,
+    mutation: str,
+):
+    export_registry = _read_json(PRODUCTION_EXPORT_REGISTRY)
+    if mutation == "missing":
+        export_registry["authorities"].pop()
+    elif mutation == "extra":
+        extra = copy.deepcopy(export_registry["authorities"][-1])
+        extra["brandProfile"] = "unknown-brand"
+        export_registry["authorities"].append(extra)
+    elif mutation == "duplicate":
+        export_registry["authorities"].append(
+            copy.deepcopy(export_registry["authorities"][0])
+        )
+    else:
+        export_registry["authorities"][0]["runtimeVersion"] = "9.9.9"
+    export_registry["registryDigest"] = _export_registry_digest(export_registry)
+
+    with pytest.raises(
+        ContractError,
+        match="authority|projection|exact|duplicate|mismatch|integrity-error",
+    ):
+        _load_mutated_complete_authority(
+            tmp_path,
+            export_registry=export_registry,
+        )
+
+
+def test_deep_snapshot_projection_drift_fails_three_way_exact_set(
+    tmp_path: Path,
+):
+    registry = _read_json(PRODUCTION_POLICY)
+    snapshot = _read_json(PRODUCTION_SNAPSHOT)
+    export_registry = _read_json(PRODUCTION_EXPORT_REGISTRY)
+    snapshot["supportedCombinations"][0]["runtimeVersion"] = "9.9.9"
+    _repin_complete_authority(
+        registry,
+        snapshot,
+        export_registry,
+        sync_export_authorities=False,
+    )
+
+    with pytest.raises(
+        ContractError,
+        match="combination|projection|exact|mismatch|integrity-error",
+    ):
+        _load_mutated_complete_authority(
+            tmp_path,
+            registry=registry,
+            snapshot=snapshot,
+            export_registry=export_registry,
+        )
+
+
+def test_fully_resigned_stale_brand_digest_fails_task2_fresh_check(
+    tmp_path: Path,
+):
+    registry = _read_json(PRODUCTION_POLICY)
+    snapshot = _read_json(PRODUCTION_SNAPSHOT)
+    export_registry = _read_json(PRODUCTION_EXPORT_REGISTRY)
+    registry["entries"][0]["brandContractDigest"] = "sha256:" + ("1" * 64)
+    _repin_complete_authority(registry, snapshot, export_registry)
+
+    with pytest.raises(
+        ContractError,
+        match="brand|contract|Task 2|digest|integrity-error",
+    ):
+        _load_mutated_complete_authority(
+            tmp_path,
+            registry=registry,
+            snapshot=snapshot,
+            export_registry=export_registry,
+        )
+
+
+def test_fully_resigned_policy_payload_drift_fails_exact_production_contract(
+    tmp_path: Path,
+):
+    registry = _read_json(PRODUCTION_POLICY)
+    snapshot = _read_json(PRODUCTION_SNAPSHOT)
+    export_registry = _read_json(PRODUCTION_EXPORT_REGISTRY)
+    registry["entries"][0]["policyRules"]["comparison-data-v1"][
+        "level"
+    ] = "constrained"
+    _repin_complete_authority(registry, snapshot, export_registry)
+
+    with pytest.raises(
+        ContractError,
+        match="production|policy|payload|permission|integrity-error",
+    ):
+        _load_mutated_complete_authority(
+            tmp_path,
+            registry=registry,
+            snapshot=snapshot,
+            export_registry=export_registry,
+        )
