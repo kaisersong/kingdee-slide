@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import hashlib
 import inspect
 import json
@@ -381,6 +382,23 @@ def test_editor_policy_rejects_symlinked_anchor_segment(
         build("kingdee-standard-v1")
 
 
+def test_editor_policy_rejects_symlinked_manifest_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _, build, _, _ = _api()
+    distribution = tmp_path / "distribution"
+    anchor = distribution / "kingdee_slide/brand/contract.py"
+    anchor.parent.mkdir(parents=True)
+    anchor.write_text("# test anchor\n", encoding="utf-8")
+    manifest = distribution / "assets/brand/manifest.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.symlink_to(ROOT / "assets/brand/manifest.json")
+    monkeypatch.setattr(contract_module, "__file__", str(anchor))
+
+    with pytest.raises(ContractError, match="symlink"):
+        build("kingdee-standard-v1")
+
+
 def test_frozenset_projection_uses_shared_utf16_order(
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -471,6 +489,59 @@ def test_owner_mutation_changes_canonical_authority_digest(
 
     assert build(changed.id).brand_profile == changed.id
     assert digest(changed.id) != baseline
+
+
+@pytest.mark.parametrize("owner", ["brand", "page", "media", "asset"])
+def test_each_owner_mutation_changes_canonical_authority_digest(
+    owner: str,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from kingdee_slide import media
+
+    _, _, _, digest = _api()
+    baseline = digest("kingdee-standard-v1")
+    if owner == "brand":
+        original = contract_module.KINGDEE_STANDARD_V1
+        colors = dict(original.colors)
+        colors["blue"] = "#000000"
+        changed = replace(original, colors=MappingProxyType(colors))
+        monkeypatch.setattr(
+            contract_module,
+            "BRAND_PROFILES",
+            MappingProxyType(
+                {
+                    changed.id: changed,
+                    contract_module.GROUP_STANDARD_2024.id: (
+                        contract_module.GROUP_STANDARD_2024
+                    ),
+                }
+            ),
+        )
+    elif owner == "page":
+        rules = copy.deepcopy(contract_module._PAGE_RULES)
+        rules["scenarioCoverFields"]["standard"]["year"] = "constrained"
+        monkeypatch.setattr(contract_module, "_PAGE_RULES", rules)
+    elif owner == "media":
+        monkeypatch.setattr(
+            media,
+            "INLINE_IMAGE_MAX_BYTES",
+            media.INLINE_IMAGE_MAX_BYTES + 1,
+        )
+    else:
+        original_loader = contract_module._closed_json_object
+
+        def changed_loader(path):
+            value = original_loader(path)
+            value["testMutation"] = True
+            return value
+
+        monkeypatch.setattr(
+            contract_module,
+            "_closed_json_object",
+            changed_loader,
+        )
+
+    assert digest("kingdee-standard-v1") != baseline
 
 
 def test_task2_preserves_literal_base_identity_projections():

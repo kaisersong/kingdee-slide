@@ -236,6 +236,40 @@ def test_classifier_returns_closed_mutually_exclusive_kind(html: str, expected: 
 
 
 @pytest.mark.parametrize(
+    ("editor_state", "coverage", "assurance"),
+    [
+        (editor_state, coverage, assurance)
+        for editor_state in (
+            "validation-required",
+            "edited-unvalidated",
+            "integrity-error",
+        )
+        for coverage in ("complete", "partial", "missing")
+        for assurance in (
+            "rendered-source",
+            "primary-source-verified",
+            "unverified",
+        )
+    ],
+)
+def test_classifier_accepts_every_closed_ineligible_v1_tuple(
+    editor_state: str,
+    coverage: str,
+    assurance: str,
+):
+    html = _legacy_html(
+        v1=True,
+        editor_state=editor_state,
+        source_status="unverified",
+        coverage=coverage,
+        assurance=assurance,
+        deck_hash=None,
+    )
+
+    assert classify_legacy_html(html) == "legacy-v1-recognized-ineligible"
+
+
+@pytest.mark.parametrize(
     "html",
     [
         _legacy_html(v1=True, editor_state="verified", source_status="verified", deck_hash=None),
@@ -421,6 +455,78 @@ def test_renderer_marks_relaxed_source_output_ineligible_without_deck_hash():
 
 
 @pytest.mark.parametrize(
+    ("source_trace", "issue_code"),
+    [
+        (["not-an-object"], "meeting_source_trace_entry"),
+        (
+            [
+                {
+                    "id": "trace-invalid",
+                    "field_path": "meeting.title",
+                    "source_excerpt": "经营大会",
+                    "transform": "invalid",
+                    "verified": True,
+                    "missing": False,
+                }
+            ],
+            "meeting_source_trace_invalid",
+        ),
+        (
+            [
+                {
+                    "id": "trace-duplicate",
+                    "field_path": "meeting.title",
+                    "source_excerpt": "经营大会",
+                    "transform": "copy",
+                    "verified": True,
+                    "missing": False,
+                },
+                {
+                    "id": "trace-duplicate",
+                    "field_path": "meeting.subtitle",
+                    "source_excerpt": "经营复盘",
+                    "transform": "copy",
+                    "verified": True,
+                    "missing": False,
+                },
+            ],
+            "meeting_source_trace_duplicate",
+        ),
+    ],
+)
+def test_fatal_meeting_source_trace_never_reaches_validated_renderer(
+    source_trace: list[object],
+    issue_code: str,
+):
+    raw = _meeting_raw()
+    raw["source_trace"] = source_trace
+    model = normalize_meeting(raw)
+
+    assert issue_code in {
+        issue.code for issue in model.normalization_report.fatal
+    }
+    with pytest.raises(ContractError, match=issue_code):
+        plan_meeting(model)
+
+
+def test_warning_only_meeting_source_gaps_render_as_ineligible_legacy_v1():
+    model = normalize_meeting(_meeting_raw())
+    deck = plan_meeting(model)
+    validated = validate_deck_or_raise(
+        deck,
+        scenario=MEETING_REPORT_SCENARIO,
+        model=model,
+    )
+    rendered = renderer_html.render_deck(validated)
+    body = BeautifulSoup(rendered, "html.parser").body
+
+    assert body["data-editor-state"] == "validation-required"
+    assert body["data-source-trace-status"] == "unverified"
+    assert not body.has_attr("data-deck-sha256")
+    assert classify_legacy_html(rendered) == "legacy-v1-recognized-ineligible"
+
+
+@pytest.mark.parametrize(
     "metadata",
     [
         {"title": "direct", "confidentiality": "内部资料"},
@@ -512,6 +618,68 @@ def test_standard_closing_preview_is_digest_only_and_zero_write(
     assert title["digest"] == "sha256:" + hashlib.sha256(
         sentinel.encode("utf-8")
     ).hexdigest()
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        _legacy_html().replace(
+            "</section></div></main>",
+            '<div data-source-ref="SENSITIVE-FAILURE">SENSITIVE-FAILURE</div>'
+            "</section></div></main>",
+        ),
+        _legacy_html().replace(
+            "④ 内部公开 请勿外传",
+            "SENSITIVE-FAILURE",
+        ),
+        _legacy_html(
+            scenario="meeting-report",
+            cover=(
+                '<section class="slide cover" data-role="cover" '
+                'data-slide-title="SENSITIVE-FAILURE" data-notes="">'
+                '<div data-cover-field="year">2026</div>'
+                '<p data-cover-field="date_location"></p>'
+                '<h1 data-cover-field="title">SENSITIVE-FAILURE</h1>'
+                '<span data-cover-field="classification">'
+                "④ 内部公开 请勿外传</span></section>"
+            ),
+        ),
+    ],
+)
+def test_all_migration_failures_are_nondisclosing_and_atomic(
+    html: str,
+    tmp_path: Path,
+):
+    existing = tmp_path / "existing.html"
+    existing.write_text("keep-existing", encoding="utf-8")
+    before = existing.read_bytes()
+    before_mtime = existing.stat().st_mtime_ns
+
+    result = migrate_legacy_file(
+        tmp_path / "input.html",
+        existing,
+        html=html,
+        confirm_remove_standard_closing_content=True,
+        executed_at=NOW,
+    )
+    serialized = repr(result) + json.dumps(result.report, ensure_ascii=False)
+
+    assert not result.ok
+    assert result.html is None
+    assert "SENSITIVE-FAILURE" not in serialized
+    assert existing.read_bytes() == before
+    assert existing.stat().st_mtime_ns == before_mtime
+
+    missing = tmp_path / "missing.html"
+    second = migrate_legacy_file(
+        tmp_path / "input.html",
+        missing,
+        html=html,
+        confirm_remove_standard_closing_content=True,
+        executed_at=NOW,
+    )
+    assert not second.ok
+    assert not missing.exists()
 
 
 def test_confirmed_standard_closing_migration_removes_copy_and_never_upgrades():
