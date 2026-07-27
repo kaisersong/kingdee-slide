@@ -124,7 +124,7 @@
       "required": ["field_path", "source_excerpt"],
       "properties": {
         "id": {"type": "string", "minLength": 1},
-        "field_path": {"type": "string", "minLength": 1},
+        "field_path": {"type": "string", "minLength": 1, "pattern": "\\S"},
         "source_excerpt": {"type": "string"},
         "transform": {"enum": ["copy", "dedupe", "merge", "summarize", "condense"]},
         "legacy_transform": {"type": ["string", "null"]},

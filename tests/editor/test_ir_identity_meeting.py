@@ -28,6 +28,7 @@ from kingdee_slide.scenarios.meeting_report import (
 from kingdee_slide.scenarios.meeting_report.normalize import _normalized_text_chars
 from kingdee_slide.scenarios.meeting_report.model import MeetingListItem
 from kingdee_slide.validation.issues import ValidationReport
+from kingdee_slide.validation.ir import validate_deck_or_raise
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -546,7 +547,9 @@ def test_meeting_v1_raw_closed_objects_reject_unknown_and_bad_source_types(mutat
     "mutate",
     [
         lambda raw: raw["meeting"].__setitem__("title", 42),
+        lambda raw: raw["meeting"].__setitem__("brand_profile", []),
         lambda raw: raw["meeting"].__setitem__("brand_profile", "unknown"),
+        lambda raw: raw["meeting"].__setitem__("classification", {}),
         lambda raw: raw["meeting"].__setitem__("classification", "unknown"),
         lambda raw: raw["meeting"].__setitem__("confidentiality", 42),
         lambda raw: raw["report"].__setitem__("purpose", 42),
@@ -554,6 +557,7 @@ def test_meeting_v1_raw_closed_objects_reject_unknown_and_bad_source_types(mutat
         lambda raw: raw["closing"].__setitem__("summary", 42),
         lambda raw: raw["source_trace"][0].pop("field_path"),
         lambda raw: raw["source_trace"][0].__setitem__("field_path", ""),
+        lambda raw: raw["source_trace"][0].__setitem__("field_path", " \t "),
         lambda raw: raw["source_trace"][0].pop("source_excerpt"),
         lambda raw: raw["source_trace"][0].__setitem__("transform", "unknown"),
         lambda raw: raw["source_trace"][0].__setitem__("legacy_transform", 42),
@@ -561,6 +565,7 @@ def test_meeting_v1_raw_closed_objects_reject_unknown_and_bad_source_types(mutat
         lambda raw: raw["source_trace"][0].__setitem__("missing", 0),
         lambda raw: raw["source_trace"][0].__setitem__("qualifiers", ("x",)),
         lambda raw: raw["source_trace"][0].__setitem__("qualifiers", [42]),
+        lambda raw: raw["requested_detail_pages"][0].__setitem__("type", []),
     ],
 )
 def test_meeting_v1_raw_display_and_source_schema_parity(mutate):
@@ -589,6 +594,7 @@ def test_meeting_v1_condense_trace_remains_a_legal_legacy_alias():
 
 def test_meeting_v1_strict_trace_covers_visible_leaves_not_identity_or_empty_lists():
     raw = identity_input()
+    raw["meeting"]["classification"] = "public"
     raw["topics"][0]["risks"] = [{"id": "risk-unrequested", "text": "未授权风险"}]
     raw["source_trace"] = [
         {
@@ -613,6 +619,8 @@ def test_meeting_v1_strict_trace_covers_visible_leaves_not_identity_or_empty_lis
                 "meeting.title",
                 "meeting.subtitle",
                 "meeting.group",
+                "meeting.classification",
+                "report.purpose",
                 "topics[0].title",
                 "topics[0].question",
                 "topics[0].stance",
@@ -624,7 +632,31 @@ def test_meeting_v1_strict_trace_covers_visible_leaves_not_identity_or_empty_lis
         )
     ]
 
-    assert normalize_meeting(raw, strict_trace=True).normalization_report.ok
+    model = normalize_meeting(raw, strict_trace=True)
+    deck = plan_meeting(model)
+    cover = deck.slides[0]
+    purpose_trace = next(
+        trace.id for trace in model.source_trace if trace.field_path == "report.purpose"
+    )
+    classification_trace = next(
+        trace.id
+        for trace in model.source_trace
+        if trace.field_path == "meeting.classification"
+    )
+
+    assert model.normalization_report.ok
+    assert purpose_trace in cover.source_refs
+    assert classification_trace in cover.source_refs
+
+    raw["source_trace"] = [
+        trace
+        for trace in raw["source_trace"]
+        if trace["field_path"] != "report.purpose"
+    ]
+    missing = normalize_meeting(raw, strict_trace=True)
+    assert "meeting_source_trace_uncovered" in {
+        issue.code for issue in missing.normalization_report.fatal
+    }
 
 
 @pytest.mark.parametrize("topic_index", [True, 1.0, "1", None])
@@ -645,6 +677,31 @@ def test_meeting_policy_rejects_structured_capability_downgrade_and_forged_envel
     report = MEETING_REPORT_SCENARIO.validate(model, deck)
 
     assert "meeting_structured_capability" in {issue.code for issue in report.issues}
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda deck: object.__setattr__(deck, "identity_version", True),
+        lambda deck: object.__setattr__(deck.fragment_partitions, "version", True),
+        lambda deck: object.__setattr__(
+            deck.fragment_partitions.families[0].fragments[0], "ordinal", True
+        ),
+        lambda deck: object.__setattr__(
+            deck.fragment_partitions.families[0], "round_number", 1.0
+        ),
+    ],
+)
+def test_meeting_policy_replays_exact_numeric_identity_and_envelope(mutate):
+    model = normalize_meeting(identity_input())
+    deck = plan_meeting(model)
+    mutate(deck)
+
+    report = MEETING_REPORT_SCENARIO.validate(model, deck)
+
+    assert not report.ok
+    with pytest.raises(ContractError, match="deck validation failed"):
+        validate_deck_or_raise(deck, scenario=MEETING_REPORT_SCENARIO, model=model)
 
 
 def test_meeting_policy_rejects_forged_partition_and_wrong_owner_provenance():
@@ -788,8 +845,15 @@ def test_meeting_public_generate_file_uses_structured_path_and_invalid_input_ski
         lambda raw: raw.__setitem__("identity", {"version": 1, "extra": True}),
         lambda raw: raw.__setitem__("identity", {"version": 2}),
         lambda raw: raw["meeting"].pop("deck_id"),
+        lambda raw: raw["meeting"].__setitem__("deck_id", "sys.meeting"),
+        lambda raw: raw["meeting"].__setitem__("brand_profile", []),
+        lambda raw: raw["meeting"].__setitem__("classification", {}),
         lambda raw: raw["topics"][0].pop("id"),
+        lambda raw: raw["topics"][0].__setitem__("id", "topic-growth.part-02"),
         lambda raw: raw["topics"][0].__setitem__("recommendations", ["legacy"]),
+        lambda raw: raw["source_trace"][0].__setitem__("id", "topic-growth"),
+        lambda raw: raw["source_trace"][0].__setitem__("field_path", " \t "),
+        lambda raw: raw["requested_detail_pages"][0].__setitem__("type", []),
         lambda raw: raw["requested_detail_pages"][0].__setitem__(
             "source_ref", "missing"
         ),

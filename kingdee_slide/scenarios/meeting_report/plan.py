@@ -55,7 +55,9 @@ def _topic_recommendations(topic: MeetingTopic) -> tuple[str, ...]:
     return fallback + ("待补充：本议题建议",)
 
 
-def _topic_slides(model: MeetingModel, topic: MeetingTopic, topic_index: int) -> list[Slide]:
+def _topic_slides(
+    model: MeetingModel, topic: MeetingTopic, topic_index: int
+) -> list[Slide]:
     recommendation_values = _topic_recommendations(topic)
     recommendation_chunks = split_items_by_density(
         recommendation_values,
@@ -179,12 +181,7 @@ def _structured_detail_slide(
             Component(
                 kind="bullet-list",
                 id=f"cmp.{request.id}.{request.kind}",
-                data={
-                    "items": [
-                        {"id": item.id, "text": item.text}
-                        for item in items
-                    ]
-                },
+                data={"items": [{"id": item.id, "text": item.text} for item in items]},
                 source_refs=source_refs,
             ),
         ),
@@ -199,9 +196,7 @@ def _validate_structured_fragment_emission(
 ) -> None:
     slides_by_id = {slide.id: slide for slide in deck.slides}
     expected_slide_ids = {
-        fragment.slide_id
-        for record in records
-        for fragment in record.fragments
+        fragment.slide_id for record in records for fragment in record.fragments
     }
     actual_member_ids: list[str] = []
     for record in records:
@@ -222,14 +217,14 @@ def _validate_structured_fragment_emission(
             items = component.data.get("items")
             if not isinstance(items, list):
                 raise ContractError("meeting fragment emitted item mapping drift")
-            member_ids = tuple(item.get("id") for item in items if isinstance(item, dict))
+            member_ids = tuple(
+                item.get("id") for item in items if isinstance(item, dict)
+            )
             if member_ids != fragment.member_ids:
                 raise ContractError("meeting fragment emitted item mapping drift")
             actual_member_ids.extend(member_ids)
     expected_member_ids = [
-        member_id
-        for record in records
-        for member_id in record.input_member_ids
+        member_id for record in records for member_id in record.input_member_ids
     ]
     if set(slides_by_id) & expected_slide_ids != expected_slide_ids:
         raise ContractError("meeting fragment emitted slide set drift")
@@ -287,6 +282,9 @@ def _plan_meeting_structured(model: MeetingModel) -> KingdeeDeck:
             "meeting.date_location",
             "meeting.speaker",
             "meeting.department",
+            "meeting.classification",
+            "meeting.confidentiality",
+            "report.purpose",
         ),
     )
     if len(model.topics) >= 2:
@@ -362,14 +360,18 @@ def _plan_meeting_structured(model: MeetingModel) -> KingdeeDeck:
         slides.append(
             _structured_detail_slide(model, request, topic_by_id[request.topic_ref])
         )
-    closing_summary = model.closing.summary or model.report.summary or "待补充：会议总结"
+    closing_summary = (
+        model.closing.summary or model.report.summary or "待补充：会议总结"
+    )
     add(
         "sys.closing",
         "closing",
         "会议小结",
         subtitle=closing_summary,
         notes="结束汇报，回顾材料中已明确的结论与待补充项。",
-        source_refs=_trace_refs(model.source_trace, "closing.summary", "report.summary"),
+        source_refs=_trace_refs(
+            model.source_trace, "closing.summary", "report.summary"
+        ),
     )
     metadata = {
         **model.metadata,
@@ -401,7 +403,9 @@ def plan_meeting(
     options: dict[str, object] | None = None,
 ) -> KingdeeDeck:
     if options:
-        raise ContractError("meeting planner options cannot enable unproven detail pages")
+        raise ContractError(
+            "meeting planner options cannot enable unproven detail pages"
+        )
     if not model.normalization_report.ok:
         codes = ", ".join(issue.code for issue in model.normalization_report.fatal)
         raise ContractError(f"meeting normalization failed: {codes}")
@@ -409,13 +413,19 @@ def plan_meeting(
         if type(model.identity_version) is not int or model.identity_version != 1:
             raise ContractError("meeting identity capability must be literal integer 1")
         return _plan_meeting_structured(model)
-    if model.deck_id or model.metadata.get("deck_id") or model.fragment_projection is not None:
+    if (
+        model.deck_id
+        or model.metadata.get("deck_id")
+        or model.fragment_projection is not None
+    ):
         raise ContractError("legacy meeting model contains structured residue")
     if any(
         topic.id
         or any(getattr(topic, attribute) for attribute in ITEM_ATTRIBUTES.values())
         for topic in model.topics
-    ) or any(request.id or request.topic_ref for request in model.requested_detail_pages):
+    ) or any(
+        request.id or request.topic_ref for request in model.requested_detail_pages
+    ):
         raise ContractError("legacy meeting model contains structured residue")
 
     slides: list[Slide] = [
@@ -434,6 +444,9 @@ def plan_meeting(
                 "meeting.date_location",
                 "meeting.speaker",
                 "meeting.department",
+                "meeting.classification",
+                "meeting.confidentiality",
+                "report.purpose",
             ),
         )
     ]
@@ -460,9 +473,7 @@ def plan_meeting(
         slides.append(_detail_slide(model, request, ordinals[request.kind]))
 
     closing_summary = (
-        model.closing.summary
-        or model.report.summary
-        or "待补充：会议总结"
+        model.closing.summary or model.report.summary or "待补充：会议总结"
     )
     closing_refs = _trace_refs(
         model.source_trace,
