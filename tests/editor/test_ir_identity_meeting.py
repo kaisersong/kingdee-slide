@@ -7,7 +7,9 @@ from pathlib import Path
 import pytest
 
 from kingdee_slide.errors import ContractError
+from kingdee_slide.canonical_json import canonical_json_bytes
 from kingdee_slide.fragmentation import (
+    FragmentPartitions,
     StructuralReplanFragmentPartitions,
     compare_fragment_partition_records,
     expected_source_fragment_partition_records,
@@ -24,6 +26,7 @@ from kingdee_slide.scenarios.meeting_report import (
     plan_meeting,
 )
 from kingdee_slide.scenarios.meeting_report.normalize import _normalized_text_chars
+from kingdee_slide.scenarios.meeting_report.model import MeetingListItem
 from kingdee_slide.validation.issues import ValidationReport
 
 
@@ -107,7 +110,10 @@ def test_meeting_v1_raw_closed_contract_fails_before_legacy_coercion(mutate):
         lambda: build_deck(raw),
         lambda: registered_meeting().validate_input(raw),
     ):
-        with pytest.raises(ContractError, match="identity|deck_id|topics|recommendations|next_steps|topic_ref"):
+        with pytest.raises(
+            ContractError,
+            match="identity|deck_id|topics|recommendations|next_steps|topic_ref",
+        ):
             entry()
 
 
@@ -116,7 +122,9 @@ def test_meeting_v1_raw_closed_contract_fails_before_legacy_coercion(mutate):
     [
         lambda raw: raw["source_trace"][0].__setitem__("id", "topic-growth"),
         lambda raw: raw["requested_detail_pages"][0].__setitem__("id", "topic-growth"),
-        lambda raw: raw["requested_detail_pages"][0].__setitem__("source_ref", "missing-source"),
+        lambda raw: raw["requested_detail_pages"][0].__setitem__(
+            "source_ref", "missing-source"
+        ),
         lambda raw: raw["source_trace"][0].__setitem__("verified", False),
         lambda raw: raw["source_trace"][0].__setitem__("missing", True),
         lambda raw: raw["requested_detail_pages"].append(
@@ -133,7 +141,9 @@ def test_meeting_v1_detail_and_global_seed_contract_is_fail_closed(mutate):
     raw = identity_input()
     mutate(raw)
 
-    with pytest.raises(ContractError, match="duplicate|source_ref|source_trace|verified|missing|detail"):
+    with pytest.raises(
+        ContractError, match="duplicate|source_ref|source_trace|verified|missing|detail"
+    ):
         normalize_meeting(raw)
 
 
@@ -170,7 +180,9 @@ def test_meeting_identity_absent_keeps_legacy_ids_and_flexible_lists():
     ("value", "expected"),
     [("中文", 2), ("😀", 1), ("e\u0301", 1), ("a\r\nb\rc\n", 6), (" a\t ", 4)],
 )
-def test_meeting_recommendation_text_chars_match_frozen_standard_semantics(value, expected):
+def test_meeting_recommendation_text_chars_match_frozen_standard_semantics(
+    value, expected
+):
     assert _normalized_text_chars(value, "test") == expected
 
 
@@ -183,6 +195,32 @@ def _density_input(*texts: str) -> dict:
     return raw
 
 
+def _with_recommendation_sources(raw: dict) -> dict:
+    raw["source_trace"].extend(
+        {
+            "id": f"src-rec-{topic['id'].removeprefix('topic-')}",
+            "field_path": f"topics[{index}].recommendations",
+            "source_excerpt": f"{topic['title']}建议来源",
+            "transform": "copy",
+            "verified": True,
+            "missing": False,
+        }
+        for index, topic in enumerate(raw["topics"])
+    )
+    return raw
+
+
+def _repoint_recommendation_sources(raw: dict) -> dict:
+    paths = {
+        f"src-rec-{topic['id'].removeprefix('topic-')}": f"topics[{index}].recommendations"
+        for index, topic in enumerate(raw["topics"])
+    }
+    for trace in raw["source_trace"]:
+        if trace["id"] in paths:
+            trace["field_path"] = paths[trace["id"]]
+    return raw
+
+
 def _records(raw: dict):
     model = normalize_meeting(raw)
     return expected_source_fragment_partition_records(
@@ -191,8 +229,56 @@ def _records(raw: dict):
     )
 
 
+def _assert_fragment_emission(model, deck) -> None:
+    records = expected_source_fragment_partition_records(
+        model.fragment_projection,
+        load_fragmentation_policy(),
+    )
+    assert deck.fragment_partitions is not None
+    assert deck.fragment_partitions.families == records
+    assert _trace_bytes(deck) == _trace_bytes(model)
+    slides = {slide.id: slide for slide in deck.slides}
+    members: list[str] = []
+    topics = {topic.id: (index, topic) for index, topic in enumerate(model.topics)}
+    for record in records:
+        topic_index, topic = topics[record.base_slide_id]
+        expected_refs = tuple(
+            trace.id
+            for trace in model.source_trace
+            if trace.field_path == f"topics[{topic_index}].recommendations"
+            or trace.field_path.startswith(f"topics[{topic_index}].recommendations[")
+        )
+        assert expected_refs
+        assert record.input_member_ids == tuple(
+            item.id for item in topic.recommendation_items
+        )
+        for fragment in record.fragments:
+            slide = slides[fragment.slide_id]
+            assert slide.semantic_key == fragment.semantic_key
+            component = next(
+                item for item in slide.components if item.id == fragment.component_id
+            )
+            assert component.source_refs == expected_refs
+            assert (
+                tuple(item["id"] for item in component.data["items"])
+                == fragment.member_ids
+            )
+            members.extend(fragment.member_ids)
+    expected_members = [
+        member for record in records for member in record.input_member_ids
+    ]
+    assert sorted(members) == sorted(expected_members)
+    assert len(members) == len(set(members))
+
+
+def _trace_bytes(value) -> bytes:
+    return canonical_json_bytes(
+        {"source_trace": [trace.to_dict() for trace in value.source_trace]}
+    )
+
+
 def test_meeting_density_records_drive_emission_and_single_membership():
-    raw = _density_input(*("x" * 101 for _ in range(7)))
+    raw = _with_recommendation_sources(_density_input(*("x" * 101 for _ in range(7))))
     model = normalize_meeting(raw)
     deck = plan_meeting(model)
     record = deck.fragment_partitions.families[0]
@@ -212,21 +298,42 @@ def test_meeting_density_records_drive_emission_and_single_membership():
     ]
     assert emitted == list(record.input_member_ids)
     assert deck.fragment_partitions.families == _records(raw)
+    _assert_fragment_emission(model, deck)
 
 
 def test_meeting_density_replan_changes_only_frozen_facts_not_user_seeds():
-    below = _records(_density_input("x" * 300, "y" * 300))
-    crossing = _records(_density_input("x" * 301, "y" * 300))
+    below_raw = _with_recommendation_sources(_density_input("x" * 300, "y" * 300))
+    crossing_raw = _with_recommendation_sources(_density_input("x" * 301, "y" * 300))
+    below_model = normalize_meeting(below_raw)
+    crossing_model = normalize_meeting(crossing_raw)
+    below = _records(below_raw)
+    crossing = _records(crossing_raw)
 
     assert below[0].input_member_ids == crossing[0].input_member_ids
+    assert (
+        below_model.fragment_projection.families[0].members[0].weight_facts
+        != crossing_model.fragment_projection.families[0].members[0].weight_facts
+    )
     comparison = compare_fragment_partition_records(below, crossing)
     assert isinstance(comparison, StructuralReplanFragmentPartitions)
-    assert comparison.changes[0].reason == "family-record-changed"
+    change = comparison.changes[0]
+    assert change.reason == "family-record-changed"
+    assert change.actual_fragments == below[0].fragments
+    assert change.expected_fragments == crossing[0].fragments
+    assert change.actual_signature_digest == below[0].signature_digest
+    assert change.expected_signature_digest == crossing[0].signature_digest
+    assert below[0].partitions != crossing[0].partitions
+    assert below[0].signature_digest != crossing[0].signature_digest
+    below_deck = plan_meeting(below_model)
+    crossing_deck = plan_meeting(crossing_model)
+    assert _trace_bytes(below_deck) == _trace_bytes(crossing_deck)
+    _assert_fragment_emission(below_model, below_deck)
+    _assert_fragment_emission(crossing_model, crossing_deck)
 
 
 def test_meeting_same_length_copy_and_topic_reorder_keep_user_seed_projection():
-    first = identity_input()
-    changed = identity_input()
+    first = _with_recommendation_sources(identity_input())
+    changed = _with_recommendation_sources(identity_input())
     changed["topics"][0]["recommendations"][0]["text"] = "聚焦高价值用户"
 
     first_projection = normalize_meeting(first).fragment_projection
@@ -234,7 +341,17 @@ def test_meeting_same_length_copy_and_topic_reorder_keep_user_seed_projection():
 
     assert first_projection.families[0].members[0].member_id == "recommendation-focus"
     assert changed_projection.families[0].members[0].member_id == "recommendation-focus"
-    assert first_projection.families[0].members[0].weight_facts == changed_projection.families[0].members[0].weight_facts
+    assert (
+        first_projection.families[0].members[0].weight_facts
+        == changed_projection.families[0].members[0].weight_facts
+    )
+    assert _records(first) == _records(changed)
+    _assert_fragment_emission(
+        normalize_meeting(first), plan_meeting(normalize_meeting(first))
+    )
+    _assert_fragment_emission(
+        normalize_meeting(changed), plan_meeting(normalize_meeting(changed))
+    )
 
 
 @pytest.mark.parametrize(
@@ -267,8 +384,12 @@ def test_meeting_optional_visible_list_present_as_null_is_not_legacy_absence():
     "mutate",
     [
         lambda model: object.__setattr__(model.topics[0], "id", "topic-tampered"),
-        lambda model: object.__setattr__(model.topics[0].recommendation_items[0], "id", "item-tampered"),
-        lambda model: object.__setattr__(model.requested_detail_pages[0], "id", "sys.detail"),
+        lambda model: object.__setattr__(
+            model.topics[0].recommendation_items[0], "id", "item-tampered"
+        ),
+        lambda model: object.__setattr__(
+            model.requested_detail_pages[0], "id", "sys.detail"
+        ),
         lambda model: object.__setattr__(model.source_trace[0], "id", "sys.source"),
     ],
 )
@@ -276,7 +397,10 @@ def test_meeting_current_identity_tamper_rejects_projection_or_ledger(mutate):
     model = normalize_meeting(identity_input())
     mutate(model)
 
-    with pytest.raises(ContractError, match="identity|projection|fragment|topics|source_trace|requested"):
+    with pytest.raises(
+        ContractError,
+        match="identity|projection|fragment|topics|source_trace|requested",
+    ):
         plan_meeting(model)
 
 
@@ -307,7 +431,7 @@ def _two_topic_input() -> dict:
             ],
         }
     )
-    return raw
+    return _with_recommendation_sources(raw)
 
 
 def _record_map(raw: dict):
@@ -319,6 +443,7 @@ def test_meeting_topic_reorder_and_insert_preserve_existing_family_records_and_m
     original = _two_topic_input()
     reordered = _two_topic_input()
     reordered["topics"].reverse()
+    _repoint_recommendation_sources(reordered)
     inserted = _two_topic_input()
     inserted["topics"].insert(
         0,
@@ -329,6 +454,17 @@ def test_meeting_topic_reorder_and_insert_preserve_existing_family_records_and_m
             "recommendations": [{"id": "recommendation-new", "text": "先确认范围"}],
         },
     )
+    inserted["source_trace"].append(
+        {
+            "id": "src-rec-new",
+            "field_path": "topics[0].recommendations",
+            "source_excerpt": "新议题建议来源",
+            "transform": "copy",
+            "verified": True,
+            "missing": False,
+        }
+    )
+    _repoint_recommendation_sources(inserted)
 
     baseline = _record_map(original)
     assert _record_map(reordered) == baseline
@@ -336,13 +472,9 @@ def test_meeting_topic_reorder_and_insert_preserve_existing_family_records_and_m
     for topic_id in baseline:
         assert after_insert[topic_id] == baseline[topic_id]
 
-    deck = plan_meeting(normalize_meeting(inserted))
-    for record in baseline.values():
-        for fragment in record.fragments:
-            slide = next(slide for slide in deck.slides if slide.id == fragment.slide_id)
-            assert slide.semantic_key == fragment.semantic_key
-            component = next(component for component in slide.components if component.id == fragment.component_id)
-            assert tuple(item["id"] for item in component.data["items"]) == fragment.member_ids
+    for variant in (original, reordered, inserted):
+        model = normalize_meeting(variant)
+        _assert_fragment_emission(model, plan_meeting(model))
 
 
 def test_meeting_sibling_reorder_and_insert_only_change_affected_family_record():
@@ -355,12 +487,38 @@ def test_meeting_sibling_reorder_and_insert_only_change_affected_family_record()
     )
 
     baseline = _records(original)
-    for changed in (_records(reordered), _records(inserted)):
+    sibling_decks = []
+    for raw in (reordered, inserted):
+        changed = _records(raw)
         comparison = compare_fragment_partition_records(baseline, changed)
         assert isinstance(comparison, StructuralReplanFragmentPartitions)
-        assert {change.key.base_slide_id for change in comparison.changes} == {"topic-growth"}
-        unchanged = next(record for record in changed if record.base_slide_id == "topic-efficiency")
-        assert unchanged == next(record for record in baseline if record.base_slide_id == "topic-efficiency")
+        assert {change.key.base_slide_id for change in comparison.changes} == {
+            "topic-growth"
+        }
+        change = comparison.changes[0]
+        baseline_record = next(
+            record for record in baseline if record.base_slide_id == "topic-growth"
+        )
+        changed_record = next(
+            record for record in changed if record.base_slide_id == "topic-growth"
+        )
+        assert change.actual_fragments == baseline_record.fragments
+        assert change.expected_fragments == changed_record.fragments
+        assert change.actual_signature_digest == baseline_record.signature_digest
+        assert change.expected_signature_digest == changed_record.signature_digest
+        unchanged = next(
+            record for record in changed if record.base_slide_id == "topic-efficiency"
+        )
+        assert unchanged == next(
+            record for record in baseline if record.base_slide_id == "topic-efficiency"
+        )
+    for variant in (original, reordered, inserted):
+        model = normalize_meeting(variant)
+        deck = plan_meeting(model)
+        _assert_fragment_emission(model, deck)
+        sibling_decks.append(deck)
+    assert _trace_bytes(sibling_decks[0]) == _trace_bytes(sibling_decks[1])
+    assert _trace_bytes(sibling_decks[0]) == _trace_bytes(sibling_decks[2])
 
 
 @pytest.mark.parametrize(
@@ -583,7 +741,9 @@ def test_meeting_current_model_rejects_trace_and_stored_projection_tamper():
 
     projection_model = normalize_meeting(identity_input())
     member = projection_model.fragment_projection.families[0].members[0]
-    object.__setattr__(member, "weight_facts", (("member_count", 1), ("text_chars", 99)))
+    object.__setattr__(
+        member, "weight_facts", (("member_count", 1), ("text_chars", 99))
+    )
     with pytest.raises(ContractError, match="projection|fragment"):
         plan_meeting(projection_model)
 
@@ -608,7 +768,9 @@ def test_meeting_public_generate_file_uses_structured_path_and_invalid_input_ski
     invalid = identity_input()
     invalid["identity"] = None
     source.write_text(json.dumps(invalid), encoding="utf-8")
-    monkeypatch.setattr(meeting_module, "plan_meeting", lambda model: pytest.fail("plan called"))
+    monkeypatch.setattr(
+        meeting_module, "plan_meeting", lambda model: pytest.fail("plan called")
+    )
     failed = generate_file(
         "meeting-report",
         source,
@@ -616,6 +778,152 @@ def test_meeting_public_generate_file_uses_structured_path_and_invalid_input_ski
         browser_runner=lambda _: ValidationReport(),
     )
     assert not failed.report.ok
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda raw: raw.__setitem__("identity", None),
+        lambda raw: raw.__setitem__("identity", {}),
+        lambda raw: raw.__setitem__("identity", {"version": 1, "extra": True}),
+        lambda raw: raw.__setitem__("identity", {"version": 2}),
+        lambda raw: raw["meeting"].pop("deck_id"),
+        lambda raw: raw["topics"][0].pop("id"),
+        lambda raw: raw["topics"][0].__setitem__("recommendations", ["legacy"]),
+        lambda raw: raw["requested_detail_pages"][0].__setitem__(
+            "source_ref", "missing"
+        ),
+        lambda raw: raw["requested_detail_pages"][0].__setitem__(
+            "topic_ref", "missing"
+        ),
+    ],
+)
+def test_meeting_public_invalid_identity_matrix_never_calls_planner(
+    tmp_path, monkeypatch, mutate
+):
+    import kingdee_slide.scenarios.meeting_report as meeting_module
+
+    raw = identity_input()
+    mutate(raw)
+    source = tmp_path / "invalid-meeting.json"
+    output = tmp_path / "invalid-meeting.html"
+    source.write_text(json.dumps(raw), encoding="utf-8")
+    monkeypatch.setattr(
+        meeting_module, "plan_meeting", lambda _: pytest.fail("plan called")
+    )
+
+    result = generate_file(
+        "meeting-report",
+        source,
+        output,
+        browser_runner=lambda _: ValidationReport(),
+    )
+
+    assert not result.report.ok
+    assert not output.exists()
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda model: object.__setattr__(model, "identity_version", None),
+        lambda model: object.__setattr__(model, "deck_id", "meeting-residue"),
+        lambda model: model.metadata.pop("deck_id"),
+        lambda model: object.__setattr__(model, "fragment_projection", None),
+    ],
+)
+def test_meeting_current_model_rejects_capability_deck_and_projection_residue(mutate):
+    model = normalize_meeting(identity_input())
+    mutate(model)
+
+    with pytest.raises(
+        ContractError, match="identity|deck_id|projection|structured|residue"
+    ):
+        plan_meeting(model)
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda model: object.__setattr__(model.topics[0], "id", "topic-residue"),
+        lambda model: object.__setattr__(
+            model.topics[0],
+            "recommendation_items",
+            (MeetingListItem(id="item-residue", text="结构化残留"),),
+        ),
+    ],
+)
+def test_legacy_planner_rejects_all_structured_residue(mutate):
+    raw = identity_input()
+    raw.pop("identity")
+    raw["meeting"].pop("deck_id")
+    raw["topics"][0].pop("id")
+    raw["topics"][0]["recommendations"] = ["legacy"]
+    raw["requested_detail_pages"] = []
+    legacy = normalize_meeting(raw)
+    mutate(legacy)
+
+    with pytest.raises(ContractError, match="legacy|residue"):
+        plan_meeting(legacy)
+
+
+def test_legacy_planner_rejects_structured_detail_residue():
+    raw = identity_input()
+    raw.pop("identity")
+    raw["meeting"].pop("deck_id")
+    raw["topics"][0].pop("id")
+    raw["topics"][0]["recommendations"] = ["legacy"]
+    raw["requested_detail_pages"] = []
+    legacy = normalize_meeting(raw)
+    structured_request = normalize_meeting(identity_input()).requested_detail_pages[0]
+    object.__setattr__(legacy, "requested_detail_pages", (structured_request,))
+
+    with pytest.raises(ContractError, match="legacy|residue"):
+        plan_meeting(legacy)
+
+
+def test_meeting_policy_rejects_missing_and_extra_fragment_records_before_render():
+    model = normalize_meeting(identity_input())
+    deck = plan_meeting(model)
+    empty = replace(deck.fragment_partitions, families=())
+    object.__setattr__(deck, "fragment_partitions", empty)
+    validate_structured_identity(deck)
+    assert "meeting_structured_model_deck" in {
+        issue.code for issue in MEETING_REPORT_SCENARIO.validate(model, deck).issues
+    }
+
+    extra_model = normalize_meeting(_two_topic_input())
+    extra_record = next(
+        record
+        for record in plan_meeting(extra_model).fragment_partitions.families
+        if record.base_slide_id == "topic-efficiency"
+    )
+    deck = plan_meeting(model)
+    families = tuple(
+        sorted(
+            (*deck.fragment_partitions.families, extra_record),
+            key=lambda item: item.base_slide_id,
+        )
+    )
+    object.__setattr__(
+        deck,
+        "fragment_partitions",
+        FragmentPartitions(
+            version=1,
+            policy_ref=deck.fragment_partitions.policy_ref,
+            families=families,
+        ),
+    )
+    validate_structured_identity(deck)
+    assert "meeting_structured_model_deck" in {
+        issue.code for issue in MEETING_REPORT_SCENARIO.validate(model, deck).issues
+    }
+
+
+def test_meeting_fragment_envelope_round_trips_exactly():
+    envelope = plan_meeting(normalize_meeting(identity_input())).fragment_partitions
+
+    assert FragmentPartitions.from_ir_dict(envelope.to_ir_dict()) == envelope
 
 
 @pytest.mark.parametrize(
@@ -641,5 +949,7 @@ def test_meeting_current_model_rejects_mutable_display_and_request_types(
     }[owner]
     object.__setattr__(target, field, value)
 
-    with pytest.raises(ContractError, match=path.replace("[", r"\[").replace("]", r"\]")):
+    with pytest.raises(
+        ContractError, match=path.replace("[", r"\[").replace("]", r"\]")
+    ):
         plan_meeting(model)
