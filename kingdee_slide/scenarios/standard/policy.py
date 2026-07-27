@@ -777,7 +777,14 @@ def validate_standard(
                 "standard normalized closing must be an empty object",
             )
         )
-    if closing is not None and (
+    if closing is None:
+        issues.append(
+            Issue(
+                "standard_closing_template",
+                "standard closing must equal the locked template",
+            )
+        )
+    elif (
         closing.title != "谢谢"
         or closing.subtitle
         or closing.notes

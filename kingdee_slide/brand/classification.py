@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-from typing import Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping
 
 from kingdee_slide.errors import ContractError
-from kingdee_slide.validation.issues import Issue, ValidationReport
+
+if TYPE_CHECKING:
+    from kingdee_slide.validation.issues import ValidationReport
 
 
 CLASSIFICATIONS = frozenset(
@@ -28,6 +30,8 @@ LEGACY_CLASSIFICATION_ALIASES = {
 def normalize_classification(
     metadata: Mapping[str, Any],
 ) -> tuple[dict[str, Any], ValidationReport]:
+    from kingdee_slide.validation.issues import Issue, ValidationReport
+
     normalized = dict(metadata)
     structured = str(normalized.get("classification") or "").strip()
     legacy = str(normalized.get("confidentiality") or "").strip()

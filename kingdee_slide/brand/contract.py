@@ -41,6 +41,37 @@ class EditorPolicyInput:
     media_rules: Mapping[str, object]
     brand_asset_manifest: Mapping[str, object]
 
+    def __post_init__(self) -> None:
+        if type(self.version) is not int or self.version != 1:
+            raise ContractError("editor policy input version must equal 1")
+        if (
+            type(self.brand_profile) is not str
+            or self.brand_profile not in BRAND_PROFILES
+        ):
+            raise ContractError(
+                "editor policy input brand_profile must equal a registered profile"
+            )
+        expected_sources = {
+            "brand_contract": (
+                f"kingdee-brand-contract-v1:{self.brand_profile}"
+            ),
+            "normative_page_rules": "kingdee-normative-page-rules-v1",
+            "media_rules": "kingdee-media-rules-v1",
+            "brand_asset_manifest": (
+                f"kingdee-brand-assets-v1:{self.brand_profile}"
+            ),
+        }
+        for field_name, source_id in expected_sources.items():
+            object.__setattr__(
+                self,
+                field_name,
+                _validated_owner(
+                    getattr(self, field_name),
+                    field_name=field_name,
+                    expected_source_id=source_id,
+                ),
+            )
+
     def to_dict(self) -> dict[str, object]:
         return {
             "version": self.version,
@@ -451,6 +482,117 @@ def _owner(source_id: str, value: Mapping[str, Any]) -> Mapping[str, object]:
     )
 
 
+def _validated_owner(
+    owner: object,
+    *,
+    field_name: str,
+    expected_source_id: str,
+) -> Mapping[str, object]:
+    if not isinstance(owner, Mapping) or set(owner) != {"source", "value"}:
+        raise ContractError(
+            f"{field_name} owner must contain exact source and value fields"
+        )
+    source = owner["source"]
+    value = owner["value"]
+    if not isinstance(source, Mapping) or set(source) != {"id", "digest"}:
+        raise ContractError(
+            f"{field_name} source must contain exact id and digest fields"
+        )
+    if source["id"] != expected_source_id:
+        raise ContractError(f"{field_name} source id is not authoritative")
+    if not isinstance(value, Mapping):
+        raise ContractError(f"{field_name} owner value must be an object")
+    if source["digest"] != _digest(_thaw(value)):
+        raise ContractError(f"{field_name} source digest does not match owner value")
+    return _freeze(owner)
+
+
+def _require_string_tuple(value: object, path: str) -> None:
+    if type(value) is not tuple or any(type(item) is not str for item in value):
+        raise ContractError(f"brand contract {path} must be a string tuple")
+
+
+def _require_string_frozenset(value: object, path: str) -> None:
+    if type(value) is not frozenset or any(
+        type(item) is not str for item in value
+    ):
+        raise ContractError(f"brand contract {path} must be a string frozenset")
+
+
+def _require_mapping_values(
+    value: object,
+    path: str,
+    *,
+    value_type: type,
+) -> None:
+    if not isinstance(value, Mapping) or any(
+        type(key) is not str or type(item) is not value_type
+        for key, item in value.items()
+    ):
+        raise ContractError(
+            f"brand contract {path} must map strings to exact "
+            f"{value_type.__name__} values"
+        )
+
+
+def _validate_brand_types(brand: BrandContract) -> None:
+    if type(brand.id) is not str or not brand.id:
+        raise ContractError("brand contract id must be non-empty text")
+    _require_string_tuple(brand.font_stack, "font_stack")
+    _require_mapping_values(brand.colors, "colors", value_type=str)
+    _require_mapping_values(brand.type_scale, "type_scale", value_type=int)
+    if not isinstance(brand.allowed_components, Mapping) or any(
+        type(role) is not str
+        for role in brand.allowed_components
+    ):
+        raise ContractError(
+            "brand contract allowed_components must be a string-keyed mapping"
+        )
+    for role, values in brand.allowed_components.items():
+        _require_string_frozenset(values, f"allowed_components.{role}")
+    _require_string_frozenset(
+        brand.cover_identity_fields,
+        "cover_identity_fields",
+    )
+    if not isinstance(brand.gradients, Mapping) or any(
+        type(name) is not str or type(stops) is not tuple
+        for name, stops in brand.gradients.items()
+    ):
+        raise ContractError(
+            "brand contract gradients must map strings to exact tuples"
+        )
+    for name, stops in brand.gradients.items():
+        for stop in stops:
+            if (
+                type(stop) is not tuple
+                or len(stop) != 2
+                or type(stop[0]) not in {int, float}
+                or not math.isfinite(stop[0])
+                or type(stop[1]) is not str
+            ):
+                raise ContractError(
+                    f"brand contract gradients.{name} has an invalid stop"
+                )
+    for field_name in (
+        "color_sources",
+        "role_surfaces",
+        "assets",
+        "classification_labels",
+        "legal_notice",
+    ):
+        _require_mapping_values(
+            getattr(brand, field_name),
+            field_name,
+            value_type=str,
+        )
+    for field_name in ("type_roles", "geometry"):
+        _require_mapping_values(
+            getattr(brand, field_name),
+            field_name,
+            value_type=int,
+        )
+
+
 def _brand_value(brand: BrandContract) -> dict[str, Any]:
     fields = set(BrandContract.__dataclass_fields__)
     expected = {
@@ -471,6 +613,7 @@ def _brand_value(brand: BrandContract) -> dict[str, Any]:
     }
     if fields != expected:
         raise ContractError("BrandContract fields drifted from editor policy wire")
+    _validate_brand_types(brand)
     return {
         "id": brand.id,
         "fontStack": list(brand.font_stack),
@@ -611,9 +754,9 @@ def resolve_brand(profile_id: str | None) -> BrandContract:
 
 
 def build_editor_policy_input(profile_id: str) -> EditorPolicyInput:
-    if not isinstance(profile_id, str) or not profile_id:
-        raise ContractError("profile_id must name a registered brand profile")
-    brand = resolve_brand(profile_id)
+    if type(profile_id) is not str or profile_id not in BRAND_PROFILES:
+        raise ContractError("profile_id must equal a registered brand profile")
+    brand = BRAND_PROFILES[profile_id]
     brand_value = _brand_value(brand)
     media_value = _media_value()
     asset_value = _asset_value(brand.id)

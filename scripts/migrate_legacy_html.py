@@ -186,15 +186,19 @@ def classify_legacy_html(html: str) -> LegacyKind:
     if body is None:
         return "ordinary"
 
-    artifact_present = "data-kingdee-artifact" in body.attrs
-    version_present = "data-kingdee-artifact-version" in body.attrs
+    artifact_nodes = soup.select("[data-kingdee-artifact]")
+    version_nodes = soup.select("[data-kingdee-artifact-version]")
+    state_nodes = soup.select("[data-editor-state]")
+    artifact_present = bool(artifact_nodes)
+    version_present = bool(version_nodes)
     preset, viewport = _sentinel_state(soup)
     if artifact_present or version_present:
         if (
-            not artifact_present
-            or not version_present
+            artifact_nodes != [body]
+            or version_nodes != [body]
             or body.get("data-kingdee-artifact") != "legacy"
             or body.get("data-kingdee-artifact-version") != "1"
+            or any(node is not body for node in state_nodes)
             or not preset
             or not viewport
         ):
@@ -228,7 +232,7 @@ def classify_legacy_html(html: str) -> LegacyKind:
         return "malformed-kingdee"
 
     if preset or viewport:
-        if not preset or not viewport or "data-editor-state" in body.attrs:
+        if not preset or not viewport or state_nodes:
             return "malformed-kingdee"
         if not _core_is_valid(body, require_deck_hash=True):
             return "malformed-kingdee"
@@ -341,16 +345,23 @@ def _normalize_classification_binding(
     declared = _classification_value(str(body.get("data-classification") or ""))
     canonical_node = fields.get("classification")
     legacy_node = fields.get("confidentiality")
-    canonical = (
-        _classification_value(canonical_node.get_text("", strip=False))
-        if canonical_node is not None
-        else None
-    )
-    legacy = (
-        _classification_value(legacy_node.get_text("", strip=False))
-        if legacy_node is not None
-        else None
-    )
+    if canonical_node is None and legacy_node is None:
+        return _failure(
+            "classification-conflict",
+            field="classification",
+            executed_at=executed_at,
+        )
+
+    def bound_value(node: Tag | None) -> str | None:
+        if node is None:
+            return None
+        text = node.get_text("", strip=False)
+        if not text.strip() and declared == "public":
+            return "public"
+        return _classification_value(text)
+
+    canonical = bound_value(canonical_node)
+    legacy = bound_value(legacy_node)
     if declared is None or (
         canonical_node is not None and canonical is None
     ) or (
@@ -370,7 +381,12 @@ def _normalize_classification_binding(
         )
     value = values[0]
     if canonical_node is None:
-        assert legacy_node is not None
+        if legacy_node is None:
+            return _failure(
+                "classification-conflict",
+                field="classification",
+                executed_at=executed_at,
+            )
         legacy_node["data-cover-field"] = "classification"
         canonical_node = legacy_node
     elif legacy_node is not None:
@@ -419,8 +435,15 @@ def _normalize_meeting_year(
         node = fields.get(field)
         if node is None:
             continue
+        value = _normalized_text(node.get_text("", strip=False))
+        if not value:
+            return _failure(
+                "year-invalid",
+                field=field,
+                executed_at=executed_at,
+            )
         try:
-            parsed = _year_prefix(node.get_text("", strip=False))
+            parsed = _year_prefix(value)
         except ValueError:
             return _failure(
                 "year-invalid",
@@ -469,20 +492,65 @@ def _closing_report(
             executed_at=executed_at,
         )
     closing = closings[0]
-    allowed_classes = {
-        "closing-content",
-        "closing-title",
-        "closing-subtitle",
-        "closing-wordmark",
-    }
-    for node in closing.select("[class]"):
-        closing_classes = {
-            value for value in node.get("class", []) if value.startswith("closing-")
-        }
-        if not closing_classes <= allowed_classes:
+    if closing.select_one("[data-source-ref]") is not None:
+        return None, _failure(
+            "unknown-closing-structure",
+            selector="[data-source-ref]",
+            executed_at=executed_at,
+        )
+
+    for node in closing.find_all(True):
+        classes = set(node.get("class", []))
+        parent_classes = (
+            set(node.parent.get("class", []))
+            if isinstance(node.parent, Tag)
+            else set()
+        )
+        attributes = set(node.attrs)
+        known = (
+            (
+                node.name == "div"
+                and classes == {"slide-shell"}
+                and attributes == {"class"}
+            )
+            or (
+                node.name == "img"
+                and classes in ({"brand-logo"}, {"closing-wordmark"})
+                and attributes == {"class", "src", "alt"}
+                and not list(node.children)
+            )
+            or (
+                node.name == "footer"
+                and classes == {"page-footer"}
+                and attributes == {"class"}
+            )
+            or (
+                node.name == "span"
+                and parent_classes == {"page-footer"}
+                and attributes <= {"data-type-role"}
+            )
+            or (
+                node.name == "div"
+                and classes == {"closing-content"}
+                and attributes == {"class"}
+            )
+            or (
+                node.name == "h2"
+                and "closing-title" in classes
+                and classes <= {"closing-title", "editable"}
+                and attributes <= {"class", "data-type-role"}
+            )
+            or (
+                node.name == "p"
+                and "closing-subtitle" in classes
+                and classes <= {"closing-subtitle", "editable"}
+                and attributes <= {"class", "data-type-role"}
+            )
+        )
+        if not known:
             return None, _failure(
                 "unknown-closing-structure",
-                selector="[class^=closing-]",
+                selector=".slide[data-role=closing] > *",
                 executed_at=executed_at,
             )
     wrappers = closing.select(".closing-content")
@@ -541,6 +609,12 @@ def _closing_report(
             "duplicate-binding",
             selector=".closing-title,.closing-subtitle",
             count=max(len(titles), len(subtitles)),
+            executed_at=executed_at,
+        )
+    if "data-slide-title" not in closing.attrs and not titles:
+        return None, _failure(
+            "closing-title-authority-missing",
+            field="title",
             executed_at=executed_at,
         )
     attribute_title = _normalized_text(str(closing.get("data-slide-title") or ""))

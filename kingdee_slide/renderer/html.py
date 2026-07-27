@@ -4,6 +4,7 @@ import html
 from pathlib import Path
 
 from kingdee_slide.brand.assets import AssetManifest, AssetManifestError, load_asset_manifest
+from kingdee_slide.brand.classification import normalize_classification
 from kingdee_slide.brand.contract import BrandContract, resolve_brand
 from kingdee_slide.brand.icons import IconCatalog, load_icon_catalog
 from kingdee_slide.scenarios.standard.policy import SOURCE_ISSUE_CODES
@@ -94,6 +95,8 @@ def render_deck(validated: ValidatedDeck) -> str:
         for index, slide in enumerate(deck.slides, start=1)
     )
     title = html.escape(str(deck.metadata.get("title", deck.deck_id)))
+    normalized_classification, _ = normalize_classification(deck.metadata)
+    canonical_classification = str(normalized_classification["classification"])
     structure_digest = structure_sha256(deck_structure(deck))
     if deck.scenario == "standard":
         trace_coverage = str(
@@ -174,7 +177,7 @@ def render_deck(validated: ValidatedDeck) -> str:
 {render_styles(brand)}
 </style>
 </head>
-<body data-export-progress="true" data-preset="Kingdee" data-kingdee-artifact="legacy" data-kingdee-artifact-version="1" data-scenario="{html.escape(deck.scenario)}" data-deck-id="{html.escape(deck.deck_id)}" data-policy-version="1" data-brand-contract="{html.escape(brand.id)}" data-classification="{html.escape(str(deck.metadata.get('classification', '')))}" data-editor-state="{editor_state}" data-source-trace-status="{trace_status}" data-source-trace-coverage="{trace_coverage}" data-source-fact-assurance="{fact_assurance}"{deck_digest_attribute} data-structure-sha256="{structure_digest}"{media_attributes}>
+<body data-export-progress="true" data-preset="Kingdee" data-kingdee-artifact="legacy" data-kingdee-artifact-version="1" data-scenario="{html.escape(deck.scenario)}" data-deck-id="{html.escape(deck.deck_id)}" data-policy-version="1" data-brand-contract="{html.escape(brand.id)}" data-classification="{html.escape(canonical_classification)}" data-editor-state="{editor_state}" data-source-trace-status="{trace_status}" data-source-trace-coverage="{trace_coverage}" data-source-fact-assurance="{fact_assurance}"{deck_digest_attribute} data-structure-sha256="{structure_digest}"{media_attributes}>
 <main class="deck-viewport" aria-label="Kingdee presentation">
   <div class="deck-stage">{slides}</div>
 </main>

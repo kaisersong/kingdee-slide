@@ -478,6 +478,9 @@ def normalize_standard(
     strict: bool = False,
 ) -> StandardModel:
     identity_version = parse_identity_capability(raw, path="$")
+    raw_metadata = raw.get("metadata", {})
+    if isinstance(raw_metadata, Mapping) and "year" in raw_metadata:
+        raise ContractError("standard metadata.year is not supported")
     if identity_version == 1:
         _validate_standard_identity_v1_raw(raw)
     closing = raw.get("closing", {})
