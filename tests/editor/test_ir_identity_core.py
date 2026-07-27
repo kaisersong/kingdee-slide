@@ -225,6 +225,28 @@ def test_structured_validator_rejects_non_mapping_component_data_with_path():
         validate_structured_identity(deck)
 
 
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"text": "结论", 1: "integer-key", "future": "text-key"},
+        {
+            "items": [
+                {"text": "要点", 1: "integer-key", "future": "text-key"}
+            ]
+        },
+        {
+            "text": "结论",
+            "emphasis": {1: "integer-key", "future": "text-key"},
+        },
+    ],
+)
+def test_component_rejects_mixed_type_unknown_mapping_keys_as_contract_error(data):
+    kind = "bullet-list" if "items" in data else "statement"
+
+    with pytest.raises(ContractError, match="unknown.*field|emphasis"):
+        Component(kind=kind, data=data)
+
+
 def test_comparison_item_identity_stays_in_global_collision_domain():
     deck = _comparison_deck(
         {

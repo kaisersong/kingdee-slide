@@ -5,7 +5,7 @@ import json
 import math
 import re
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Iterable, Mapping, Sequence
 
 from .errors import ContractError
 
@@ -96,6 +96,10 @@ def _validate_stable_id(value: Any, path: str) -> None:
         raise ContractError(f"invalid identity: {path}")
 
 
+def _first_mapping_key(keys: Iterable[Any]) -> str:
+    return min(str(key) for key in keys)
+
+
 def _validate_object(
     value: Any,
     path: str,
@@ -107,7 +111,9 @@ def _validate_object(
         raise ContractError(f"{path} must be an object")
     unknown = set(value) - allowed
     if unknown:
-        raise ContractError(f"unknown nested field for {path}: {sorted(unknown)[0]}")
+        raise ContractError(
+            f"unknown nested field for {path}: {_first_mapping_key(unknown)}"
+        )
     missing = required - set(value)
     if missing:
         raise ContractError(f"missing nested field for {path}: {sorted(missing)[0]}")
@@ -133,7 +139,7 @@ def parse_identity_capability(
             raise ContractError(f"{identity_path} missing field: version")
         unknown = set(identity) - {"version"}
         raise ContractError(
-            f"{identity_path} unknown field: {sorted(unknown)[0]}"
+            f"{identity_path} unknown field: {_first_mapping_key(unknown)}"
         )
     version = identity["version"]
     if isinstance(version, bool) or not isinstance(version, int) or version != 1:
@@ -200,7 +206,8 @@ def _validate_component_payload(kind: str, payload: Mapping[str, Any]) -> None:
         if emphasis is not None and not isinstance(emphasis, (str, bool)):
             if isinstance(emphasis, Mapping) and emphasis:
                 raise ContractError(
-                    f"unknown nested field for statement.emphasis: {sorted(emphasis)[0]}"
+                    "unknown nested field for statement.emphasis: "
+                    f"{_first_mapping_key(emphasis)}"
                 )
             raise ContractError("statement.emphasis must be text or boolean")
         return
@@ -336,6 +343,10 @@ class SourceTrace:
             raise ContractError("source trace id is required")
         if self.transform not in TRACE_TRANSFORMS:
             raise ContractError(f"unknown source transform: {self.transform}")
+        if self.legacy_transform is not None and not isinstance(
+            self.legacy_transform, str
+        ):
+            raise ContractError("legacy_transform must be a string or null")
         object.__setattr__(self, "qualifiers", tuple(self.qualifiers))
 
     def to_dict(self) -> dict[str, Any]:
@@ -383,7 +394,9 @@ class Component:
         payload = copy.deepcopy(dict(self.data))
         unknown = set(payload) - COMPONENT_FIELDS[self.kind]
         if unknown:
-            raise ContractError(f"unknown field for {self.kind}: {sorted(unknown)[0]}")
+            raise ContractError(
+                f"unknown field for {self.kind}: {_first_mapping_key(unknown)}"
+            )
         _reject_nested_injection(payload, root=True)
         _validate_component_payload(self.kind, payload)
         if self.kind in {"bar-chart", "donut-chart"} and not self.source_refs:

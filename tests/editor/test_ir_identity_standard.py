@@ -1140,6 +1140,9 @@ def test_structured_planner_replays_comparison_closed_union_before_projection_dr
         ("missing", 1),
         ("qualifiers", 42),
         ("qualifiers", ["not-a-tuple"]),
+        ("legacy_transform", 42),
+        ("legacy_transform", {}),
+        ("legacy_transform", object()),
     ],
 )
 def test_structured_planner_replays_current_source_trace_contract(field, value):

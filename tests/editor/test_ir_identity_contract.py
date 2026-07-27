@@ -78,6 +78,37 @@ def test_parse_identity_capability_rejects_every_present_non_v1_shape(identity):
         ir.parse_identity_capability({"identity": identity})
 
 
+def test_parse_identity_capability_rejects_mixed_type_unknown_keys_with_path():
+    with pytest.raises(ContractError, match=r"\$\.identity"):
+        ir.parse_identity_capability(
+            {"identity": {"version": 1, 1: "integer-key", "future": "text-key"}}
+        )
+
+
+@pytest.mark.parametrize("legacy_transform", [42, {}, object()])
+def test_source_trace_constructor_rejects_non_string_legacy_transform(legacy_transform):
+    with pytest.raises(ContractError, match="legacy_transform"):
+        ir.SourceTrace(
+            id="source-legacy-transform",
+            field_path="metadata.title",
+            source_excerpt="来源",
+            legacy_transform=legacy_transform,
+        )
+
+
+@pytest.mark.parametrize("legacy_transform", [42, {}, object()])
+def test_source_trace_from_dict_rejects_non_string_legacy_transform(legacy_transform):
+    with pytest.raises(ContractError, match="legacy_transform"):
+        ir.SourceTrace.from_dict(
+            {
+                "id": "source-legacy-transform",
+                "field_path": "metadata.title",
+                "source_excerpt": "来源",
+                "legacy_transform": legacy_transform,
+            }
+        )
+
+
 def test_kingdee_deck_identity_version_legacy_and_v1_round_trip_are_exact():
     legacy = ir.KingdeeDeck(
         deck_id="legacy",
