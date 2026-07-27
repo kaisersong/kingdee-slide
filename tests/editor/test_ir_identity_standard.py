@@ -22,7 +22,10 @@ from kingdee_slide.fragmentation import (
 from kingdee_slide.ir import KingdeeDeck, validate_structured_identity
 from kingdee_slide.registry import ScenarioRegistry
 from kingdee_slide.scenarios.standard import STANDARD_SCENARIO, build_deck
-from kingdee_slide.scenarios.standard.normalize import normalize_standard
+from kingdee_slide.scenarios.standard.normalize import (
+    _standard_fragment_projection,
+    normalize_standard,
+)
 from kingdee_slide.scenarios.standard.plan import plan_standard
 
 
@@ -1108,3 +1111,40 @@ def test_legacy_planner_rejects_section_or_slide_v1_residue_not_component_ids():
     section_with_slide = replace(legacy.sections[0], slides=(residue_slide,))
     with pytest.raises(ContractError, match="legacy|residue|identity"):
         plan_standard(replace(legacy, sections=(section_with_slide, *legacy.sections[1:])))
+
+
+def test_structured_planner_replays_comparison_closed_union_before_projection_drift():
+    model = normalize_standard(comparison_input())
+    component = model.sections[0].slides[0].components[0]
+    component.data["items"] = [
+        {
+            "id": "comparison-item-current",
+            "title": "并存输入",
+            "text": "必须拒绝 mixed closed union",
+        }
+    ]
+    forged = replace(
+        model,
+        fragment_projection=_standard_fragment_projection(model.sections),
+    )
+
+    with pytest.raises(ContractError, match="comparison.*exactly|comparison.*items"):
+        plan_standard(forged)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("transform", "evil"),
+        ("verified", "yes"),
+        ("missing", 1),
+        ("qualifiers", 42),
+        ("qualifiers", ["not-a-tuple"]),
+    ],
+)
+def test_structured_planner_replays_current_source_trace_contract(field, value):
+    model = normalize_standard(identity_input())
+    object.__setattr__(model.source_trace[0], field, value)
+
+    with pytest.raises(ContractError, match=r"source_trace\[0\]"):
+        plan_standard(model)

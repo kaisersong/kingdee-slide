@@ -43,6 +43,40 @@ def _require_raw_list(value: Any, path: str) -> list[Any]:
     return value
 
 
+def _validate_comparison_closed_union(
+    data: Mapping[str, Any],
+    data_path: str,
+) -> tuple[Mapping[str, Any], ...] | None:
+    data_keys = set(data)
+    if data_keys == {"items"}:
+        items = _require_raw_list(data["items"], f"{data_path}.items")
+        if not items:
+            raise ContractError(f"{data_path}.items must be non-empty")
+        return tuple(
+            _require_raw_mapping(item, f"{data_path}.items[{index}]")
+            for index, item in enumerate(items)
+        )
+    if data_keys != {"left", "right"}:
+        raise ContractError(
+            f"{data_path} comparison must be exactly non-empty items or "
+            "complete left/right"
+        )
+    for side_name in ("left", "right"):
+        side_path = f"{data_path}.{side_name}"
+        side = _require_raw_mapping(data[side_name], side_path)
+        title = side.get("title")
+        if not isinstance(title, str) or not title.strip():
+            raise ContractError(f"{side_path}.title must be non-empty")
+        text_fields = [key for key in ("text", "description") if key in side]
+        if not text_fields:
+            raise ContractError(f"{side_path} requires text or description")
+        for key in text_fields:
+            value = side[key]
+            if not isinstance(value, str) or not value.strip():
+                raise ContractError(f"{side_path}.{key} must be non-empty")
+    return None
+
+
 def _validate_standard_identity_v1_raw(raw: Mapping[str, Any]) -> None:
     identities: dict[str, str] = {}
 
@@ -98,49 +132,14 @@ def _validate_standard_identity_v1_raw(raw: Mapping[str, Any]) -> None:
                     f"{component_path}.data",
                 )
                 if kind == "comparison":
-                    data_keys = set(data)
-                    if data_keys == {"items"}:
-                        items = _require_raw_list(
-                            data["items"],
-                            f"{component_path}.data.items",
-                        )
-                        if not items:
-                            raise ContractError(
-                                f"{component_path}.data.items must be non-empty"
-                            )
-                        for item_index, raw_item_value in enumerate(items):
-                            item_path = (
-                                f"{component_path}.data.items[{item_index}]"
-                            )
-                            raw_item = _require_raw_mapping(raw_item_value, item_path)
+                    items = _validate_comparison_closed_union(
+                        data,
+                        f"{component_path}.data",
+                    )
+                    if items is not None:
+                        for item_index, raw_item in enumerate(items):
+                            item_path = f"{component_path}.data.items[{item_index}]"
                             register(raw_item.get("id"), f"{item_path}.id")
-                        continue
-                    if data_keys != {"left", "right"}:
-                        raise ContractError(
-                            f"{component_path}.data comparison must be exactly "
-                            "non-empty items or complete left/right"
-                        )
-                    for side_name in ("left", "right"):
-                        side_path = f"{component_path}.data.{side_name}"
-                        side = _require_raw_mapping(data[side_name], side_path)
-                        title = side.get("title")
-                        if not isinstance(title, str) or not title.strip():
-                            raise ContractError(f"{side_path}.title must be non-empty")
-                        text_fields = [
-                            key
-                            for key in ("text", "description")
-                            if key in side
-                        ]
-                        if not text_fields:
-                            raise ContractError(
-                                f"{side_path} requires text or description"
-                            )
-                        for key in text_fields:
-                            value = side[key]
-                            if not isinstance(value, str) or not value.strip():
-                                raise ContractError(
-                                    f"{side_path}.{key} must be non-empty"
-                                )
                     continue
                 for field_name in collection_fields:
                     if field_name not in data:
@@ -364,9 +363,17 @@ def validate_standard_identity_v1_model(
                     )
                 except (ContractError, KeyError, TypeError, ValueError) as exc:
                     raise ContractError(f"{data_path} is invalid: {exc}") from exc
+                if component.kind == "comparison":
+                    items = _validate_comparison_closed_union(
+                        component.data,
+                        data_path,
+                    )
+                    if items is not None:
+                        for item_index, item in enumerate(items):
+                            item_path = f"{data_path}.items[{item_index}]"
+                            register(item.get("id"), f"{item_path}.id")
+                    continue
                 for field_name in COMPONENT_COLLECTION_FIELDS.get(component.kind, ()):
-                    if component.kind == "comparison" and field_name not in component.data:
-                        continue
                     items = component.data.get(field_name)
                     if not isinstance(items, list):
                         raise ContractError(f"{data_path}.{field_name} must be an array")
@@ -382,7 +389,13 @@ def validate_standard_identity_v1_model(
         trace_path = f"source_trace[{trace_index}]"
         if not isinstance(trace, SourceTrace):
             raise ContractError(f"{trace_path} must be a SourceTrace")
-        register(trace.id, f"{trace_path}.id")
+        try:
+            normalized_trace = SourceTrace.from_dict(trace.to_dict())
+        except (ContractError, KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise ContractError(f"{trace_path} is invalid: {exc}") from exc
+        if normalized_trace != trace:
+            raise ContractError(f"{trace_path} must exactly match SourceTrace contract")
+        register(normalized_trace.id, f"{trace_path}.id")
 
     return _standard_fragment_projection(model.sections)
 
