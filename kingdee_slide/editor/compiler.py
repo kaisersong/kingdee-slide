@@ -4,12 +4,14 @@ import base64
 import binascii
 import copy
 import hashlib
+import re
 from collections.abc import Iterable, Mapping
 from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import unquote_to_bytes
+from urllib.parse import quote
 
-from kingdee_slide.brand.contract import brand_contract_digest
+from kingdee_slide.brand.contract import brand_contract_digest, resolve_brand
 from kingdee_slide.errors import ContractError
 from kingdee_slide.fragmentation import (
     FragmentPartitions as IRFragmentPartitions,
@@ -20,6 +22,11 @@ from kingdee_slide.ir import (
     Slide,
     SourceTrace,
     validate_structured_identity,
+)
+from kingdee_slide.media import (
+    INLINE_IMAGE_MAX_BYTES,
+    MEDIA_SCHEMA_VERSION,
+    ROLE_DIRECTORIES,
 )
 from kingdee_slide.validation.ir import ValidatedDeck
 from kingdee_slide.validation.structure import effective_layout
@@ -304,30 +311,121 @@ def _inline_asset(url: str, kind: str) -> AssetRecord:
 def _sidecar_assets(deck: KingdeeDeck) -> dict[tuple[str, str], AssetRecord]:
     raw = deck.metadata.get("_editor_media_manifest")
     if raw is None:
+        if any(
+            key in deck.metadata
+            for key in ("media_manifest", "media_bundle_id", "media_deck_file")
+        ):
+            raise ContractError(
+                "sidecar media metadata requires _editor_media_manifest authority"
+            )
         return {}
-    if not isinstance(raw, Mapping) or not isinstance(raw.get("assets"), list):
-        raise ContractError("_editor_media_manifest must contain assets")
+    root = _closed(
+        raw,
+        frozenset(
+            {
+                "schema_version",
+                "deck_file",
+                "inline_image_max_bytes",
+                "assets",
+                "bundle_id",
+            }
+        ),
+        "_editor_media_manifest",
+    )
+    if (
+        type(root["schema_version"]) is not type(MEDIA_SCHEMA_VERSION)
+        or root["schema_version"] != MEDIA_SCHEMA_VERSION
+    ):
+        raise ContractError("_editor_media_manifest schema_version mismatch")
+    if (
+        type(root["inline_image_max_bytes"]) is not int
+        or root["inline_image_max_bytes"] != INLINE_IMAGE_MAX_BYTES
+    ):
+        raise ContractError("_editor_media_manifest inline threshold mismatch")
+    if not isinstance(root["assets"], list):
+        raise ContractError("_editor_media_manifest assets must be an array")
     bundle_id = deck.metadata.get("media_bundle_id")
     manifest_ref = deck.metadata.get("media_manifest")
-    if not isinstance(bundle_id, str) or not isinstance(manifest_ref, str):
+    deck_file = deck.metadata.get("media_deck_file")
+    if (
+        not isinstance(bundle_id, str)
+        or not isinstance(manifest_ref, str)
+        or not isinstance(deck_file, str)
+    ):
         raise ContractError("sidecar media metadata is incomplete")
+    if root["bundle_id"] != bundle_id or root["deck_file"] != deck_file:
+        raise ContractError("_editor_media_manifest root metadata mismatch")
+    sidecar_name = quote(
+        f"{PurePosixPath(deck_file).stem}.assets",
+        safe=".-_",
+    )
+    expected_manifest = f"./{sidecar_name}/{bundle_id}/media-manifest.json"
+    if manifest_ref != expected_manifest:
+        raise ContractError("sidecar manifest reference does not match package root")
     result: dict[tuple[str, str], AssetRecord] = {}
     manifest_base = manifest_ref.rsplit("/", 1)[0]
-    for entry in raw["assets"]:
-        if not isinstance(entry, Mapping):
-            raise ContractError("sidecar manifest asset must be an object")
-        role = str(entry.get("role", ""))
-        relative_path = str(entry.get("path", ""))
+    seen_paths: set[str] = set()
+    seen_role_hashes: set[tuple[str, str]] = set()
+    for index, raw_entry in enumerate(root["assets"]):
+        entry = _closed(
+            raw_entry,
+            frozenset(
+                {
+                    "role",
+                    "path",
+                    "mime_type",
+                    "byte_size",
+                    "sha256",
+                    "source_name",
+                }
+            ),
+            f"_editor_media_manifest.assets[{index}]",
+        )
+        role = entry["role"]
+        if role not in ROLE_DIRECTORIES:
+            raise ContractError(f"unknown sidecar asset role: {role}")
+        relative_path = entry["path"]
+        if not isinstance(relative_path, str) or not relative_path:
+            raise ContractError("sidecar manifest path must be text")
+        relative = PurePosixPath(relative_path)
+        if (
+            relative.is_absolute()
+            or ".." in relative.parts
+            or "." in relative.parts
+            or not relative.parts
+            or relative.parts[0] != ROLE_DIRECTORIES[role]
+        ):
+            raise ContractError("sidecar manifest path is not canonical for role")
+        if relative_path in seen_paths:
+            raise ContractError("duplicate sidecar manifest path")
+        seen_paths.add(relative_path)
         url = f"{manifest_base}/{relative_path}"
-        raw_digest = str(entry.get("sha256", ""))
-        digest = raw_digest if raw_digest.startswith("sha256:") else f"sha256:{raw_digest}"
+        raw_digest = entry["sha256"]
+        if not isinstance(raw_digest, str) or not re.fullmatch(
+            r"[0-9a-f]{64}",
+            raw_digest,
+        ):
+            raise ContractError("sidecar manifest sha256 must be 64 lowercase hex")
+        if (role, raw_digest) in seen_role_hashes:
+            raise ContractError("duplicate sidecar role/hash identity")
+        seen_role_hashes.add((role, raw_digest))
+        if (
+            type(entry["byte_size"]) is not int
+            or entry["byte_size"] < 0
+            or not isinstance(entry["mime_type"], str)
+            or not entry["mime_type"]
+            or not isinstance(entry["source_name"], str)
+            or not entry["source_name"]
+        ):
+            raise ContractError("sidecar manifest asset metadata is invalid")
+        digest = f"sha256:{raw_digest}"
         kind = "image" if role == "image" else "poster" if role == "poster" else "video"
         result[(url, kind)] = {
             "id": _asset_id(role, digest),
             "kind": kind,
             "url": url,
             "contentHash": digest,
-            "sizeBytes": entry.get("byte_size"),
+            "sizeBytes": entry["byte_size"],
             "bundleId": bundle_id,
             "manifestRef": manifest_ref,
             "sidecar": True,
@@ -372,6 +470,7 @@ def _component_to_editor(
 
 def static_snapshot_for_doc(doc: EditorDoc) -> StaticSnapshot:
     all_bindings = {binding["path"]: binding for binding in bindings_for_doc(doc)}
+    brand = resolve_brand(doc["brandProfile"])
     slides: list[dict[str, Any]] = []
     for slide_index, slide in enumerate(doc["slides"]):
         owned_paths = [slide["title"]["binding"]]
@@ -395,6 +494,16 @@ def static_snapshot_for_doc(doc: EditorDoc) -> StaticSnapshot:
             copy.deepcopy(all_bindings[path])
             for path in owned_paths
         ]
+        slide_bindings.sort(
+            key=lambda binding: (
+                0
+                if binding["path"] == f"{slide['id']}.title"
+                else 1
+                if binding["path"] == f"{slide['id']}.subtitle"
+                else 2,
+                binding["path"],
+            )
+        )
         attributes = [
             {"path": slide["id"], "name": "id", "value": slide["id"]},
             {
@@ -406,6 +515,11 @@ def static_snapshot_for_doc(doc: EditorDoc) -> StaticSnapshot:
                 "path": slide["id"],
                 "name": "data-layout",
                 "value": slide["layout"],
+            },
+            {
+                "path": slide["id"],
+                "name": "data-surface",
+                "value": brand.role_surfaces[slide["role"]],
             },
         ]
         for component in slide["components"]:
@@ -550,6 +664,22 @@ def compile_editor_doc(
         }
         for slide in deck.slides
     ]
+    referenced_asset_ids = {
+        value
+        for slide in slides
+        for component in slide["components"]
+        for key, value in component["data"].items()
+        if key in {"assetId", "posterAssetId", "captionsAssetId"}
+        and isinstance(value, str)
+    }
+    declared_asset_ids = {asset["id"] for asset in assets.values()}
+    if referenced_asset_ids != declared_asset_ids:
+        missing = referenced_asset_ids - declared_asset_ids
+        extra = declared_asset_ids - referenced_asset_ids
+        detail = sorted(missing or extra)[0] if missing or extra else "<unknown>"
+        raise ContractError(
+            f"asset manifest/component references are not exact: {detail}"
+        )
     source_verified = bool(deck.source_trace) and all(
         trace.verified and not trace.missing for trace in deck.source_trace
     )

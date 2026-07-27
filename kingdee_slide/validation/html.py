@@ -71,6 +71,30 @@ def validate_html_text(
         if soup.body is not None
         else ""
     )
+    structured_residue = bool(
+        soup.select(
+            "#kingdee-doc, [data-kd-static-root], [data-kd-fallback-root], "
+            "[data-kd-editor-root], [data-kd-binding], [data-kd-policy]"
+        )
+    ) or bool(
+        soup.body
+        and any(
+            soup.body.has_attr(name)
+            for name in (
+                "data-document-sha256",
+                "data-static-snapshot-sha256",
+                "data-integrity-sha256",
+                "data-runtime-version",
+            )
+        )
+    )
+    if artifact_kind != "structured" and structured_residue:
+        issues.append(
+            Issue(
+                "structured_contract_invalid",
+                "legacy artifact declaration contains structured contract residue",
+            )
+        )
     structured_doc = None
     if artifact_kind == "structured":
         try:
@@ -102,6 +126,19 @@ def validate_html_text(
             )
             structured_doc = validate_editor_doc(_decode_editor_doc_json(raw_doc))
             editor_doc_to_deck(structured_doc)
+            static_roots = soup.select("[data-kd-static-root]")
+            if (
+                len(static_roots) != 1
+                or str(static_roots[0].get("id", "")) != "kingdee-static"
+                or str(static_roots[0].get("data-kd-static-root", "")) != "true"
+            ):
+                raise ContractError(
+                    "structured artifact requires one canonical static root"
+                )
+            if soup.select("[data-kd-fallback-root], [data-kd-editor-root]"):
+                raise ContractError(
+                    "Task 4 structured artifact cannot contain runtime roots"
+                )
             actual_document_hash = document_hash(structured_doc)
             if actual_document_hash != structured_doc["documentHash"]:
                 raise ContractError("structured documentHash mismatch")
@@ -136,7 +173,31 @@ def validate_html_text(
             for name, expected in body_hashes.items():
                 if str(soup.body.get(name, "")) != expected:
                     raise ContractError(f"structured body hash mismatch: {name}")
-        except (ContractError, KeyError, TypeError, ValueError) as exc:
+            body_tuple = {
+                "data-kingdee-artifact": "structured",
+                "data-kingdee-artifact-version": str(
+                    structured_doc["schemaVersion"]
+                ),
+                "data-runtime-version": structured_doc["runtimeVersion"],
+                "data-policy-version": str(structured_doc["policyVersion"]),
+                "data-brand-contract": structured_doc["brandProfile"],
+                "data-scenario": structured_doc["scenario"],
+                "data-deck-id": structured_doc["documentId"],
+                "data-editor-state": structured_doc["provenance"]["state"],
+                "data-source-trace-status": trace_status,
+            }
+            for name, expected in body_tuple.items():
+                if str(soup.body.get(name, "")) != expected:
+                    raise ContractError(
+                        f"structured body authority mismatch: {name}"
+                    )
+        except (
+            ContractError,
+            KeyError,
+            TypeError,
+            ValueError,
+            RecursionError,
+        ) as exc:
             issues.append(
                 Issue(
                     "structured_contract_invalid",

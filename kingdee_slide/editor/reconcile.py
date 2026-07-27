@@ -10,11 +10,114 @@ from kingdee_slide.errors import ContractError
 
 from .compiler import static_snapshot_for_doc
 from .hashes import serialize_editor_doc_script_data
+from .policy import load_snapshot_contract
 from .types import EditorDoc, StaticSnapshot
+
+
+_TYPE_ROLES = frozenset(
+    {
+        "cover-title",
+        "page-title",
+        "subtitle",
+        "body",
+        "heading",
+        "label",
+        "caption",
+        "legal",
+        "footer",
+    }
+)
+_COVER_FIELDS = frozenset(
+    {
+        "title",
+        "subtitle",
+        "speaker",
+        "department",
+        "meeting_group",
+        "edition",
+        "date_location",
+        "year",
+        "classification",
+    }
+)
 
 
 def _component_nodes(section: Tag) -> list[Tag]:
     return list(section.select("[data-component-role]"))
+
+
+def _display_text(value: Any) -> str:
+    if value is None:
+        return "null"
+    if value is True:
+        return "true"
+    if value is False:
+        return "false"
+    if isinstance(value, float):
+        return f"{value:g}"
+    return str(value)
+
+
+def _binding_type_role(binding: dict[str, Any]) -> str:
+    policy = binding["policyRef"]
+    path = binding["path"]
+    field = path.rsplit(".", 1)[-1]
+    if policy == "cover-title":
+        return "cover-title"
+    if policy.endswith("-title"):
+        return "page-title"
+    if policy.endswith("-subtitle"):
+        return "subtitle"
+    if field in {"value", "display"}:
+        return "heading"
+    if field == "title":
+        return "label" if policy == "icon-grid-data-v1" else "heading"
+    if field in {"caption", "attribution"}:
+        return "caption"
+    return "body"
+
+
+def _leaf_text_nodes(root: Tag) -> list[Tag]:
+    return [
+        node
+        for node in root.find_all(True)
+        if node.name not in {"script", "style"}
+        and not node.find(True)
+        and node.get_text(strip=True)
+    ]
+
+
+def _claim_visible_binding(
+    *,
+    soup: BeautifulSoup,
+    root: Tag,
+    binding: dict[str, Any],
+    used: set[int],
+    fallback_class: str,
+) -> None:
+    target_text = _display_text(binding["value"])
+    candidates = [
+        node
+        for node in _leaf_text_nodes(root)
+        if id(node) not in used and node.get_text(strip=True) == target_text
+    ]
+    if candidates:
+        node = candidates[0]
+    else:
+        node = soup.new_tag("span")
+        node["class"] = [fallback_class]
+        node.string = target_text
+        root.append(node)
+    used.add(id(node))
+    node["data-kd-binding"] = binding["path"]
+    node["data-kd-policy"] = binding["policyRef"]
+    expected_type_role = _binding_type_role(binding)
+    actual_type_role = str(node.get("data-type-role", ""))
+    if actual_type_role and actual_type_role != expected_type_role:
+        raise ContractError(
+            f"visible binding type role mismatch: {binding['path']}"
+        )
+    node["data-type-role"] = expected_type_role
 
 
 def render_structured_shell(legacy_html: str, doc: EditorDoc) -> str:
@@ -37,12 +140,27 @@ def render_structured_shell(legacy_html: str, doc: EditorDoc) -> str:
             node.decompose()
     for script in soup.find_all("script"):
         script.decompose()
-    for node in soup.select(".editable"):
-        classes = [name for name in node.get("class", []) if name != "editable"]
-        if classes:
-            node["class"] = classes
-        elif node.has_attr("class"):
-            del node["class"]
+    contract_attributes = frozenset(
+        load_snapshot_contract()["attributeAllowlist"]
+    )
+    for section in sections:
+        for node in [section, *section.find_all(True)]:
+            preserve = set()
+            if node is section:
+                preserve.update(
+                    {"id", "data-role", "data-layout", "data-surface"}
+                )
+            if node.has_attr("data-component-role"):
+                preserve.add("data-component-role")
+            if node.has_attr("data-layout") and node is not section:
+                preserve.add("data-layout")
+            if node.has_attr("data-type-role"):
+                preserve.add("data-type-role")
+            if node.has_attr("data-cover-field"):
+                preserve.add("data-cover-field")
+            for attribute in contract_attributes - preserve:
+                if node.has_attr(attribute):
+                    del node[attribute]
     for node in soup.select("[contenteditable]"):
         del node["contenteditable"]
 
@@ -65,28 +183,55 @@ def render_structured_shell(legacy_html: str, doc: EditorDoc) -> str:
         ):
             node["data-component-id"] = component["id"]
 
-        contract_nodes = soup.new_tag("div")
-        contract_nodes["class"] = ["kd-contract-nodes", "sr-only"]
-        contract_nodes["aria-hidden"] = "true"
-        for binding in snapshot_slide["bindings"]:
-            node = soup.new_tag("span")
-            node["class"] = ["kd-contract-binding"]
-            node["data-kd-binding"] = binding["path"]
-            node["data-kd-policy"] = binding["policyRef"]
-            node.string = json.dumps(
-                binding["value"],
-                ensure_ascii=False,
-                separators=(",", ":"),
-                allow_nan=False,
+        used: set[int] = set()
+        title_binding = snapshot_slide["bindings"][0]
+        _claim_visible_binding(
+            soup=soup,
+            root=section,
+            binding=title_binding,
+            used=used,
+            fallback_class="kd-visible-slide-title",
+        )
+        binding_index = 1
+        if slide["subtitle"] is not None:
+            subtitle_binding = snapshot_slide["bindings"][binding_index]
+            agenda = section.select_one(".agenda-list")
+            if agenda is not None:
+                agenda["data-kd-binding"] = subtitle_binding["path"]
+                agenda["data-kd-policy"] = subtitle_binding["policyRef"]
+                agenda["data-type-role"] = _binding_type_role(
+                    subtitle_binding
+                )
+                used.add(id(agenda))
+            else:
+                _claim_visible_binding(
+                    soup=soup,
+                    root=section,
+                    binding=subtitle_binding,
+                    used=used,
+                    fallback_class="kd-visible-slide-subtitle",
+                )
+            binding_index += 1
+        for component_node, component in zip(
+            component_nodes,
+            slide["components"],
+            strict=True,
+        ):
+            prefix = f"{component['binding']}."
+            for binding in snapshot_slide["bindings"][binding_index:]:
+                if binding["path"].startswith(prefix):
+                    _claim_visible_binding(
+                        soup=soup,
+                        root=component_node,
+                        binding=binding,
+                        used=used,
+                        fallback_class="kd-visible-component-binding",
+                    )
+            binding_index += sum(
+                binding["path"].startswith(prefix)
+                for binding in snapshot_slide["bindings"][binding_index:]
             )
-            contract_nodes.append(node)
-        for locked in snapshot_slide["locked"]:
-            node = soup.new_tag("span")
-            node["class"] = ["kd-contract-locked"]
-            node["data-kd-locked"] = locked["key"]
-            node.string = locked["text"]
-            contract_nodes.append(node)
-        section.append(contract_nodes)
+        section["data-kd-locked"] = "notes"
 
     stage = soup.select_one(".deck-stage")
     if stage is None:
@@ -113,25 +258,74 @@ def snapshot_from_html(html_text: str) -> StaticSnapshot:
             for node in _component_nodes(section)
         ]
         bindings: list[dict[str, Any]] = []
-        for node in section.select(".kd-contract-binding"):
-            try:
-                value = json.loads(node.get_text())
-            except json.JSONDecodeError as exc:
-                raise ContractError("structured binding value is not strict JSON") from exc
+        for node in section.select("[data-kd-binding][data-kd-policy]"):
+            path = str(node.get("data-kd-binding", ""))
+            policy_ref = str(node.get("data-kd-policy", ""))
+            if node.name == "img":
+                raw_value = str(node.get("alt", ""))
+            elif node.name == "section":
+                raw_value = str(node.get("data-slide-title", ""))
+            elif "agenda-list" in node.get("class", []):
+                raw_value = "\n".join(
+                    item.get_text(strip=True)
+                    for item in node.select(".agenda-item .editable")
+                )
+            else:
+                raw_value = node.get_text(strip=True)
+            expected_type_role = _binding_type_role(
+                {"path": path, "policyRef": policy_ref}
+            )
+            if str(node.get("data-type-role", "")) != expected_type_role:
+                raise ContractError(
+                    f"visible binding type role mismatch: {path}"
+                )
+            cover_field = node.get("data-cover-field")
+            if cover_field is not None:
+                expected_cover_field = path.rsplit(".", 1)[-1]
+                if (
+                    expected_cover_field not in {"title", "subtitle"}
+                    or str(cover_field) != expected_cover_field
+                ):
+                    raise ContractError(
+                        f"visible binding cover field mismatch: {path}"
+                    )
+            value: Any = raw_value
+            if (
+                policy_ref in {"bar-chart-data-v1", "donut-chart-data-v1"}
+                and path.endswith(".value")
+            ):
+                try:
+                    value = json.loads(raw_value)
+                except (json.JSONDecodeError, RecursionError) as exc:
+                    raise ContractError(
+                        "structured numeric binding is not strict JSON"
+                    ) from exc
             bindings.append(
                 {
-                    "path": str(node.get("data-kd-binding", "")),
-                    "policyRef": str(node.get("data-kd-policy", "")),
+                    "path": path,
+                    "policyRef": policy_ref,
                     "value": value,
                 }
             )
-        locked = [
-            {
-                "key": str(node.get("data-kd-locked", "")),
-                "text": node.get_text(),
-            }
-            for node in section.select(".kd-contract-locked")
-        ]
+        locked = []
+        if section.has_attr("data-kd-locked"):
+            locked.append(
+                {
+                    "key": str(section.get("data-kd-locked", "")),
+                    "text": str(section.get("data-notes", "")),
+                }
+            )
+        slide_id = str(section.get("id", ""))
+        bindings.sort(
+            key=lambda binding: (
+                0
+                if binding["path"] == f"{slide_id}.title"
+                else 1
+                if binding["path"] == f"{slide_id}.subtitle"
+                else 2,
+                binding["path"],
+            )
+        )
         attributes = [
             {
                 "path": str(section.get("id", "")),
@@ -147,6 +341,11 @@ def snapshot_from_html(html_text: str) -> StaticSnapshot:
                 "path": str(section.get("id", "")),
                 "name": "data-layout",
                 "value": str(section.get("data-layout", "")),
+            },
+            {
+                "path": str(section.get("id", "")),
+                "name": "data-surface",
+                "value": str(section.get("data-surface", "")),
             },
         ]
         for component in components:
@@ -164,6 +363,58 @@ def snapshot_from_html(html_text: str) -> StaticSnapshot:
                     },
                 ]
             )
+        contract_attributes = frozenset(
+            load_snapshot_contract()["attributeAllowlist"]
+        )
+        for node in [section, *section.find_all(True)]:
+            present = contract_attributes.intersection(node.attrs)
+            if node is section:
+                allowed = {
+                    "id",
+                    "data-role",
+                    "data-layout",
+                    "data-surface",
+                    "data-kd-binding",
+                    "data-kd-policy",
+                }
+            elif node.has_attr("data-component-id"):
+                allowed = {
+                    "data-component-id",
+                    "data-component-role",
+                    "data-kd-binding",
+                    "data-kd-policy",
+                }
+            elif node.has_attr("data-kd-binding"):
+                allowed = {
+                    "data-kd-binding",
+                    "data-kd-policy",
+                    "data-type-role",
+                    "data-cover-field",
+                }
+            elif node.has_attr("data-layout"):
+                allowed = {"data-layout"}
+                if str(node.get("data-layout", "")) != str(
+                    section.get("data-layout", "")
+                ):
+                    raise ContractError(
+                        "nested structured data-layout does not match slide"
+                    )
+            else:
+                allowed = {"data-type-role", "data-cover-field"}
+            if node.has_attr("data-type-role") and str(
+                node.get("data-type-role", "")
+            ) not in _TYPE_ROLES:
+                raise ContractError("unknown structured data-type-role")
+            if node.has_attr("data-cover-field") and str(
+                node.get("data-cover-field", "")
+            ) not in _COVER_FIELDS:
+                raise ContractError("unknown structured data-cover-field")
+            unexpected = present - allowed
+            if unexpected:
+                raise ContractError(
+                    "unexpected allowlisted structured attribute: "
+                    f"{sorted(unexpected)[0]}"
+                )
         slides.append(
             {
                 "id": str(section.get("id", "")),
