@@ -50,6 +50,22 @@ def write_input(path: Path, raw: dict) -> None:
     path.write_text(yaml.safe_dump(raw, allow_unicode=True), encoding="utf-8")
 
 
+def structured_retry_input() -> dict:
+    raw = yaml.safe_load(
+        (
+            ROOT / "tests/fixtures/standard-identity-v1.yaml"
+        ).read_text(encoding="utf-8")
+    )
+    raw["sections"][0]["slides"][0]["components"][0]["data"]["items"] = raw[
+        "sections"
+    ][0]["slides"][0]["components"][0]["data"]["items"][:4]
+    raw["sections"][1]["slides"][0]["layout"] = "wide"
+    raw["sections"][1]["slides"][0]["components"] = raw["sections"][1][
+        "slides"
+    ][0]["components"][:3]
+    return raw
+
+
 def minimum_html() -> str:
     deck = KingdeeDeck(
         deck_id="review-html",
@@ -668,3 +684,112 @@ def test_pipeline_geometry_retry_is_bounded_to_three_rounds(tmp_path: Path):
     assert output.read_text(encoding="utf-8") == "LAST SUCCESSFUL HTML"
     assert result.deck is not None
     assert json.dumps(result.deck.to_dict(), ensure_ascii=False).count("事实甲") == 1
+
+
+def test_structured_pipeline_returns_terminal_code_after_collection_split(
+    tmp_path: Path,
+):
+    source = tmp_path / "input.yaml"
+    output = tmp_path / "deck.html"
+    output.write_text("LAST SUCCESSFUL HTML", encoding="utf-8")
+    write_input(source, structured_retry_input())
+    attempts = 0
+
+    def split_then_retarget(_: Path) -> ValidationReport:
+        nonlocal attempts
+        attempts += 1
+        target = (
+            "slide-metrics"
+            if attempts == 1
+            else "slide-metrics.retry-r01-p02"
+        )
+        return ValidationReport(
+            (
+                Issue(
+                    "browser_overflow",
+                    "force structured collection retry",
+                    slide_id=target,
+                ),
+            )
+        )
+
+    result = generate_file(
+        "standard",
+        source,
+        output,
+        browser_runner=split_then_retarget,
+    )
+
+    assert not result.ok
+    assert attempts == 2
+    assert result.report.fatal[0].code == "structured_retry_after_split"
+    assert output.read_text(encoding="utf-8") == "LAST SUCCESSFUL HTML"
+    assert result.deck is not None
+    assert ".retry-r01-p02.retry-" not in json.dumps(
+        result.deck.to_dict(),
+        ensure_ascii=False,
+    )
+
+
+def test_structured_pipeline_reports_closed_family_at_bounded_round(
+    tmp_path: Path,
+):
+    source = tmp_path / "input.yaml"
+    output = tmp_path / "deck.html"
+    output.write_text("LAST SUCCESSFUL HTML", encoding="utf-8")
+    write_input(source, structured_retry_input())
+    attempts = 0
+    attempted_html: list[str] = []
+
+    def overflow_through_split(path: Path) -> ValidationReport:
+        nonlocal attempts
+        attempts += 1
+        attempted_html.append(path.read_text(encoding="utf-8"))
+        target = (
+            "slide-actions"
+            if attempts <= 3
+            else "slide-actions.retry-r03-p02"
+        )
+        issues = [
+            Issue(
+                "browser_overflow",
+                "force bounded structured retry",
+                slide_id=target,
+            )
+        ]
+        if attempts % 2 == 0:
+            issues.insert(
+                0,
+                Issue(
+                    "text_paint_overflow",
+                    "same target in reverse issue order",
+                    slide_id=target,
+                ),
+            )
+        return ValidationReport(tuple(issues))
+
+    result = generate_file(
+        "standard",
+        source,
+        output,
+        browser_runner=overflow_through_split,
+    )
+
+    assert not result.ok
+    assert attempts == 4
+    assert result.report.fatal[0].code == "structured_retry_after_split"
+    assert output.read_text(encoding="utf-8") == "LAST SUCCESSFUL HTML"
+    assert result.deck is not None
+    snapshot = json.dumps(
+        result.deck.to_dict(),
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+    assert ".retry-r03-p02" in snapshot
+    assert ".retry-r03-p02.retry-" not in snapshot
+    assert attempted_html[3] == render_deck(
+        validate_deck_or_raise(
+            result.deck,
+            scenario=STANDARD_SCENARIO,
+        )
+    )
