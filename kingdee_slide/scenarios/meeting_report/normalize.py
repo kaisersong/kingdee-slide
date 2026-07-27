@@ -818,6 +818,7 @@ def _normalize_meeting_identity_v1(
         identity_version=1,
         deck_id=meeting_raw["deck_id"],
         fragment_projection=_meeting_fragment_projection(topics),
+        visible_source_paths=_identity_visible_fact_paths(raw),
     )
     validate_meeting_identity_v1_model(model)
     return model
@@ -871,6 +872,15 @@ def validate_meeting_identity_v1_model(
         raise ContractError("closing.summary must be a string")
     if not isinstance(model.closing.next_steps, tuple) or model.closing.next_steps:
         raise ContractError("closing.next_steps must be an empty tuple")
+    if (
+        not isinstance(model.visible_source_paths, tuple)
+        or any(
+            not isinstance(path, str) or not path.strip()
+            for path in model.visible_source_paths
+        )
+        or len(model.visible_source_paths) != len(set(model.visible_source_paths))
+    ):
+        raise ContractError("visible_source_paths must be unique non-empty strings")
     if not isinstance(model.metadata, Mapping):
         raise ContractError("metadata must be an object")
     if model.deck_id != model.metadata.get("deck_id"):

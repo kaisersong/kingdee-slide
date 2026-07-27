@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from collections import Counter
+import re
+
 from kingdee_slide.errors import ContractError
 from kingdee_slide.fragmentation import (
     FragmentPartitions,
@@ -38,6 +40,22 @@ def _trace_refs(traces: tuple[SourceTrace, ...], *field_paths: str) -> tuple[str
             for path in field_paths
         )
     )
+
+
+def _visible_trace_refs(
+    model: MeetingModel,
+    *field_paths: str,
+) -> tuple[str, ...]:
+    accepted_paths: list[str] = []
+    for path in field_paths:
+        canonical_path = re.sub(r"^topics\.(\d+)\.", r"topics[\1].", path)
+        if any(
+            visible_path == canonical_path
+            or visible_path.startswith(f"{canonical_path}[")
+            for visible_path in model.visible_source_paths
+        ):
+            accepted_paths.append(path)
+    return _trace_refs(model.source_trace, *accepted_paths)
 
 
 def _topic_recommendations(topic: MeetingTopic) -> tuple[str, ...]:
@@ -163,8 +181,8 @@ def _structured_detail_slide(
         dict.fromkeys(
             (
                 request.source_ref,
-                *_trace_refs(
-                    model.source_trace,
+                *_visible_trace_refs(
+                    model,
                     f"topics[{request.topic_index - 1}].{request.kind}",
                     f"topics.{request.topic_index - 1}.{request.kind}",
                 ),
@@ -273,8 +291,8 @@ def _plan_meeting_structured(model: MeetingModel) -> KingdeeDeck:
         model.meeting.title,
         subtitle=model.meeting.subtitle,
         notes=f"会议场景：{model.report.purpose}。",
-        source_refs=_trace_refs(
-            model.source_trace,
+        source_refs=_visible_trace_refs(
+            model,
             "meeting.title",
             "meeting.subtitle",
             "meeting.group",
@@ -294,8 +312,8 @@ def _plan_meeting_structured(model: MeetingModel) -> KingdeeDeck:
             "会议议题",
             subtitle="\n".join(topic.title for topic in model.topics),
             notes="说明本次汇报的议题范围。",
-            source_refs=_trace_refs(
-                model.source_trace,
+            source_refs=_visible_trace_refs(
+                model,
                 *(f"topics[{index}].title" for index in range(len(model.topics))),
             ),
         )
@@ -304,20 +322,20 @@ def _plan_meeting_structured(model: MeetingModel) -> KingdeeDeck:
         items_by_id = {item.id: item for item in topic.recommendation_items}
         if tuple(items_by_id) != record.input_member_ids:
             raise ContractError("structured meeting recommendation member drift")
-        recommendation_refs = _trace_refs(
-            model.source_trace,
+        recommendation_refs = _visible_trace_refs(
+            model,
             f"topics[{topic_index - 1}].recommendations",
             f"topics.{topic_index - 1}.recommendations",
         )
-        title_refs = _trace_refs(
-            model.source_trace,
+        title_refs = _visible_trace_refs(
+            model,
             f"topics[{topic_index - 1}].title",
             f"topics.{topic_index - 1}.title",
             f"topics[{topic_index - 1}].question",
             f"topics.{topic_index - 1}.question",
         )
-        stance_refs = _trace_refs(
-            model.source_trace,
+        stance_refs = _visible_trace_refs(
+            model,
             f"topics[{topic_index - 1}].stance",
             f"topics.{topic_index - 1}.stance",
         )
@@ -375,7 +393,7 @@ def _plan_meeting_structured(model: MeetingModel) -> KingdeeDeck:
         "会议小结",
         subtitle=closing_summary,
         notes="结束汇报，回顾材料中已明确的结论与待补充项。",
-        source_refs=_trace_refs(model.source_trace, *closing_source_paths),
+        source_refs=_visible_trace_refs(model, *closing_source_paths),
     )
     metadata = {
         **model.metadata,

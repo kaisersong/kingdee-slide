@@ -1097,6 +1097,83 @@ def test_meeting_strict_trace_uses_normalized_closing_fallback_and_owner():
 
 
 @pytest.mark.parametrize(
+    ("container", "field", "field_path", "owner_role"),
+    [
+        ("meeting", "title", "meeting.title", "cover"),
+        ("meeting", "subtitle", "meeting.subtitle", "cover"),
+        ("report", "purpose", "report.purpose", "cover"),
+        ("topic", "question", "topics[0].question", "content"),
+        ("topic", "title", "topics[0].title", "content"),
+        (
+            "meeting",
+            "confidentiality",
+            "meeting.confidentiality",
+            "cover",
+        ),
+    ],
+)
+def test_meeting_structured_owner_ignores_normalized_away_trace(
+    container, field, field_path, owner_role
+):
+    raw = identity_input()
+    raw["meeting"].update(
+        {
+            "classification": "04-internal",
+            "confidentiality": "内部",
+        }
+    )
+    target = raw["topics"][0] if container == "topic" else raw[container]
+    target[field] = " \t "
+    visible_paths = (
+        "meeting.title",
+        "meeting.subtitle",
+        "meeting.group",
+        "meeting.classification",
+        "meeting.confidentiality",
+        "report.purpose",
+        "report.summary",
+        "topics[0].title",
+        "topics[0].question",
+        "topics[0].stance",
+        "topics[0].recommendations",
+        "topics[0].actions",
+        "closing.summary",
+    )
+    trace_ids = {
+        path: f"source-owner-{index}"
+        for index, path in enumerate(visible_paths, start=1)
+    }
+    raw["source_trace"] = [
+        {
+            "id": "source-detail-intent",
+            "field_path": "user_request",
+            "source_excerpt": "请为增长议题单独生成行动页",
+            "transform": "copy",
+            "verified": True,
+            "missing": False,
+        }
+    ] + [
+        {
+            "id": trace_ids[path],
+            "field_path": path,
+            "source_excerpt": "已确认来源",
+            "transform": "copy",
+            "verified": True,
+            "missing": False,
+        }
+        for path in visible_paths
+    ]
+
+    model = normalize_meeting(raw, strict_trace=True)
+    deck = plan_meeting(model)
+    owner = next(slide for slide in deck.slides if slide.role == owner_role)
+
+    assert model.normalization_report.ok
+    assert MEETING_REPORT_SCENARIO.validate(model, deck).ok
+    assert trace_ids[field_path] not in owner.source_refs
+
+
+@pytest.mark.parametrize(
     "mutate",
     [
         lambda model: object.__setattr__(model, "identity_version", None),

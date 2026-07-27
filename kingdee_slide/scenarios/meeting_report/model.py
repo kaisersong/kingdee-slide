@@ -108,3 +108,4 @@ class MeetingModel:
     identity_version: int | None = None
     deck_id: str = ""
     fragment_projection: FragmentCandidateProjection | None = None
+    visible_source_paths: tuple[str, ...] = ()
