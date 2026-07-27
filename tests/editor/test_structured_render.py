@@ -170,6 +170,37 @@ def test_meeting_structured_render_reconciles_actual_legacy_type_roles():
     assert not validate_html_text(html_text, validated.deck).fatal
 
 
+def test_structured_render_accepts_non_visual_statement_emphasis_bool():
+    base = _validated_standard()
+    slides = list(base.deck.slides)
+    slide_index = next(
+        index for index, slide in enumerate(slides) if slide.id == "slide-actions"
+    )
+    slide = slides[slide_index]
+    components = list(slide.components)
+    component = components[0]
+    components[0] = Component(
+        id=component.id,
+        kind=component.kind,
+        data={**component.data, "emphasis": True},
+        source_refs=component.source_refs,
+    )
+    slides[slide_index] = replace(slide, components=tuple(components))
+    validated = validate_deck_or_raise(
+        replace(base.deck, slides=tuple(slides)),
+        scenario=STANDARD_SCENARIO,
+        model=None,
+    )
+
+    html_text = render_deck(
+        validated,
+        editor_mode="structured",
+        runtime_version="1.0.0",
+    )
+
+    assert not validate_html_text(html_text, validated.deck).fatal
+
+
 def test_legacy_renderer_default_does_not_embed_editor_contract():
     html_text = render_deck(_validated_standard())
 

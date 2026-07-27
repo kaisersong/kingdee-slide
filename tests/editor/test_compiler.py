@@ -189,6 +189,9 @@ def test_structured_component_admission_has_stable_simple_table_code():
         lambda manifest, _metadata: manifest["assets"][0].__setitem__(
             "role", "unknown"
         ),
+        lambda manifest, _metadata: manifest["assets"][0].__setitem__(
+            "role", []
+        ),
         lambda _manifest, metadata: metadata.__setitem__(
             "media_bundle_id", "b-bbbbbbbbbbbb"
         ),
