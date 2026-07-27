@@ -666,30 +666,35 @@ class FragmentPartitions:
                 raise ContractError("fragment record signature_digest is invalid")
         by_lineage: dict[
             tuple[str, str, str],
-            dict[tuple[str, int], FragmentPartitionRecord],
+            dict[int, list[FragmentPartitionRecord]],
         ] = {}
         for record in families:
-            by_lineage.setdefault(_record_lineage_key(record), {})[
-                (record.stage, record.round_number or 0)
-            ] = record
+            rank = record.round_number or 0
+            by_lineage.setdefault(_record_lineage_key(record), {}).setdefault(
+                rank,
+                [],
+            ).append(record)
         for record in families:
             if record.stage != "layout-retry":
                 continue
-            predecessor_key = (
-                ("source-density", 0)
-                if record.round_number == 1
-                else ("layout-retry", record.round_number - 1)
+            lineage = by_lineage[_record_lineage_key(record)]
+            lower_ranks = tuple(
+                rank for rank in lineage if rank < record.round_number
             )
-            predecessor = by_lineage[_record_lineage_key(record)].get(
-                predecessor_key
-            )
-            if predecessor is None:
+            if not lower_ranks:
                 raise ContractError(
-                    "layout-retry requires the exact previous stage in the same lineage"
+                    "layout-retry parent requires an earlier structural predecessor"
                 )
+            predecessors = lineage[max(lower_ranks)]
+            if len(predecessors) != 1:
+                raise ContractError(
+                    "layout-retry requires exactly one latest structural predecessor"
+                )
+            predecessor = predecessors[0]
             if record.parent_signature_digest != predecessor.signature_digest:
                 raise ContractError(
-                    "layout-retry parent signature must equal the exact previous stage"
+                    "layout-retry parent signature must equal the latest "
+                    "existing structural predecessor"
                 )
 
     def to_ir_dict(self) -> dict[str, Any]:

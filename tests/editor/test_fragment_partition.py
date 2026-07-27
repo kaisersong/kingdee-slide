@@ -522,8 +522,50 @@ def test_fragment_partitions_rejects_self_parent_retry_record():
         )
 
 
-@pytest.mark.parametrize("missing_prior", ["round-1", "source"])
-def test_fragment_partitions_rejects_skipped_or_missing_retry_prior(missing_prior):
+def test_fragment_partitions_accepts_source_as_latest_existing_parent_for_round_2():
+    api = _fragmentation()
+    policy = api.load_fragmentation_policy()
+    source = _records(_component_projection(member_count=7))[0]
+    round_2 = _layout_retry_record(
+        source,
+        round_number=2,
+        parent_signature_digest=source.signature_digest,
+    )
+
+    envelope = api.FragmentPartitions(
+        version=1,
+        policy_ref=policy.policy_ref,
+        families=_canonical_records(source, round_2),
+    )
+
+    assert envelope.families == _canonical_records(source, round_2)
+
+
+def test_fragment_partitions_accepts_round_1_as_latest_existing_parent_for_round_3():
+    api = _fragmentation()
+    policy = api.load_fragmentation_policy()
+    source = _records(_component_projection(member_count=7))[0]
+    round_1 = _layout_retry_record(
+        source,
+        round_number=1,
+        parent_signature_digest=source.signature_digest,
+    )
+    round_3 = _layout_retry_record(
+        source,
+        round_number=3,
+        parent_signature_digest=round_1.signature_digest,
+    )
+
+    envelope = api.FragmentPartitions(
+        version=1,
+        policy_ref=policy.policy_ref,
+        families=_canonical_records(source, round_1, round_3),
+    )
+
+    assert envelope.families == _canonical_records(source, round_1, round_3)
+
+
+def test_fragment_partitions_rejects_stale_parent_when_newer_predecessor_exists():
     api = _fragmentation()
     policy = api.load_fragmentation_policy()
     source = _records(_component_projection(member_count=7))[0]
@@ -537,21 +579,35 @@ def test_fragment_partitions_rejects_skipped_or_missing_retry_prior(missing_prio
         round_number=2,
         parent_signature_digest=source.signature_digest,
     )
-    families = (
-        _canonical_records(source, round_2)
-        if missing_prior == "round-1"
-        else _canonical_records(round_1)
+
+    with pytest.raises(ContractError, match="previous|missing|parent"):
+        api.FragmentPartitions(
+            version=1,
+            policy_ref=policy.policy_ref,
+            families=_canonical_records(source, round_1, round_2),
+        )
+
+
+def test_fragment_partitions_rejects_retry_without_earlier_structural_predecessor():
+    api = _fragmentation()
+    policy = api.load_fragmentation_policy()
+    source = _records(_component_projection(member_count=7))[0]
+    round_1 = _layout_retry_record(
+        source,
+        round_number=1,
+        parent_signature_digest=ZERO_POLICY_DIGEST,
     )
 
     with pytest.raises(ContractError, match="previous|missing|parent"):
         api.FragmentPartitions(
             version=1,
             policy_ref=policy.policy_ref,
-            families=families,
+            families=(round_1,),
         )
 
 
-def test_fragment_partitions_rejects_duplicate_retry_prior():
+@pytest.mark.parametrize("duplicate_kind", ["source", "retry-rank"])
+def test_fragment_partitions_rejects_duplicate_rank_or_source(duplicate_kind):
     api = _fragmentation()
     policy = api.load_fragmentation_policy()
     source = _records(_component_projection(member_count=7))[0]
@@ -560,12 +616,17 @@ def test_fragment_partitions_rejects_duplicate_retry_prior():
         round_number=1,
         parent_signature_digest=source.signature_digest,
     )
+    families = (
+        _canonical_records(source, source, round_1)
+        if duplicate_kind == "source"
+        else _canonical_records(source, round_1, round_1)
+    )
 
     with pytest.raises(ContractError, match="unique|duplicate"):
         api.FragmentPartitions(
             version=1,
             policy_ref=policy.policy_ref,
-            families=_canonical_records(source, source, round_1),
+            families=families,
         )
 
 
