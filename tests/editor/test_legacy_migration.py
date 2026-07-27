@@ -798,6 +798,102 @@ def test_invalid_utf8_file_and_cli_return_closed_nondisclosing_failure(
     assert not (tmp_path / "cli-output.html").exists()
 
 
+@pytest.mark.parametrize(
+    "stage",
+    ["read", "mkdir", "mkstemp", "replace-cleanup"],
+)
+def test_all_migration_io_stages_sanitize_exceptions_and_preserve_outputs(
+    stage: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    sentinel = f"SENSITIVE-IO-{stage}-83bca3"
+    module = importlib.import_module("scripts.migrate_legacy_html")
+
+    def fail(*args, **kwargs):
+        raise OSError(sentinel)
+
+    if stage == "read":
+        monkeypatch.setattr(Path, "read_text", fail)
+        html = None
+    else:
+        html = _legacy_html()
+        if stage == "mkdir":
+            monkeypatch.setattr(Path, "mkdir", fail)
+        elif stage == "mkstemp":
+            monkeypatch.setattr(module.tempfile, "mkstemp", fail)
+        else:
+            monkeypatch.setattr(module.os, "replace", fail)
+            monkeypatch.setattr(module.os, "unlink", fail)
+
+    existing = tmp_path / "existing.html"
+    existing.write_text("keep-existing", encoding="utf-8")
+    before = existing.read_bytes()
+    before_mtime = existing.stat().st_mtime_ns
+
+    for output in (existing, tmp_path / "missing.html"):
+        with pytest.raises(OSError) as caught:
+            migrate_legacy_file(
+                tmp_path / "input.html",
+                output,
+                html=html,
+                confirm_remove_standard_closing_content=True,
+                executed_at=NOW,
+            )
+        serialized = (
+            str(caught.value)
+            + repr(caught.value)
+            + repr(caught.value.__cause__)
+            + repr(caught.value.__context__)
+        )
+        assert sentinel not in serialized
+        assert caught.value.__cause__ is None
+        assert caught.value.__context__ is None
+
+    assert existing.read_bytes() == before
+    assert existing.stat().st_mtime_ns == before_mtime
+    assert not (tmp_path / "missing.html").exists()
+
+
+def test_real_path_io_failures_are_closed_and_nondisclosing_in_cli(
+    tmp_path: Path,
+):
+    sentinel = "SENSITIVE-PATH-IO-251f70"
+    valid_input = tmp_path / "input.html"
+    valid_input.write_text(_legacy_html(), encoding="utf-8")
+    missing_input = tmp_path / f"{sentinel}-missing.html"
+    blocker = tmp_path / f"{sentinel}-not-a-directory"
+    blocker.write_text("blocker", encoding="utf-8")
+    cases = [
+        (missing_input, tmp_path / "missing-input-output.html"),
+        (valid_input, blocker / "output.html"),
+    ]
+
+    for source, output in cases:
+        completed = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "scripts/migrate_legacy_html.py"),
+                str(source),
+                str(output),
+            ],
+            cwd=ROOT,
+            env={
+                **os.environ,
+                "PYTHONDONTWRITEBYTECODE": "1",
+                "PYTHONPATH": ".",
+            },
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+
+        assert completed.returncode == 2
+        assert sentinel not in completed.stdout
+        assert sentinel not in completed.stderr
+        assert not output.exists()
+
+
 def test_confirmed_standard_closing_migration_removes_copy_and_never_upgrades():
     sentinel = "SENSITIVE-CLOSING-d39c83a2"
     closing = (
