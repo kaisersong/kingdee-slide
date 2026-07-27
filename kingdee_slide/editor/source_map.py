@@ -34,6 +34,8 @@ def iter_component_leaf_bindings(
         if not isinstance(field, str):
             raise ContractError(f"component data field must be a string at {path}")
         field_path = f"{path}.{field}"
+        if field == "emphasis":
+            continue
         if not isinstance(nested, (Mapping, list)):
             if _BINDABLE_FIELD_SEGMENT.fullmatch(field):
                 yield f"{component_binding}.{field}", field_path

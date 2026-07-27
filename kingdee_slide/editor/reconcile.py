@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 from typing import Any
 
 from bs4 import BeautifulSoup, Tag
@@ -58,6 +59,13 @@ def _display_text(value: Any) -> str:
     return str(value)
 
 
+def _canonical_text(value: str) -> str:
+    return unicodedata.normalize(
+        "NFC",
+        value.replace("\r\n", "\n").replace("\r", "\n"),
+    )
+
+
 def _binding_type_role(binding: dict[str, Any]) -> str:
     policy = binding["policyRef"]
     path = binding["path"]
@@ -83,7 +91,7 @@ def _leaf_text_nodes(root: Tag) -> list[Tag]:
         for node in root.find_all(True)
         if node.name not in {"script", "style"}
         and not node.find(True)
-        and node.get_text(strip=True)
+        and node.get_text() != ""
     ]
 
 
@@ -99,7 +107,8 @@ def _claim_visible_binding(
     candidates = [
         node
         for node in _leaf_text_nodes(root)
-        if id(node) not in used and node.get_text(strip=True) == target_text
+        if id(node) not in used
+        and _canonical_text(node.get_text()) == _canonical_text(target_text)
     ]
     if candidates:
         node = candidates[0]
@@ -112,15 +121,80 @@ def _claim_visible_binding(
     node["data-kd-binding"] = binding["path"]
     node["data-kd-policy"] = binding["policyRef"]
     expected_type_role = _binding_type_role(binding)
-    actual_type_role = str(node.get("data-type-role", ""))
-    if actual_type_role and actual_type_role != expected_type_role:
-        raise ContractError(
-            f"visible binding type role mismatch: {binding['path']}"
-        )
     node["data-type-role"] = expected_type_role
+    if binding["path"].endswith((".title", ".subtitle")):
+        cover = node.find_parent("section", attrs={"data-role": "cover"})
+        if cover is not None:
+            node["data-cover-field"] = binding["path"].rsplit(".", 1)[-1]
 
 
-def render_structured_shell(legacy_html: str, doc: EditorDoc) -> str:
+def _claim_visible_derived(
+    *,
+    root: Tag,
+    derived: dict[str, Any],
+    used: set[int],
+) -> None:
+    target_text = _display_text(derived["value"])
+    candidates = [
+        node
+        for node in _leaf_text_nodes(root)
+        if id(node) not in used
+        and _canonical_text(node.get_text()) == _canonical_text(target_text)
+    ]
+    if not candidates:
+        raise ContractError(
+            f"structured derived value is not visible: {derived['path']}"
+        )
+    node = candidates[0]
+    used.add(id(node))
+    node["data-kd-binding"] = derived["path"]
+    node["data-kd-derived-from"] = derived["derivedFrom"]
+    node["data-type-role"] = "label"
+
+
+def _locked_type_role(key: str) -> str:
+    if key == "agenda-kicker":
+        return "label"
+    if key == "cover-year":
+        return "cover-title"
+    if key.startswith("cover-") and key != "cover-classification":
+        return "subtitle"
+    if key.startswith("legal-"):
+        return "legal"
+    return "footer"
+
+
+def _claim_visible_locked(
+    *,
+    root: Tag,
+    locked: dict[str, str],
+    used: set[int],
+) -> None:
+    target_text = locked["text"]
+    candidates = [
+        node
+        for node in _leaf_text_nodes(root)
+        if id(node) not in used
+        and _canonical_text(node.get_text()) == _canonical_text(target_text)
+    ]
+    if not candidates:
+        raise ContractError(
+            f"structured locked value is not visible: {locked['key']}"
+        )
+    node = candidates[0]
+    used.add(id(node))
+    node["data-kd-locked"] = locked["key"]
+    node["data-type-role"] = _locked_type_role(locked["key"])
+    if locked["key"].startswith("cover-"):
+        node["data-cover-field"] = locked["key"][len("cover-") :]
+
+
+def render_structured_shell(
+    legacy_html: str,
+    doc: EditorDoc,
+    *,
+    snapshot: StaticSnapshot | None = None,
+) -> str:
     soup = BeautifulSoup(legacy_html, "html.parser")
     if soup.body is None:
         raise ContractError("structured renderer requires an HTML body")
@@ -140,9 +214,10 @@ def render_structured_shell(legacy_html: str, doc: EditorDoc) -> str:
             node.decompose()
     for script in soup.find_all("script"):
         script.decompose()
-    contract_attributes = frozenset(
+    contract_attribute_order = tuple(
         load_snapshot_contract()["attributeAllowlist"]
     )
+    contract_attributes = frozenset(contract_attribute_order)
     for section in sections:
         for node in [section, *section.find_all(True)]:
             preserve = set()
@@ -154,17 +229,22 @@ def render_structured_shell(legacy_html: str, doc: EditorDoc) -> str:
                 preserve.add("data-component-role")
             if node.has_attr("data-layout") and node is not section:
                 preserve.add("data-layout")
-            if node.has_attr("data-type-role"):
-                preserve.add("data-type-role")
-            if node.has_attr("data-cover-field"):
-                preserve.add("data-cover-field")
+            for attribute in (
+                "data-type-role",
+                "data-cover-field",
+                "role",
+                "aria-label",
+            ):
+                if node.has_attr(attribute):
+                    preserve.add(attribute)
             for attribute in contract_attributes - preserve:
                 if node.has_attr(attribute):
                     del node[attribute]
     for node in soup.select("[contenteditable]"):
         del node["contenteditable"]
 
-    snapshot = static_snapshot_for_doc(doc)
+    if snapshot is None:
+        snapshot = static_snapshot_for_doc(doc)
     for section, slide, snapshot_slide in zip(
         sections,
         doc["slides"],
@@ -212,13 +292,14 @@ def render_structured_shell(legacy_html: str, doc: EditorDoc) -> str:
                     fallback_class="kd-visible-slide-subtitle",
                 )
             binding_index += 1
+        component_bindings = snapshot_slide["bindings"][binding_index:]
         for component_node, component in zip(
             component_nodes,
             slide["components"],
             strict=True,
         ):
             prefix = f"{component['binding']}."
-            for binding in snapshot_slide["bindings"][binding_index:]:
+            for binding in component_bindings:
                 if binding["path"].startswith(prefix):
                     _claim_visible_binding(
                         soup=soup,
@@ -227,11 +308,21 @@ def render_structured_shell(legacy_html: str, doc: EditorDoc) -> str:
                         used=used,
                         fallback_class="kd-visible-component-binding",
                     )
-            binding_index += sum(
-                binding["path"].startswith(prefix)
-                for binding in snapshot_slide["bindings"][binding_index:]
-            )
         section["data-kd-locked"] = "notes"
+        for derived in snapshot_slide["derived"]:
+            _claim_visible_derived(
+                root=section,
+                derived=derived,
+                used=used,
+            )
+        for locked in snapshot_slide["locked"]:
+            if locked["key"] == "notes":
+                continue
+            _claim_visible_locked(
+                root=section,
+                locked=locked,
+                used=used,
+            )
 
     stage = soup.select_one(".deck-stage")
     if stage is None:
@@ -248,6 +339,43 @@ def render_structured_shell(legacy_html: str, doc: EditorDoc) -> str:
 
 def snapshot_from_html(html_text: str) -> StaticSnapshot:
     soup = BeautifulSoup(html_text, "html.parser")
+    contract_attribute_order = tuple(
+        load_snapshot_contract()["attributeAllowlist"]
+    )
+    contract_attributes = frozenset(contract_attribute_order)
+    for node in soup.find_all(True):
+        if (
+            node.name == "section"
+            and "slide" in node.get("class", [])
+        ) or node.find_parent("section", class_="slide") is not None:
+            continue
+        present = contract_attributes.intersection(node.attrs)
+        if (
+            node.name == "div"
+            and node.get("id") == "kingdee-static"
+            and node.has_attr("data-kd-static-root")
+        ):
+            allowed = {"id"}
+        elif (
+            node.name == "script"
+            and node.get("id") == "kingdee-doc"
+            and node.get("type") == "application/json"
+        ):
+            allowed = {"id"}
+        elif (
+            node.name == "main"
+            and "deck-viewport" in node.get("class", [])
+            and node.get("aria-label") == "Kingdee presentation"
+        ):
+            allowed = {"aria-label"}
+        else:
+            allowed = set()
+        unexpected = present - allowed
+        if unexpected:
+            raise ContractError(
+                "unexpected allowlisted attribute outside structured slides: "
+                f"{sorted(unexpected)[0]}"
+            )
     slides: list[dict[str, Any]] = []
     for section in soup.select("section.slide"):
         components = [
@@ -267,11 +395,11 @@ def snapshot_from_html(html_text: str) -> StaticSnapshot:
                 raw_value = str(node.get("data-slide-title", ""))
             elif "agenda-list" in node.get("class", []):
                 raw_value = "\n".join(
-                    item.get_text(strip=True)
+                    item.get_text()
                     for item in node.select(".agenda-item .editable")
                 )
             else:
-                raw_value = node.get_text(strip=True)
+                raw_value = node.get_text()
             expected_type_role = _binding_type_role(
                 {"path": path, "policyRef": policy_ref}
             )
@@ -307,6 +435,23 @@ def snapshot_from_html(html_text: str) -> StaticSnapshot:
                     "value": value,
                 }
             )
+        derived = []
+        for node in section.select(
+            "[data-kd-binding][data-kd-derived-from]:not([data-kd-policy])"
+        ):
+            path = str(node.get("data-kd-binding", ""))
+            derived_from = str(node.get("data-kd-derived-from", ""))
+            if str(node.get("data-type-role", "")) != "label":
+                raise ContractError(
+                    f"visible derived type role mismatch: {path}"
+                )
+            derived.append(
+                {
+                    "path": path,
+                    "derivedFrom": derived_from,
+                    "value": node.get_text(),
+                }
+            )
         locked = []
         if section.has_attr("data-kd-locked"):
             locked.append(
@@ -315,92 +460,36 @@ def snapshot_from_html(html_text: str) -> StaticSnapshot:
                     "text": str(section.get("data-notes", "")),
                 }
             )
-        slide_id = str(section.get("id", ""))
-        bindings.sort(
-            key=lambda binding: (
-                0
-                if binding["path"] == f"{slide_id}.title"
-                else 1
-                if binding["path"] == f"{slide_id}.subtitle"
-                else 2,
-                binding["path"],
+        for node in section.select("[data-kd-locked]"):
+            key = str(node.get("data-kd-locked", ""))
+            if key == "notes":
+                raise ContractError("duplicate structured notes lock")
+            expected_type_role = _locked_type_role(key)
+            if str(node.get("data-type-role", "")) != expected_type_role:
+                raise ContractError(
+                    f"visible locked type role mismatch: {key}"
+                )
+            cover_field = node.get("data-cover-field")
+            expected_cover_field = (
+                key[len("cover-") :] if key.startswith("cover-") else None
             )
-        )
-        attributes = [
-            {
-                "path": str(section.get("id", "")),
-                "name": "id",
-                "value": str(section.get("id", "")),
-            },
-            {
-                "path": str(section.get("id", "")),
-                "name": "data-role",
-                "value": str(section.get("data-role", "")),
-            },
-            {
-                "path": str(section.get("id", "")),
-                "name": "data-layout",
-                "value": str(section.get("data-layout", "")),
-            },
-            {
-                "path": str(section.get("id", "")),
-                "name": "data-surface",
-                "value": str(section.get("data-surface", "")),
-            },
-        ]
-        for component in components:
-            attributes.extend(
-                [
-                    {
-                        "path": component["id"],
-                        "name": "data-component-id",
-                        "value": component["id"],
-                    },
-                    {
-                        "path": component["id"],
-                        "name": "data-component-role",
-                        "value": component["type"],
-                    },
-                ]
-            )
-        contract_attributes = frozenset(
-            load_snapshot_contract()["attributeAllowlist"]
-        )
-        for node in [section, *section.find_all(True)]:
-            present = contract_attributes.intersection(node.attrs)
-            if node is section:
-                allowed = {
-                    "id",
-                    "data-role",
-                    "data-layout",
-                    "data-surface",
-                    "data-kd-binding",
-                    "data-kd-policy",
-                }
-            elif node.has_attr("data-component-id"):
-                allowed = {
-                    "data-component-id",
-                    "data-component-role",
-                    "data-kd-binding",
-                    "data-kd-policy",
-                }
-            elif node.has_attr("data-kd-binding"):
-                allowed = {
-                    "data-kd-binding",
-                    "data-kd-policy",
-                    "data-type-role",
-                    "data-cover-field",
-                }
-            elif node.has_attr("data-layout"):
-                allowed = {"data-layout"}
-                if str(node.get("data-layout", "")) != str(
-                    section.get("data-layout", "")
-                ):
-                    raise ContractError(
-                        "nested structured data-layout does not match slide"
-                    )
-            else:
-                allowed = {"data-type-role", "data-cover-field"}
+            if (
+                expected_cover_field is None
+                and cover_field is not None
+            ) or (
+                expected_cover_field is not None
+                and str(cover_field) != expected_cover_field
+            ):
+                raise ContractError(
+                    f"visible locked cover field mismatch: {key}"
+                )
+            locked.append({"key": key, "text": node.get_text()})
+        attributes = []
+        slide_position = len(slides) + 1
+        for node_position, node in enumerate(
+            [section, *section.find_all(True)],
+            start=1,
+        ):
             if node.has_attr("data-type-role") and str(
                 node.get("data-type-role", "")
             ) not in _TYPE_ROLES:
@@ -409,11 +498,38 @@ def snapshot_from_html(html_text: str) -> StaticSnapshot:
                 node.get("data-cover-field", "")
             ) not in _COVER_FIELDS:
                 raise ContractError("unknown structured data-cover-field")
-            unexpected = present - allowed
-            if unexpected:
-                raise ContractError(
-                    "unexpected allowlisted structured attribute: "
-                    f"{sorted(unexpected)[0]}"
+            for attribute in contract_attribute_order:
+                if not node.has_attr(attribute):
+                    continue
+                if (
+                    node is section
+                    and attribute
+                    in {"id", "data-role", "data-layout", "data-surface"}
+                ):
+                    path = str(section.get("id", ""))
+                elif (
+                    node.has_attr("data-component-id")
+                    and attribute
+                    in {"data-component-id", "data-component-role"}
+                ):
+                    path = str(node.get("data-component-id", ""))
+                elif node.has_attr("data-kd-binding"):
+                    path = str(node.get("data-kd-binding", ""))
+                elif node.has_attr("data-kd-locked"):
+                    path = (
+                        f"locked.{slide_position:02d}."
+                        f"{node.get('data-kd-locked', '')}"
+                    )
+                else:
+                    path = (
+                        f"node.{slide_position:02d}.{node_position:04d}"
+                    )
+                attributes.append(
+                    {
+                        "path": path,
+                        "name": attribute,
+                        "value": str(node.get(attribute, "")),
+                    }
                 )
         slides.append(
             {
@@ -422,7 +538,7 @@ def snapshot_from_html(html_text: str) -> StaticSnapshot:
                 "layout": str(section.get("data-layout", "")),
                 "components": components,
                 "bindings": bindings,
-                "derived": [],
+                "derived": derived,
                 "locked": locked,
                 "attributes": attributes,
             }
@@ -430,9 +546,15 @@ def snapshot_from_html(html_text: str) -> StaticSnapshot:
     return {"contractVersion": 1, "slides": slides}
 
 
-def assert_snapshot_matches_doc(html_text: str, doc: EditorDoc) -> StaticSnapshot:
+def assert_snapshot_matches_doc(
+    html_text: str,
+    doc: EditorDoc,
+    *,
+    actual: StaticSnapshot | None = None,
+) -> StaticSnapshot:
     expected = static_snapshot_for_doc(doc)
-    actual = snapshot_from_html(html_text)
+    if actual is None:
+        actual = snapshot_from_html(html_text)
     if canonical_json_bytes(actual) != canonical_json_bytes(expected):
         raise ContractError("structured DOM StaticSnapshot does not match EditorDoc")
     return actual

@@ -382,7 +382,7 @@ def _sidecar_assets(deck: KingdeeDeck) -> dict[tuple[str, str], AssetRecord]:
             f"_editor_media_manifest.assets[{index}]",
         )
         role = entry["role"]
-        if role not in ROLE_DIRECTORIES:
+        if type(role) is not str or role not in ROLE_DIRECTORIES:
             raise ContractError(f"unknown sidecar asset role: {role}")
         relative_path = entry["path"]
         if not isinstance(relative_path, str) or not relative_path:
@@ -468,7 +468,130 @@ def _component_to_editor(
     }
 
 
-def static_snapshot_for_doc(doc: EditorDoc) -> StaticSnapshot:
+def _snapshot_decorations(
+    doc: EditorDoc,
+    slide_index: int,
+) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    slide = doc["slides"][slide_index]
+    metadata = doc["metadata"]
+    brand = resolve_brand(doc["brandProfile"])
+    derived: list[dict[str, Any]] = []
+    locked = [{"key": "notes", "text": slide["notes"]}]
+
+    if slide["role"] == "cover":
+        fields = (
+            ("date_location",)
+            if doc["scenario"] == "meeting-report"
+            else ()
+        )
+        if doc["scenario"] == "meeting-report":
+            year = str(metadata.get("year") or "").strip()
+            if re.fullmatch(r"(?:19|20)\d{2}", year):
+                fields += ("year",)
+            fields += ("meeting_group", "edition", "speaker", "department")
+        else:
+            fields += (
+                "speaker",
+                "department",
+                "meeting_group",
+                "edition",
+                "date_location",
+            )
+        for field in fields:
+            value = str(metadata.get(field) or "")
+            if value:
+                locked.append({"key": f"cover-{field}", "text": value})
+        classification = brand.classification_labels.get(
+            str(metadata.get("classification") or "04-internal"),
+            "",
+        )
+        if classification:
+            locked.append(
+                {"key": "cover-classification", "text": classification}
+            )
+
+    if slide["role"] == "agenda":
+        locked.append({"key": "agenda-kicker", "text": "AGENDA"})
+        subtitle = slide["subtitle"]
+        items = (
+            [
+                item.strip()
+                for item in str(subtitle["value"])
+                .replace("\r\n", "\n")
+                .replace("\r", "\n")
+                .split("\n")
+                if item.strip()
+            ]
+            if subtitle is not None
+            else []
+        )
+        for ordinal, _item in enumerate(items, start=1):
+            derived.append(
+                {
+                    "path": f"derived.agenda.{slide_index + 1:02d}.{ordinal:02d}",
+                    "derivedFrom": subtitle["binding"],
+                    "value": f"{ordinal:02d}",
+                }
+            )
+    elif slide["role"] == "section":
+        ordinal = sum(
+            candidate["role"] == "section"
+            for candidate in doc["slides"][: slide_index + 1]
+        )
+        derived.append(
+            {
+                "path": f"derived.section.{slide_index + 1:02d}",
+                "derivedFrom": slide["title"]["binding"],
+                "value": f"SECTION {ordinal:02d}",
+            }
+        )
+
+    if slide["role"] == "legal":
+        classification_key = str(
+            metadata.get("classification") or "04-internal"
+        )
+        internal = classification_key != "public"
+        legal_text = (
+            f'{brand.legal_notice["confidential_claim"]} '
+            f'{brand.classification_labels.get(classification_key, "")}'
+            if internal
+            else brand.legal_notice["public_notice"]
+        )
+        locked.extend(
+            (
+                {"key": "legal-copy", "text": legal_text},
+                {
+                    "key": "legal-version",
+                    "text": brand.legal_notice["version"],
+                },
+            )
+        )
+
+    if slide["role"] != "cover":
+        classification = brand.classification_labels.get(
+            str(metadata.get("classification") or "04-internal"),
+            "",
+        )
+        total = len(doc["slides"])
+        page = slide_index + 1
+        right = (
+            f"{classification} · {page:02d} / {total:02d}"
+            if classification
+            else f"{page:02d} / {total:02d}"
+        )
+        locked.extend(
+            (
+                {
+                    "key": "footer-copyright",
+                    "text": brand.legal_notice["copyright"],
+                },
+                {"key": "footer-page", "text": right},
+            )
+        )
+    return derived, locked
+
+
+def _base_static_snapshot_for_doc(doc: EditorDoc) -> StaticSnapshot:
     all_bindings = {binding["path"]: binding for binding in bindings_for_doc(doc)}
     brand = resolve_brand(doc["brandProfile"])
     slides: list[dict[str, Any]] = []
@@ -494,16 +617,6 @@ def static_snapshot_for_doc(doc: EditorDoc) -> StaticSnapshot:
             copy.deepcopy(all_bindings[path])
             for path in owned_paths
         ]
-        slide_bindings.sort(
-            key=lambda binding: (
-                0
-                if binding["path"] == f"{slide['id']}.title"
-                else 1
-                if binding["path"] == f"{slide['id']}.subtitle"
-                else 2,
-                binding["path"],
-            )
-        )
         attributes = [
             {"path": slide["id"], "name": "id", "value": slide["id"]},
             {
@@ -537,6 +650,7 @@ def static_snapshot_for_doc(doc: EditorDoc) -> StaticSnapshot:
                     },
                 ]
             )
+        derived, locked = _snapshot_decorations(doc, slide_index)
         slides.append(
             {
                 "id": slide["id"],
@@ -547,12 +661,100 @@ def static_snapshot_for_doc(doc: EditorDoc) -> StaticSnapshot:
                     for component in slide["components"]
                 ],
                 "bindings": slide_bindings,
-                "derived": [],
-                "locked": [{"key": "notes", "text": slide["notes"]}],
+                "derived": derived,
+                "locked": locked,
                 "attributes": attributes,
             }
         )
     return {"contractVersion": 1, "slides": slides}
+
+
+def _projection_deck(doc: EditorDoc) -> KingdeeDeck:
+    assets = {asset["id"]: asset for asset in doc["assets"]}
+    metadata = copy.deepcopy(doc["metadata"])
+    metadata["brand_profile"] = doc["brandProfile"]
+    return KingdeeDeck(
+        deck_id=doc["documentId"],
+        scenario=doc["scenario"],
+        metadata=metadata,
+        slides=tuple(
+            Slide(
+                id=slide["id"],
+                role=slide["role"],
+                title=slide["title"]["value"],
+                subtitle=(
+                    slide["subtitle"]["value"]
+                    if slide["subtitle"] is not None
+                    else ""
+                ),
+                layout=(
+                    slide["layout"] if slide["role"] == "content" else ""
+                ),
+                components=tuple(
+                    Component(
+                        id=restored.id,
+                        kind=restored.kind,
+                        data=restored.data,
+                        source_refs=(),
+                    )
+                    for component in slide["components"]
+                    for restored in (_restore_component(component, assets),)
+                ),
+                notes=slide["notes"],
+                source_refs=(),
+                semantic_key=slide["semanticKey"],
+            )
+            for slide in doc["slides"]
+        ),
+        source_trace=(),
+    )
+
+
+def _projection_html(doc: EditorDoc) -> str:
+    from kingdee_slide.renderer.layouts import RENDERERS
+
+    class ProjectionAssets:
+        @staticmethod
+        def data_url(_key: str) -> str:
+            return "data:,structured-projection"
+
+        @staticmethod
+        def icon_urls(_icon_id: str, _variant: str) -> tuple[str, str]:
+            value = "data:,structured-projection-icon"
+            return value, value
+
+    deck = _projection_deck(doc)
+    brand = resolve_brand(doc["brandProfile"])
+    total = len(deck.slides)
+    assets = ProjectionAssets()
+    slides = "".join(
+        RENDERERS[slide.role](
+            slide,
+            deck,
+            assets,
+            brand,
+            index,
+            total,
+        )
+        for index, slide in enumerate(deck.slides, start=1)
+    )
+    return (
+        '<!doctype html><html><body><main class="deck-viewport" '
+        'aria-label="Kingdee presentation"><div class="deck-stage">'
+        f"{slides}</div></main></body></html>"
+    )
+
+
+def static_snapshot_for_doc(doc: EditorDoc) -> StaticSnapshot:
+    from .reconcile import render_structured_shell, snapshot_from_html
+
+    base = _base_static_snapshot_for_doc(doc)
+    projected = render_structured_shell(
+        _projection_html(doc),
+        doc,
+        snapshot=base,
+    )
+    return snapshot_from_html(projected)
 
 
 def _fragment_reconciles(doc: EditorDoc, partitions: IRFragmentPartitions) -> None:

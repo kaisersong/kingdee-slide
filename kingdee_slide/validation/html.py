@@ -74,7 +74,9 @@ def validate_html_text(
     structured_residue = bool(
         soup.select(
             "#kingdee-doc, [data-kd-static-root], [data-kd-fallback-root], "
-            "[data-kd-editor-root], [data-kd-binding], [data-kd-policy]"
+            "[data-kd-editor-root], [data-kd-binding], [data-kd-policy], "
+            "[data-kd-derived-from], [data-kd-locked], "
+            "[data-kd-asset-id], [data-component-id]"
         )
     ) or bool(
         soup.body
@@ -145,7 +147,11 @@ def validate_html_text(
             snapshot = snapshot_from_html(html_text)
             if static_snapshot_hash(snapshot) != structured_doc["staticSnapshotHash"]:
                 raise ContractError("structured staticSnapshotHash mismatch")
-            assert_snapshot_matches_doc(html_text, structured_doc)
+            assert_snapshot_matches_doc(
+                html_text,
+                structured_doc,
+                actual=snapshot,
+            )
             trace_status = (
                 "verified"
                 if structured_doc["provenance"]["state"]

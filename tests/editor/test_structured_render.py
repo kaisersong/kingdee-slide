@@ -100,6 +100,10 @@ def test_structured_visible_dom_has_contract_bindings_and_components():
     }
     assert "component-metrics" in component_ids
     assert soup.select("[data-kd-locked]")
+    closing = soup.select_one('section.slide[data-role="closing"]')
+    assert closing is not None
+    assert closing["role"] == "img"
+    assert closing["aria-label"] == "致谢页"
 
 
 def test_structured_render_preserves_business_whitespace_and_unicode():
@@ -303,6 +307,12 @@ def test_structured_validator_rejects_dom_tamper_even_with_valid_embedded_doc(ta
             "aria-label",
             "tampered-unregistered-allowlist-attribute",
         ),
+        lambda soup: soup.select_one(
+            'section.slide[data-role="closing"]'
+        ).__setitem__("aria-label", "tampered-closing-label"),
+        lambda soup: soup.select_one(
+            "[data-type-role='footer']:not([data-kd-binding])"
+        ).__setitem__("data-type-role", "body"),
     ],
 )
 def test_structured_validator_rejects_locked_derived_and_unregistered_attr_tamper(
