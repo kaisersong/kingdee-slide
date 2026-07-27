@@ -61,6 +61,12 @@ class EditorPolicyInput:
                 f"kingdee-brand-assets-v1:{self.brand_profile}"
             ),
         }
+        expected_values = {
+            "brand_contract": _brand_value(BRAND_PROFILES[self.brand_profile]),
+            "normative_page_rules": _PAGE_RULES,
+            "media_rules": _media_value(),
+            "brand_asset_manifest": _asset_value(self.brand_profile),
+        }
         for field_name, source_id in expected_sources.items():
             object.__setattr__(
                 self,
@@ -69,6 +75,7 @@ class EditorPolicyInput:
                     getattr(self, field_name),
                     field_name=field_name,
                     expected_source_id=source_id,
+                    expected_value=expected_values[field_name],
                 ),
             )
 
@@ -487,6 +494,7 @@ def _validated_owner(
     *,
     field_name: str,
     expected_source_id: str,
+    expected_value: Mapping[str, Any],
 ) -> Mapping[str, object]:
     if not isinstance(owner, Mapping) or set(owner) != {"source", "value"}:
         raise ContractError(
@@ -502,6 +510,8 @@ def _validated_owner(
         raise ContractError(f"{field_name} source id is not authoritative")
     if not isinstance(value, Mapping):
         raise ContractError(f"{field_name} owner value must be an object")
+    if _thaw(value) != _thaw(expected_value):
+        raise ContractError(f"{field_name} owner value is not authoritative")
     if source["digest"] != _digest(_thaw(value)):
         raise ContractError(f"{field_name} source digest does not match owner value")
     return _freeze(owner)

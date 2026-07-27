@@ -436,7 +436,7 @@ def _normalize_meeting_year(
         if node is None:
             continue
         value = _normalized_text(node.get_text("", strip=False))
-        if not value:
+        if not value.strip():
             return _failure(
                 "year-invalid",
                 field=field,
