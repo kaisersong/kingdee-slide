@@ -228,29 +228,53 @@ def test_standard_planner_replays_stored_projection_exact_types(mutate):
 
 
 @pytest.mark.parametrize(
-    "mutate",
+    ("mutate", "field"),
     [
-        lambda projection: object.__delattr__(projection, "families"),
-        lambda projection: object.__delattr__(projection, "scenario"),
-        lambda projection: object.__delattr__(
-            projection.families[0], "members"
+        (
+            lambda projection: object.__delattr__(projection, "families"),
+            "families",
         ),
-        lambda projection: object.__delattr__(
-            projection.families[0], "family_kind"
+        (
+            lambda projection: object.__delattr__(projection, "scenario"),
+            "scenario",
         ),
-        lambda projection: object.__delattr__(
-            projection.families[0].members[0], "weight_facts"
+        (
+            lambda projection: object.__delattr__(
+                projection.families[0], "members"
+            ),
+            "members",
         ),
-        lambda projection: object.__delattr__(
-            projection.families[0].members[0], "member_id"
+        (
+            lambda projection: object.__delattr__(
+                projection.families[0], "family_kind"
+            ),
+            "family_kind",
+        ),
+        (
+            lambda projection: object.__delattr__(
+                projection.families[0].members[0], "weight_facts"
+            ),
+            "weight_facts",
+        ),
+        (
+            lambda projection: object.__delattr__(
+                projection.families[0].members[0], "member_id"
+            ),
+            "member_id",
         ),
     ],
 )
-def test_standard_planner_wraps_missing_stored_projection_fields(mutate):
+def test_standard_planner_wraps_missing_stored_projection_fields(
+    mutate,
+    field,
+):
     model = normalize_standard(identity_input())
     mutate(model.fragment_projection)
 
-    with pytest.raises(ContractError, match="stored projection"):
+    with pytest.raises(
+        ContractError,
+        match=rf"stored projection.*{field}",
+    ):
         plan_standard(model)
 
 
@@ -366,34 +390,63 @@ def test_shared_structured_validator_rejects_envelope_duck_dtos(mutate):
 
 
 @pytest.mark.parametrize(
-    "mutate",
+    ("mutate", "field"),
     [
-        lambda deck: object.__delattr__(deck, "fragment_partitions"),
-        lambda deck: object.__delattr__(
-            deck.fragment_partitions, "families"
+        (
+            lambda deck: object.__delattr__(deck, "fragment_partitions"),
+            "FragmentPartitions",
         ),
-        lambda deck: object.__delattr__(
-            deck.fragment_partitions.policy_ref, "digest"
+        (
+            lambda deck: object.__delattr__(
+                deck.fragment_partitions, "families"
+            ),
+            "families",
         ),
-        lambda deck: object.__delattr__(
-            deck.fragment_partitions.families[0], "stage"
+        (
+            lambda deck: object.__delattr__(
+                deck.fragment_partitions.policy_ref, "digest"
+            ),
+            "digest",
         ),
-        lambda deck: object.__delattr__(
-            deck.fragment_partitions.families[0], "fragments"
+        (
+            lambda deck: object.__delattr__(
+                deck.fragment_partitions.families[0], "stage"
+            ),
+            "stage",
         ),
-        lambda deck: object.__delattr__(
-            deck.fragment_partitions.families[0].fragments[0], "ordinal"
+        (
+            lambda deck: object.__delattr__(
+                deck.fragment_partitions.families[0], "fragments"
+            ),
+            "fragments",
         ),
-        lambda deck: object.__delattr__(
-            deck.fragment_partitions.families[0].fragments[0], "member_ids"
+        (
+            lambda deck: object.__delattr__(
+                deck.fragment_partitions.families[0].fragments[0],
+                "ordinal",
+            ),
+            "ordinal",
+        ),
+        (
+            lambda deck: object.__delattr__(
+                deck.fragment_partitions.families[0].fragments[0],
+                "member_ids",
+            ),
+            "member_ids",
         ),
     ],
 )
-def test_shared_structured_validator_wraps_missing_envelope_fields(mutate):
+def test_shared_structured_validator_wraps_missing_envelope_fields(
+    mutate,
+    field,
+):
     deck = plan_standard(normalize_standard(identity_input()))
     mutate(deck)
 
-    with pytest.raises(ContractError, match="structured deck|identity_version"):
+    with pytest.raises(
+        ContractError,
+        match=rf"(structured deck|identity_version).*{field}",
+    ):
         validate_structured_identity(deck)
 
 

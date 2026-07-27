@@ -1054,7 +1054,7 @@ def replay_fragment_candidate_projection(
         raise
     except (AttributeError, KeyError, TypeError, ValueError) as exc:
         raise ContractError(
-            "stored projection exact-type replay failed"
+            f"stored projection exact-type replay failed: {exc}"
         ) from exc
 
 

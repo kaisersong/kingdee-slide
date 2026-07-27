@@ -541,7 +541,7 @@ def validate_structured_identity(deck: "KingdeeDeck") -> None:
             raise
         except (AttributeError, KeyError, TypeError, ValueError) as exc:
             raise ContractError(
-                "structured deck exact-type replay failed"
+                f"structured deck exact-type replay failed: {exc}"
             ) from exc
 
     identities: dict[str, str] = {}
