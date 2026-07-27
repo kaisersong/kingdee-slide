@@ -5,6 +5,7 @@ import binascii
 import copy
 import hashlib
 import re
+import unicodedata
 from collections.abc import Iterable, Mapping
 from pathlib import PurePosixPath
 from typing import Any
@@ -24,9 +25,13 @@ from kingdee_slide.ir import (
     validate_structured_identity,
 )
 from kingdee_slide.media import (
+    BUNDLE_RE,
+    IMAGE_TYPES,
     INLINE_IMAGE_MAX_BYTES,
     MEDIA_SCHEMA_VERSION,
     ROLE_DIRECTORIES,
+    VIDEO_TYPES,
+    canonical_bundle_id,
 )
 from kingdee_slide.validation.ir import ValidatedDeck
 from kingdee_slide.validation.structure import effective_layout
@@ -344,6 +349,13 @@ def _sidecar_assets(deck: KingdeeDeck) -> dict[tuple[str, str], AssetRecord]:
         raise ContractError("_editor_media_manifest inline threshold mismatch")
     if not isinstance(root["assets"], list):
         raise ContractError("_editor_media_manifest assets must be an array")
+    if (
+        type(root["bundle_id"]) is not str
+        or not BUNDLE_RE.fullmatch(root["bundle_id"])
+        or type(root["deck_file"]) is not str
+        or PurePosixPath(root["deck_file"]).name != root["deck_file"]
+    ):
+        raise ContractError("_editor_media_manifest root metadata is invalid")
     bundle_id = deck.metadata.get("media_bundle_id")
     manifest_ref = deck.metadata.get("media_manifest")
     deck_file = deck.metadata.get("media_deck_file")
@@ -392,7 +404,7 @@ def _sidecar_assets(deck: KingdeeDeck) -> dict[tuple[str, str], AssetRecord]:
             relative.is_absolute()
             or ".." in relative.parts
             or "." in relative.parts
-            or not relative.parts
+            or len(relative.parts) != 2
             or relative.parts[0] != ROLE_DIRECTORIES[role]
         ):
             raise ContractError("sidecar manifest path is not canonical for role")
@@ -406,16 +418,31 @@ def _sidecar_assets(deck: KingdeeDeck) -> dict[tuple[str, str], AssetRecord]:
             raw_digest,
         ):
             raise ContractError("sidecar manifest sha256 must be 64 lowercase hex")
+        if relative.stem != raw_digest:
+            raise ContractError(
+                "sidecar manifest filename does not match content digest"
+            )
         if (role, raw_digest) in seen_role_hashes:
             raise ContractError("duplicate sidecar role/hash identity")
         seen_role_hashes.add((role, raw_digest))
+        mime_type = entry["mime_type"]
+        extension = relative.suffix.lower()
+        expected_mime = (
+            IMAGE_TYPES.get(extension, ("", ""))[0]
+            if role in {"image", "poster"}
+            else VIDEO_TYPES.get(extension, "")
+        )
+        source_name = entry["source_name"]
         if (
             type(entry["byte_size"]) is not int
             or entry["byte_size"] < 0
-            or not isinstance(entry["mime_type"], str)
-            or not entry["mime_type"]
-            or not isinstance(entry["source_name"], str)
-            or not entry["source_name"]
+            or type(mime_type) is not str
+            or mime_type != expected_mime
+            or type(source_name) is not str
+            or not source_name
+            or PurePosixPath(source_name).name != source_name
+            or "\\" in source_name
+            or unicodedata.normalize("NFC", source_name) != source_name
         ):
             raise ContractError("sidecar manifest asset metadata is invalid")
         digest = f"sha256:{raw_digest}"
@@ -430,6 +457,17 @@ def _sidecar_assets(deck: KingdeeDeck) -> dict[tuple[str, str], AssetRecord]:
             "manifestRef": manifest_ref,
             "sidecar": True,
         }
+    core = {
+        key: copy.deepcopy(root[key])
+        for key in (
+            "schema_version",
+            "deck_file",
+            "inline_image_max_bytes",
+            "assets",
+        )
+    }
+    if canonical_bundle_id(core) != bundle_id:
+        raise ContractError("sidecar media bundle id is not canonical")
     return result
 
 
