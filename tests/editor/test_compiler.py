@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import importlib
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ import yaml
 
 from kingdee_slide.errors import ContractError
 from kingdee_slide.fragmentation import fragment_partitions_digest
+from kingdee_slide.ir import Component
 from kingdee_slide.scenarios.meeting_report import (
     MEETING_REPORT_SCENARIO,
     normalize_meeting,
@@ -178,3 +180,131 @@ def test_structured_component_admission_has_stable_simple_table_code():
         match="structured_simple_table_unsupported",
     ):
         _compiler().assert_structured_component_admission(["simple-table"])
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda manifest, _metadata: manifest.__setitem__("unknown", True),
+        lambda manifest, _metadata: manifest["assets"][0].__setitem__(
+            "role", "unknown"
+        ),
+        lambda _manifest, metadata: metadata.__setitem__(
+            "media_bundle_id", "b-bbbbbbbbbbbb"
+        ),
+        lambda _manifest, _metadata: None,
+    ],
+)
+def test_compile_rejects_forged_private_media_manifest_authority(mutate):
+    base = _validated_standard()
+    digest = "a" * 64
+    manifest = {
+        "schema_version": "1.0",
+        "deck_file": "deck.html",
+        "inline_image_max_bytes": 512 * 1024,
+        "assets": [
+            {
+                "role": "video",
+                "path": f"videos/{digest}.mp4",
+                "mime_type": "video/mp4",
+                "byte_size": 24,
+                "sha256": digest,
+                "source_name": "forged.mp4",
+            }
+        ],
+        "bundle_id": "b-aaaaaaaaaaaa",
+    }
+    metadata = {
+        **base.deck.metadata,
+        "media_manifest": "./deck.assets/b-aaaaaaaaaaaa/media-manifest.json",
+        "media_bundle_id": "b-aaaaaaaaaaaa",
+        "media_deck_file": "deck.html",
+        "_editor_media_manifest": manifest,
+    }
+    mutate(manifest, metadata)
+    forged_deck = replace(base.deck, metadata=metadata)
+    forged = validate_deck_or_raise(
+        forged_deck,
+        scenario=STANDARD_SCENARIO,
+        model=None,
+    )
+
+    with pytest.raises(
+        ContractError,
+        match="manifest|sidecar|asset|authority|metadata|unknown",
+    ):
+        _compiler().compile_editor_doc(forged, runtime_version="1.0.0")
+
+
+def test_compile_accepts_exact_sidecar_manifest_used_by_component():
+    base = _validated_standard()
+    bundle_id = "b-aaaaaaaaaaaa"
+    digest = "a" * 64
+    media_url = f"./deck.assets/{bundle_id}/videos/{digest}.mp4"
+    slides = list(base.deck.slides)
+    slide_index = next(
+        index for index, slide in enumerate(slides) if slide.id == "slide-actions"
+    )
+    slide = slides[slide_index]
+    components = list(slide.components)
+    components[0] = Component(
+        id=components[0].id,
+        kind="video",
+        data={"src": media_url, "alt": "产品演示"},
+        source_refs=components[0].source_refs,
+    )
+    slides[slide_index] = replace(slide, components=tuple(components))
+    manifest = {
+        "schema_version": "1.0",
+        "deck_file": "deck.html",
+        "inline_image_max_bytes": 512 * 1024,
+        "assets": [
+            {
+                "role": "video",
+                "path": f"videos/{digest}.mp4",
+                "mime_type": "video/mp4",
+                "byte_size": 24,
+                "sha256": digest,
+                "source_name": "demo.mp4",
+            }
+        ],
+        "bundle_id": bundle_id,
+    }
+    deck = replace(
+        base.deck,
+        slides=tuple(slides),
+        metadata={
+            **base.deck.metadata,
+            "media_manifest": (
+                f"./deck.assets/{bundle_id}/media-manifest.json"
+            ),
+            "media_bundle_id": bundle_id,
+            "media_deck_file": "deck.html",
+            "_editor_media_manifest": manifest,
+        },
+    )
+    validated = validate_deck_or_raise(
+        deck,
+        scenario=STANDARD_SCENARIO,
+        model=None,
+    )
+
+    doc = _compiler().compile_editor_doc(
+        validated,
+        runtime_version="1.0.0",
+    )
+
+    assert doc["assets"] == [
+        {
+            "id": "asset-video-aaaaaaaaaaaa",
+            "kind": "video",
+            "url": media_url,
+            "contentHash": "sha256:" + digest,
+            "sizeBytes": 24,
+            "bundleId": bundle_id,
+            "manifestRef": (
+                f"./deck.assets/{bundle_id}/media-manifest.json"
+            ),
+            "sidecar": True,
+        }
+    ]

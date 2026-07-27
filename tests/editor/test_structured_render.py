@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import importlib.util
+import hashlib
+from functools import lru_cache
 from pathlib import Path
 
 import pytest
@@ -11,6 +13,11 @@ from bs4 import BeautifulSoup
 from kingdee_slide.editor.hashes import document_hash, serialize_editor_doc_script_data
 from kingdee_slide.pipeline import generate_file
 from kingdee_slide.renderer.html import render_deck
+from kingdee_slide.scenarios.meeting_report import (
+    MEETING_REPORT_SCENARIO,
+    normalize_meeting,
+    plan_meeting,
+)
 from kingdee_slide.scenarios.standard import STANDARD_SCENARIO
 from kingdee_slide.scenarios.standard.normalize import normalize_standard
 from kingdee_slide.scenarios.standard.plan import plan_standard
@@ -34,13 +41,32 @@ def _validated_standard():
     )
 
 
-def test_structured_html_embeds_one_safe_verified_read_only_editor_doc():
-    validated = _validated_standard()
-    html_text = render_deck(
-        validated,
+def _validated_meeting():
+    raw = json.loads(
+        (ROOT / "tests/fixtures/meeting-identity-v1.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    model = normalize_meeting(raw)
+    return validate_deck_or_raise(
+        plan_meeting(model),
+        scenario=MEETING_REPORT_SCENARIO,
+        model=model,
+    )
+
+
+@lru_cache(maxsize=1)
+def _structured_html() -> str:
+    return render_deck(
+        _validated_standard(),
         editor_mode="structured",
         runtime_version="1.0.0",
     )
+
+
+def test_structured_html_embeds_one_safe_verified_read_only_editor_doc():
+    validated = _validated_standard()
+    html_text = _structured_html()
     soup = BeautifulSoup(html_text, "html.parser")
     scripts = soup.select('script#kingdee-doc[type="application/json"]')
 
@@ -60,11 +86,7 @@ def test_structured_html_embeds_one_safe_verified_read_only_editor_doc():
 
 
 def test_structured_visible_dom_has_contract_bindings_and_components():
-    html_text = render_deck(
-        _validated_standard(),
-        editor_mode="structured",
-        runtime_version="1.0.0",
-    )
+    html_text = _structured_html()
     soup = BeautifulSoup(html_text, "html.parser")
 
     assert soup.select("[data-kd-binding][data-kd-policy]")
@@ -87,15 +109,32 @@ def test_legacy_renderer_default_does_not_embed_editor_contract():
 
 
 @pytest.mark.parametrize(
+    ("factory", "expected_sha256"),
+    [
+        (
+            _validated_standard,
+            "08694768011046f1b93d2507acf6ba6586124d48a2414fd76ffb70161c302829",
+        ),
+        (
+            _validated_meeting,
+            "9e4be518073d3d2805a084d9dc51e1ee63cff8c22b438be383c74fbd845b9a7d",
+        ),
+    ],
+)
+def test_legacy_identity_fixture_bytes_remain_pinned(factory, expected_sha256):
+    html_text = render_deck(factory())
+
+    assert hashlib.sha256(html_text.encode("utf-8")).hexdigest() == expected_sha256
+
+
+@pytest.mark.parametrize(
     "tamper",
     [
-        lambda soup: soup.select_one(".kd-contract-binding").__setitem__(
+        lambda soup: soup.select_one("[data-kd-binding]").__setitem__(
             "data-kd-binding", "tampered.binding"
         ),
-        lambda soup: setattr(
-            soup.select_one(".kd-contract-locked"),
-            "string",
-            "tampered",
+        lambda soup: soup.select_one("[data-kd-locked]").__setitem__(
+            "data-notes", "tampered"
         ),
         lambda soup: soup.select_one("section.slide").__setitem__(
             "data-layout", "tampered"
@@ -103,16 +142,85 @@ def test_legacy_renderer_default_does_not_embed_editor_contract():
         lambda soup: soup.select_one("[data-component-id]").__setitem__(
             "data-component-id", "tampered-component"
         ),
+        lambda soup: setattr(
+            soup.select_one("section.slide h1"),
+            "string",
+            "visible-title-tampered",
+        ),
+        lambda soup: soup.select_one("section.slide").__setitem__(
+            "data-surface", "light"
+        ),
+        lambda soup: soup.select_one("[data-kd-binding]").__setitem__(
+            "data-type-role", "heading"
+        ),
+        lambda soup: soup.select_one("[data-kd-binding]").__setitem__(
+            "data-cover-field", "speaker"
+        ),
+        lambda soup: soup.select_one("[data-kd-binding]").__setitem__(
+            "role", "presentation"
+        ),
+        lambda soup: soup.select_one("[data-kd-binding]").__setitem__(
+            "aria-label", "tampered"
+        ),
     ],
 )
 def test_structured_validator_rejects_dom_tamper_even_with_valid_embedded_doc(tamper):
-    html_text = render_deck(
-        _validated_standard(),
-        editor_mode="structured",
-        runtime_version="1.0.0",
-    )
+    html_text = _structured_html()
     soup = BeautifulSoup(html_text, "html.parser")
     tamper(soup)
+
+    report = validate_html_text(str(soup))
+
+    assert "structured_contract_invalid" in report.codes
+    assert not report.ok
+
+
+@pytest.mark.parametrize(
+    ("attribute", "value"),
+    [
+        ("data-kingdee-artifact-version", "2"),
+        ("data-runtime-version", "9.9.9"),
+        ("data-policy-version", "2"),
+        ("data-brand-contract", "forged-brand"),
+        ("data-scenario", "meeting-report"),
+        ("data-deck-id", "forged-deck"),
+        ("data-editor-state", "integrity-error"),
+        ("data-source-trace-status", "unverified"),
+    ],
+)
+def test_structured_validator_rejects_body_authority_tamper(attribute, value):
+    soup = BeautifulSoup(_structured_html(), "html.parser")
+    soup.body[attribute] = value
+
+    report = validate_html_text(str(soup))
+
+    assert "structured_contract_invalid" in report.codes
+    assert not report.ok
+
+
+def test_structured_validator_rejects_legacy_downgrade_with_contract_residue():
+    soup = BeautifulSoup(_structured_html(), "html.parser")
+    soup.body["data-kingdee-artifact"] = "legacy"
+    soup.select_one("section.slide h1").string = "downgraded-visible-tamper"
+    marker = soup.new_tag("script")
+    marker.string = (
+        "class SlidePresentation {}; class PresentMode {}; "
+        "function saveFile() {}"
+    )
+    soup.body.append(marker)
+
+    report = validate_html_text(str(soup))
+
+    assert "structured_contract_invalid" in report.codes
+    assert not report.ok
+
+
+def test_structured_validator_converts_deep_binding_json_to_stable_failure():
+    soup = BeautifulSoup(_structured_html(), "html.parser")
+    binding = soup.select_one("[data-kd-binding]")
+    binding["data-kd-binding"] = "component-forged.items.item.value"
+    binding["data-kd-policy"] = "bar-chart-data-v1"
+    binding.string = ("[" * 1200) + "0" + ("]" * 1200)
 
     report = validate_html_text(str(soup))
 
