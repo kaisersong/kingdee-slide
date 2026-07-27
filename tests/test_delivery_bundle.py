@@ -919,6 +919,41 @@ def test_complete_delivery_bundle_installs_and_verifies(
     assert verified.manifest_path == installed.manifest_path
 
 
+def test_delivery_reopens_html_with_each_file_level_package_root(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    delivery = _delivery_api()
+    calls: list[tuple[str, Path | None]] = []
+
+    def validate_reopened(
+        html_text: str,
+        expected_deck=None,
+        *,
+        package_root: Path | None = None,
+    ) -> ValidationReport:
+        calls.append((html_text, package_root))
+        return ValidationReport()
+
+    monkeypatch.setattr(
+        delivery,
+        "validate_html_text",
+        validate_reopened,
+        raising=False,
+    )
+    bundle, _artifact_sha256 = _stage_complete_bundle(tmp_path, delivery)
+    output = tmp_path / "published" / "deck.html"
+
+    installed = delivery.install_delivery_bundle(bundle, output)
+    verified = delivery.verify_delivery_bundle(output)
+
+    assert installed.ok, installed.report.to_dict()
+    assert verified.ok, verified.report.to_dict()
+    assert calls
+    assert bundle.artifact_path.parent in {root for _html, root in calls}
+    assert output.parent in {root for _html, root in calls}
+
+
 def test_same_artifact_evidence_reuse_rejects_changed_provenance(
     tmp_path: Path,
 ) -> None:

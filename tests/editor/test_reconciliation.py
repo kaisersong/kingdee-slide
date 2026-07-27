@@ -4,6 +4,7 @@ import copy
 import hashlib
 import importlib
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -11,8 +12,12 @@ from bs4 import BeautifulSoup
 
 from kingdee_slide.editor.policy import resolve_editor_policy
 from kingdee_slide.errors import ContractError
+from kingdee_slide.ir import Component
 from kingdee_slide.media import canonical_bundle_id
 from kingdee_slide.renderer.html import render_deck
+from kingdee_slide.scenarios.standard import STANDARD_SCENARIO
+from kingdee_slide.validation.html import validate_html_text
+from kingdee_slide.validation.ir import validate_deck_or_raise
 
 from test_compiler import _validated_standard
 
@@ -153,6 +158,131 @@ def test_reconciliation_does_not_mutate_inputs():
     assert report.ok
     assert doc == original
     assert html_text == str(html_text)
+
+
+def test_empty_foreign_url_slot_is_rejected_by_both_reconcilers():
+    doc, _html_text, soup = _doc_html_soup()
+    foreign = soup.new_tag("iframe")
+    foreign["src"] = ""
+    soup.select_one("[data-kd-static-root]").append(foreign)
+    tampered = str(soup)
+    assets = importlib.import_module("kingdee_slide.editor.assets")
+
+    dom_report = _reconcile(doc, tampered)
+    asset_report = assets.reconcile_assets(
+        doc,
+        tampered,
+        package_root=None,
+    )
+
+    assert dom_report.codes == ("integrity-error",)
+    assert asset_report.codes == ("integrity-error",)
+
+
+def test_html_validation_preserves_public_integrity_error_code():
+    _doc, _html_text, soup = _doc_html_soup()
+    soup.select_one("[data-kd-binding]")["data-kd-binding"] = "tampered.path"
+
+    report = validate_html_text(str(soup))
+
+    assert report.codes == ("integrity-error",)
+
+
+def _sidecar_artifact(tmp_path: Path):
+    base = _validated_standard()
+    payload = b"canonical-video-payload"
+    digest = hashlib.sha256(payload).hexdigest()
+    manifest_core = {
+        "schema_version": "1.0",
+        "deck_file": "deck.html",
+        "inline_image_max_bytes": 512 * 1024,
+        "assets": [
+            {
+                "role": "video",
+                "path": f"videos/{digest}.mp4",
+                "mime_type": "video/mp4",
+                "byte_size": len(payload),
+                "sha256": digest,
+                "source_name": "video.mp4",
+            }
+        ],
+    }
+    bundle_id = canonical_bundle_id(manifest_core)
+    media_url = f"./deck.assets/{bundle_id}/videos/{digest}.mp4"
+    slides = list(base.deck.slides)
+    slide_index = next(
+        index
+        for index, slide in enumerate(slides)
+        if slide.id == "slide-actions"
+    )
+    slide = slides[slide_index]
+    components = list(slide.components)
+    components[0] = Component(
+        id=components[0].id,
+        kind="video",
+        data={"src": media_url, "alt": "产品演示"},
+        source_refs=components[0].source_refs,
+    )
+    slides[slide_index] = replace(slide, components=tuple(components))
+    manifest = {**manifest_core, "bundle_id": bundle_id}
+    validated = validate_deck_or_raise(
+        replace(
+            base.deck,
+            slides=tuple(slides),
+            metadata={
+                **base.deck.metadata,
+                "media_manifest": (
+                    f"./deck.assets/{bundle_id}/media-manifest.json"
+                ),
+                "media_bundle_id": bundle_id,
+                "media_deck_file": "deck.html",
+                "_editor_media_manifest": manifest,
+            },
+        ),
+        scenario=STANDARD_SCENARIO,
+        model=None,
+    )
+    html_text = render_deck(
+        validated,
+        editor_mode="structured",
+        runtime_version="1.0.0",
+    )
+    soup = BeautifulSoup(html_text, "html.parser")
+    script = soup.select_one("script#kingdee-doc")
+    assert script is not None
+    doc = json.loads(script.string or script.get_text())
+    bundle_root = tmp_path / "deck.assets" / bundle_id
+    media_path = bundle_root / f"videos/{digest}.mp4"
+    media_path.parent.mkdir(parents=True)
+    media_path.write_bytes(payload)
+    manifest_path = bundle_root / "media-manifest.json"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    return doc, html_text, manifest, manifest_path
+
+
+def test_public_asset_reconciliation_rejects_duplicate_manifest_json_key(
+    tmp_path: Path,
+):
+    assets = importlib.import_module("kingdee_slide.editor.assets")
+    doc, html_text, manifest, manifest_path = _sidecar_artifact(tmp_path)
+    assert assets.reconcile_assets(
+        doc,
+        html_text,
+        package_root=tmp_path,
+    ).ok
+    canonical = json.dumps(manifest)
+    manifest_path.write_text(
+        '{"deck_file":"evil.html",' + canonical[1:],
+        encoding="utf-8",
+    )
+
+    report = assets.reconcile_assets(
+        doc,
+        html_text,
+        package_root=tmp_path,
+    )
+
+    assert report.codes == ("integrity-error",)
 
 
 @pytest.mark.parametrize(

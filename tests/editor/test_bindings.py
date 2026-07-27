@@ -3,10 +3,14 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
+import copy
 from pathlib import Path
 
+import pytest
 from bs4 import BeautifulSoup
 
+from kingdee_slide.canonical_json import canonical_json_bytes
+from kingdee_slide.errors import ContractError
 from kingdee_slide.editor.policy import resolve_editor_policy
 from kingdee_slide.renderer.html import render_deck
 
@@ -48,6 +52,56 @@ def test_phase1a_registry_and_shared_helper_are_present_and_digest_bound():
         "sha256:" + hashlib.sha256(canonical_json_bytes(core)).hexdigest()
     )
     assert callable(bindings.phase1a_bindings_for_doc)
+
+
+def _write_registry(path: Path, registry: dict) -> None:
+    core = {
+        "registryVersion": registry["registryVersion"],
+        "rules": registry["rules"],
+    }
+    registry["registryDigest"] = (
+        "sha256:" + hashlib.sha256(canonical_json_bytes(core)).hexdigest()
+    )
+    path.write_text(json.dumps(registry), encoding="utf-8")
+
+
+def test_phase1a_registry_nested_shape_is_closed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    bindings = importlib.import_module("kingdee_slide.editor.bindings")
+    registry = json.loads(PHASE1A_REGISTRY.read_text(encoding="utf-8"))
+    registry["rules"]["components"]["statement"]["unexpected"] = True
+    candidate = tmp_path / "registry.json"
+    _write_registry(candidate, registry)
+    monkeypatch.setattr(bindings, "_PHASE1A_REGISTRY", candidate)
+
+    doc, _html, _soup = _doc_and_html(_validated_standard)
+
+    with pytest.raises(ContractError):
+        bindings.phase1a_bindings_for_doc(doc, resolve_editor_policy(doc))
+
+
+def test_phase1a_component_fields_are_driven_by_registry(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    bindings = importlib.import_module("kingdee_slide.editor.bindings")
+    registry = copy.deepcopy(
+        json.loads(PHASE1A_REGISTRY.read_text(encoding="utf-8"))
+    )
+    registry["rules"]["components"]["statement"]["fields"] = ["emphasis"]
+    candidate = tmp_path / "registry.json"
+    _write_registry(candidate, registry)
+    monkeypatch.setattr(bindings, "_PHASE1A_REGISTRY", candidate)
+
+    doc, _html, _soup = _doc_and_html(_validated_standard)
+    editable = bindings.phase1a_bindings_for_doc(
+        doc,
+        resolve_editor_policy(doc),
+    )
+
+    assert all(not path.startswith("action-") for path in editable)
 
 
 def test_standard_cover_metadata_bindings_follow_renderer_business_order():
