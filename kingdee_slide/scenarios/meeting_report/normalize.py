@@ -120,6 +120,16 @@ def _has_explicit_detail_intent_raw(kind: str, trace: Mapping[str, Any]) -> bool
 
 
 def _validate_meeting_identity_v1_raw(raw: Mapping[str, Any]) -> None:
+    allowed_root = {
+        "identity", "meeting", "report", "topics", "closing", "source_trace", "requested_detail_pages"
+    }
+    if set(raw) - allowed_root:
+        raise ContractError("$ has unsupported v1 field")
+
+    def require_closed(value: Mapping[str, Any], path: str, allowed: set[str]) -> None:
+        if set(value) - allowed:
+            raise ContractError(f"{path} has unsupported v1 field")
+
     identities: dict[str, str] = {}
 
     def register(value: Any, path: str) -> str:
@@ -133,7 +143,14 @@ def _validate_meeting_identity_v1_raw(raw: Mapping[str, Any]) -> None:
         return seed
 
     meeting = _require_mapping(raw.get("meeting"), "$.meeting")
+    require_closed(
+        meeting,
+        "$.meeting",
+        {"deck_id", "title", "subtitle", "group", "edition", "date_location", "speaker", "department", "brand_profile", "classification", "confidentiality"},
+    )
     register(meeting.get("deck_id"), "$.meeting.deck_id")
+    report = _require_mapping(raw.get("report", {}), "$.report")
+    require_closed(report, "$.report", {"purpose", "audience", "tone", "desired_action", "summary"})
     topics = _require_list(raw.get("topics"), "$.topics")
     if not topics:
         raise ContractError("$.topics must be non-empty")
@@ -158,6 +175,7 @@ def _validate_meeting_identity_v1_raw(raw: Mapping[str, Any]) -> None:
             )
 
     closing = _require_mapping(raw.get("closing", {}), "$.closing")
+    require_closed(closing, "$.closing", {"summary", "next_steps"})
     if "next_steps" in closing:
         next_steps = _require_list(closing["next_steps"], "$.closing.next_steps")
         if next_steps:
@@ -168,6 +186,11 @@ def _validate_meeting_identity_v1_raw(raw: Mapping[str, Any]) -> None:
     for trace_index, raw_trace in enumerate(traces):
         trace_path = f"$.source_trace[{trace_index}]"
         trace = _require_mapping(raw_trace, trace_path)
+        require_closed(trace, trace_path, {"id", "field_path", "source_excerpt", "transform", "legacy_transform", "verified", "qualifiers", "missing"})
+        if "transform" in trace and not isinstance(trace["transform"], str):
+            raise ContractError(f"{trace_path}.transform must be a string")
+        if "qualifiers" in trace and not isinstance(trace["qualifiers"], (list, tuple, str)):
+            raise ContractError(f"{trace_path}.qualifiers must be an array or string")
         trace_id = register(trace.get("id"), f"{trace_path}.id")
         trace_by_id[trace_id] = trace
 
@@ -691,7 +714,7 @@ def validate_meeting_identity_v1_model(
             raise ContractError(f"{request_path}.type is invalid")
         if request.topic_ref not in topic_by_id:
             raise ContractError(f"{request_path}.topic_ref must resolve to a topic id")
-        if request.topic_index != tuple(topic_by_id).index(request.topic_ref) + 1:
+        if type(request.topic_index) is not int or request.topic_index != tuple(topic_by_id).index(request.topic_ref) + 1:
             raise ContractError(f"{request_path}.topic_index drift")
         pair = (request.topic_ref, request.kind)
         if pair in pairs:

@@ -360,6 +360,36 @@ def test_meeting_sibling_reorder_and_insert_only_change_affected_family_record()
         assert unchanged == next(record for record in baseline if record.base_slide_id == "topic-efficiency")
 
 
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda raw: raw.__setitem__("unknown", 1),
+        lambda raw: raw["meeting"].__setitem__("unknown", 1),
+        lambda raw: raw["report"].__setitem__("unknown", 1),
+        lambda raw: raw["closing"].__setitem__("unknown", 1),
+        lambda raw: raw["topics"][0].__setitem__("unknown", 1),
+        lambda raw: raw["source_trace"][0].__setitem__("unknown", 1),
+        lambda raw: raw["source_trace"][0].__setitem__("transform", 42),
+        lambda raw: raw["source_trace"][0].__setitem__("qualifiers", 42),
+    ],
+)
+def test_meeting_v1_raw_closed_objects_reject_unknown_and_bad_source_types(mutate):
+    raw = identity_input()
+    mutate(raw)
+
+    with pytest.raises(ContractError):
+        normalize_meeting(raw)
+
+
+@pytest.mark.parametrize("topic_index", [True, 1.0, "1", None])
+def test_meeting_current_detail_topic_index_requires_exact_int(topic_index):
+    model = normalize_meeting(identity_input())
+    object.__setattr__(model.requested_detail_pages[0], "topic_index", topic_index)
+
+    with pytest.raises(ContractError, match="topic_index"):
+        plan_meeting(model)
+
+
 def test_meeting_structured_planner_never_calls_legacy_density_splitter(monkeypatch):
     import kingdee_slide.scenarios.meeting_report.plan as plan_module
 
