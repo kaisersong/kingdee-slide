@@ -9,3 +9,4 @@ __pycache__/
 docs
 evals/work/
 *.eval.json
+.gstack/

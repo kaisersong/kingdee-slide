@@ -235,6 +235,18 @@
                 "source_refs": {
                   "type": "array",
                   "items": {"type": "string", "minLength": 1}
+                },
+                "intent": {
+                  "type": "object",
+                  "properties": {
+                    "evidence_refs": {
+                      "type": "array",
+                      "items": {"type": "string", "minLength": 1}
+                    },
+                    "implication": {"type": "string"},
+                    "keep_reason": {"type": "string"}
+                  },
+                  "additionalProperties": false
                 }
               },
               "additionalProperties": false
@@ -248,11 +260,48 @@
       "type": "object",
       "properties": {
         "title": {"type": "string"},
-        "subtitle": {"type": "string"}
+        "subtitle": {"type": "string"},
+        "notes": {"type": "string"},
+        "source_refs": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1}
+        }
       },
       "additionalProperties": false
     },
     "legal": {"type": "boolean"},
+    "presentation_contract": {
+      "type": "object",
+      "properties": {
+        "audience": {"type": "string"},
+        "objective": {"type": "string"},
+        "decision_or_action": {"type": "string"},
+        "duration_minutes": {"type": "integer"},
+        "target_slides": {"type": "integer"},
+        "long_deck_reason": {"type": "string"}
+      },
+      "additionalProperties": false
+    },
+    "source_registry": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string"},
+          "kind": {"type": "string"},
+          "file_name": {"type": "string"},
+          "sha256": {"type": "string"},
+          "assurance": {
+            "enum": [
+              "rendered-source",
+              "primary-source-verified",
+              "unverified"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    },
     "source_trace": {
       "type": "array",
       "items": {"$ref": "#/$defs/sourceTrace"}
@@ -265,10 +314,25 @@
       "properties": {
         "id": {"type": "string", "minLength": 1},
         "field_path": {"type": "string", "minLength": 1},
+        "field_pointer": {"type": "string", "minLength": 1},
         "source_excerpt": {"type": "string"},
         "transform": {"enum": ["copy", "dedupe", "merge", "summarize", "condense"]},
         "legacy_transform": {"type": ["string", "null"]},
         "verified": {"type": "boolean"},
+        "source_id": {"type": "string", "minLength": 1},
+        "locator": {
+          "oneOf": [
+            {"type": "string", "minLength": 1},
+            {
+              "type": "object",
+              "properties": {
+                "page": {"type": "integer", "minimum": 1}
+              },
+              "required": ["page"],
+              "additionalProperties": false
+            }
+          ]
+        },
         "qualifiers": {
           "type": ["array", "string"],
           "items": {"type": "string"}

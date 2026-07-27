@@ -45,7 +45,7 @@ def _render_bullet_list(
         f'{_text(item.get("text", item.get("title", "")))}</li>'
         for item in _items(component)
     )
-    return f'<ul class="bullet-list" data-density-box>{items}</ul>'
+    return f'<ul class="bullet-list-items" data-density-box>{items}</ul>'
 
 
 def _render_cards(
@@ -54,14 +54,46 @@ def _render_cards(
     __: IconUrls,
     ___: str,
 ) -> str:
+    values = _items(component)
     cards = "".join(
         '<article class="info-card" data-density-box>'
         f'<h3 class="editable" data-type-role="heading">{_text(item.get("title", ""))}</h3>'
         f'<p class="editable" data-type-role="body">{_text(item.get("text", item.get("description", "")))}</p>'
         "</article>"
-        for item in _items(component)
+        for item in values
     )
-    return f'<div class="card-grid">{cards}</div>'
+    count = len(values)
+    layout = "2x2" if count == 4 else f"{count}-column"
+    return (
+        f'<div class="card-grid" data-card-count="{count}" '
+        f'data-card-layout="{layout}">{cards}</div>'
+    )
+
+
+def _metric_value_char_weight(character: str) -> float:
+    """Per-character width weight relative to a full-width CJK glyph, for
+    picking a metric-value font size that avoids horizontal overflow.
+
+    Calibrated against real rendered glyph widths (Microsoft YaHei) inside
+    `.metric-value` (measured via headless Chromium at 58/50/40px): digits
+    and `%` are much wider than a flat ASCII discount assumes, while ASCII
+    punctuation like `,`/`.` is much narrower. A single blanket "ASCII vs.
+    non-ASCII" weight (the previous 0.56 for all `ord < 128`) undercounted
+    digit- and `%`-heavy values such as "不到1000元" or "670万元", which
+    measurably overflowed their column (up to 41% wider than available
+    space) despite scoring under the old size-58 threshold.
+    """
+    if character.isdigit():
+        return 0.60
+    if character == "%":
+        return 0.996
+    if character in ",.":
+        return 0.275
+    if ord(character) < 128 and character.isalpha():
+        return 0.679
+    if ord(character) < 128:
+        return 0.56
+    return 1.0
 
 
 def _render_metrics(
@@ -75,14 +107,19 @@ def _render_metrics(
     longest = max(
         (
             sum(
-                0.56 if ord(character) < 128 else 1.0
+                _metric_value_char_weight(character)
                 for character in str(item.get("value", ""))
             )
             for item in values
         ),
         default=0,
     )
-    size = 58 if longest <= 8.2 else 50 if longest <= 10.2 else 40
+    # Thresholds calibrated against the narrowest realistic metric column in
+    # this deck (a metrics-count-2 block sharing a `grid`/`two-column` slide,
+    # ~214px per value) with a ~10% safety margin, so a value at the
+    # threshold still fits with room to spare rather than exactly touching
+    # the edge.
+    size = 58 if longest <= 3.32 else 50 if longest <= 3.85 else 40
     metrics = "".join(
         '<article class="metric" data-density-box>'
         f'<strong class="metric-value editable" data-type-role="heading">{_text(item.get("value", ""))}</strong>'
@@ -280,7 +317,7 @@ def _render_quote(
     ___: str,
 ) -> str:
     return (
-        '<figure class="quote" data-density-box>'
+        '<figure class="quote-body" data-density-box>'
         f'<blockquote class="editable" data-type-role="body">{_text(component.data.get("text", ""))}</blockquote>'
         f'<figcaption class="editable" data-type-role="caption">{_text(component.data.get("attribution", ""))}</figcaption>'
         "</figure>"
@@ -407,6 +444,7 @@ def _render_icon_feature_list(
     surface: str,
 ) -> str:
     variant = "dark" if surface == "dark" else "light"
+    values = _items(component)
     items = "".join(
         '<article class="icon-feature-item" data-density-box>'
         f'{_picture(str(item["icon"]), str(item["title"]), variant, icon_urls)}'
@@ -414,9 +452,12 @@ def _render_icon_feature_list(
         f'<h3 class="editable" data-type-role="heading">{_text(item["title"])}</h3>'
         f'<p class="editable" data-type-role="body">{_text(item["text"])}</p>'
         "</div></article>"
-        for item in _items(component)
+        for item in values
     )
-    return f'<div class="icon-feature-list">{items}</div>'
+    return (
+        f'<div class="icon-feature-list icon-feature-count-{len(values)}" '
+        f'data-feature-count="{len(values)}">{items}</div>'
+    )
 
 
 RENDERERS = {

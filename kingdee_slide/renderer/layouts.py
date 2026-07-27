@@ -127,7 +127,8 @@ def render_cover(
         classes = "slide cover standard-cover active"
     return (
         f'<section id="{_escape(slide.id)}" class="{classes}" data-role="cover" '
-        f'data-layout="cover" data-surface="dark" data-notes="{_escape(slide.notes)}" '
+        f'data-layout="cover" data-surface="dark" data-slide-title="{_escape(title)}" '
+        f'data-notes="{_escape(slide.notes)}" '
         f'aria-hidden="false"{_style_background(assets, background)}>'
         '<div class="slide-shell">'
         f'{content}<span class="cover-confidentiality" '
@@ -153,7 +154,8 @@ def render_agenda(
     )
     return (
         f'<section id="{_escape(slide.id)}" class="slide agenda" data-role="agenda" '
-        f'data-layout="agenda" data-surface="light" data-notes="{_escape(slide.notes)}" '
+        f'data-layout="agenda" data-surface="light" '
+        f'data-slide-title="{_escape(slide.title)}" data-notes="{_escape(slide.notes)}" '
         f'aria-hidden="true"{_style_background(assets, brand.assets["agenda"])}>'
         '<div class="slide-shell">'
         f'<img class="brand-logo" src="{assets.data_url(brand.assets["logo-light"])}" alt="Kingdee">'
@@ -174,14 +176,18 @@ def render_section(
     index: int,
     total: int,
 ) -> str:
+    section_index = sum(
+        candidate.role == "section" for candidate in deck.slides[:index]
+    )
     return (
         f'<section id="{_escape(slide.id)}" class="slide section" data-role="section" '
-        f'data-layout="section" data-surface="dark" data-notes="{_escape(slide.notes)}" '
+        f'data-layout="section" data-surface="dark" '
+        f'data-slide-title="{_escape(slide.title)}" data-notes="{_escape(slide.notes)}" '
         f'aria-hidden="true"{_style_background(assets, brand.assets["section"])}>'
         '<div class="slide-shell">'
         f'<img class="brand-logo" src="{assets.data_url(brand.assets["logo-dark"])}" alt="Kingdee">'
         '<div class="section-content">'
-        f'<span class="section-number" data-type-role="label">SECTION {index:02d}</span>'
+        f'<span class="section-number" data-type-role="label">SECTION {section_index:02d}</span>'
         f'<h2 class="section-title editable" data-type-role="page-title">{_escape(slide.title)}</h2>'
         f'<p class="section-subtitle editable" data-type-role="subtitle">{_escape(slide.subtitle)}</p>'
         f'</div>{_footer(deck, brand, index, total)}</div></section>'
@@ -223,6 +229,7 @@ def render_content(
     return (
         f'<section id="{_escape(slide.id)}" class="{section_classes}" data-role="content" '
         f'data-layout="{_escape(layout)}" data-surface="{surface}" '
+        f'data-slide-title="{_escape(slide.title)}" '
         f'data-notes="{_escape(slide.notes)}" aria-hidden="true">'
         '<div class="slide-shell">'
         f'<img class="brand-logo content-logo" src="{assets.data_url(brand.assets["logo-light"])}" alt="Kingdee">'
@@ -254,6 +261,7 @@ def render_closing(
         return (
             f'<section id="{_escape(slide.id)}" class="slide closing" '
             f'data-role="closing" data-layout="closing" data-surface="dark" '
+            f'data-slide-title="{_escape(slide.title)}" '
             f'data-notes="{_escape(slide.notes)}" role="img" aria-label="致谢页" '
             f'aria-hidden="true"{_style_background(assets, background)}>'
             '<div class="slide-shell">'
@@ -263,7 +271,8 @@ def render_closing(
         )
     return (
         f'<section id="{_escape(slide.id)}" class="slide closing" data-role="closing" '
-        f'data-layout="closing" data-surface="dark" data-notes="{_escape(slide.notes)}" '
+        f'data-layout="closing" data-surface="dark" '
+        f'data-slide-title="{_escape(slide.title)}" data-notes="{_escape(slide.notes)}" '
         f'aria-hidden="true"{_style_background(assets, background)}>'
         '<div class="slide-shell">'
         f'<img class="brand-logo" src="{assets.data_url(logo)}" alt="Kingdee">{thanks}'
@@ -292,7 +301,8 @@ def render_legal(
     )
     return (
         f'<section id="{_escape(slide.id)}" class="slide legal" data-role="legal" '
-        f'data-layout="legal" data-surface="dark" data-notes="{_escape(slide.notes)}" '
+        f'data-layout="legal" data-surface="dark" '
+        f'data-slide-title="{_escape(slide.title)}" data-notes="{_escape(slide.notes)}" '
         f'aria-hidden="true" style="background-color:{brand.colors["blue"]}">'
         '<div class="slide-shell">'
         f'<img class="brand-logo" src="{assets.data_url(brand.assets["logo-dark"])}" alt="Kingdee">'

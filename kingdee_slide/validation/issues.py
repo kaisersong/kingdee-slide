@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from typing import Literal
 
@@ -14,6 +14,7 @@ class Issue:
     message: str
     severity: Severity = "fatal"
     slide_id: str | None = None
+    details: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -44,7 +45,13 @@ class ValidationReport:
     def escalate(self, codes: set[str]) -> "ValidationReport":
         return ValidationReport(
             tuple(
-                Issue(issue.code, issue.message, "fatal", issue.slide_id)
+                Issue(
+                    issue.code,
+                    issue.message,
+                    "fatal",
+                    issue.slide_id,
+                    issue.details,
+                )
                 if issue.code in codes
                 else issue
                 for issue in self.issues
@@ -60,6 +67,7 @@ class ValidationReport:
                     "message": issue.message,
                     "severity": issue.severity,
                     "slide_id": issue.slide_id,
+                    "details": issue.details,
                 }
                 for issue in self.issues
             ],

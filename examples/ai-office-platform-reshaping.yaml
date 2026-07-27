@@ -1,0 +1,500 @@
+metadata:
+  deck_id: ai-office-platform-reshaping-2026
+  title: AI提效浪潮下，企业办公平台正在重塑
+  subtitle: 金蝶云之家
+  department: 金蝶云之家
+  classification: 04-internal
+  brand_profile: group-standard-2024
+
+presentation_contract:
+  audience: 企业管理者与数字化负责人
+  objective: 说明AI提效浪潮下企业办公平台选型标准正在发生变化
+  decision_or_action: 推动客户以AI落地能力重新评估现有办公平台
+  duration_minutes: 20
+  target_slides: 18
+  long_deck_reason: ""
+
+source_registry:
+  - id: rendered-html-source
+    kind: rendered-source
+    file_name: AI提效浪潮下企业办公平台重塑-金蝶云之家.html
+    sha256: "f7167848d8b954c07c90eacfa2b0139f216ce2f26e0dbbea550e6153344df41"
+    assurance: rendered-source
+
+sections:
+  - title: 为什么现在重新选型
+    slides:
+      - title: 头部企业集中迁移，说明平台选择正在被重新评估
+        layout: two-column
+        intent:
+          evidence_refs: [s04-title, s04-chart, s04-cards]
+          implication: 头部企业的迁移密度说明平台选择正在被行业重新评估
+        source_refs: [s04-title, s04-chart, s04-cards]
+        components:
+          - kind: bar-chart
+            source_refs: [s04-chart]
+            data:
+              items:
+                - label: 2024年至今累计切换
+                  value: 5
+                  display: 5家标杆企业
+                - label: 2026年第二季度新增
+                  value: 5
+                  display: 5家企业启动迁移
+          - kind: info-cards
+            source_refs: [s04-cards]
+            data:
+              items:
+                - title: 2026年第二季度
+                  text: 古茗、认养一头牛、宇树科技、明月海藻、迈金科技等企业陆续启动平台迁移
+                - title: 自2024年以来
+                  text: 伊芙丽、Insta360、好想来、珀莱雅、茉莉奶白等消费零售企业先后完成切换
+
+      - title: 新增客户超九成同步采购AI，选型开始反向评估平台
+        layout: two-column
+        intent:
+          evidence_refs: [s05-title, s05-metric, s05-statement]
+          implication: 采购AI能力已经成为选型前提，客户开始反向评估平台
+        source_refs: [s05-title, s05-metric, s05-statement]
+        components:
+          - kind: metrics
+            source_refs: [s05-metric]
+            data:
+              items:
+                - value: 超九成
+                  label: 2026年以来新增客户同步采购AI产品
+          - kind: statement
+            source_refs: [s05-statement]
+            data:
+              text: 当AI落地能力成为采购前提，客户开始用它反向审视整套办公与业务平台是否配得上这套能力
+
+      - title: 企业数字化从组织在线、业务在线走向AI落地
+        layout: wide
+        intent:
+          evidence_refs: [s06-title, s06-process]
+          implication: 企业数字化经历三个阶段，AI落地是当前阶段
+        source_refs: [s06-title, s06-process]
+        components:
+          - kind: timeline
+            source_refs: [s06-process]
+            data:
+              items:
+                - title: 组织在线与管理在线
+                  text: 把考勤、审批、通知和管理制度从线下搬到线上
+                - title: 业务在线
+                  text: 让轻量业务工具进入销售、门店、项目与生产现场
+                - title: AI落地
+                  text: 理解知识与数据、遵循权限、调用工具并产生可衡量结果
+
+  - title: 企业级AI落地需要什么
+    slides:
+      - title: AI必须同时理解组织上下文、权限与工作流
+        layout: wide
+        intent:
+          evidence_refs: [s08-title, s08-features]
+          implication: 组织上下文、业务上下文与权限工作流三者缺一不可
+        source_refs: [s08-title, s08-features]
+        components:
+          - kind: icon-feature-list
+            source_refs: [s08-features]
+            data:
+              items:
+                - icon: business-user
+                  title: 组织上下文
+                  text: 理解人员关系、项目讨论、制度文档与历史决策
+                - icon: data-intelligence
+                  title: 业务上下文
+                  text: 找到业务数据并理解企业内部正在发生什么
+                - icon: security-privacy
+                  title: 权限与工作流
+                  text: 在员工原有数据权限和操作边界内推动流程
+
+      - title: 一体化平台与权限体系让Agent能够安全执行
+        layout: wide
+        intent:
+          evidence_refs: [s09-title, s09-process]
+          implication: Agent安全执行依赖理解、协同、执行三个环节
+        source_refs: [s09-title, s09-process]
+        components:
+          - kind: process
+            source_refs: [s09-process]
+            data:
+              steps:
+                - title: 理解
+                  text: 从消息、会议、云文档、知识库和日历读取组织上下文
+                - title: 协同
+                  text: 识别谁在决策、谁在执行，以及工作下一步流向哪里
+                - title: 执行
+                  text: 沿用组织架构和权限体系，在授权边界内推动流程
+
+      - title: 原生与开放双路径让Agent进入稳定工作环境
+        layout: wide
+        intent:
+          evidence_refs: [s10-title, s10-comparison]
+          implication: 原生和开放两条路径覆盖不同的Agent接入需求
+        source_refs: [s10-title, s10-comparison]
+        components:
+          - kind: comparison
+            source_refs: [s10-comparison]
+            data:
+              items:
+                - title: 原生路径
+                  text: 连接内部知识、业务数据和流程，构建符合企业需要的Agent
+                - title: 开放路径
+                  text: 让外部Agent在授权范围内调用消息、文档、日历和多维表格
+
+  - title: 差异化来自协作与业务双上下文
+    slides:
+      - title: ERP业务数据让AI从通用问答走向经营判断
+        layout: grid
+        intent:
+          evidence_refs: [s12-title, s12-cards]
+          implication: ERP业务数据的四个维度是AI形成经营判断的基础
+        source_refs: [s12-title, s12-cards]
+        components:
+          - kind: info-cards
+            source_refs: [s12-cards]
+            data:
+              items:
+                - title: 财务数据
+                  text: 凭证、科目余额、应收应付、成本核算与预算执行
+                - title: 供应链数据
+                  text: 采购销售订单、库存台账、供应商与客户档案
+                - title: 生产数据
+                  text: 生产工单、BOM、工序报工与质量检验记录
+                - title: 人力数据
+                  text: 组织架构、薪酬、考勤、绩效与培训档案
+
+      - title: 灵基把专业能力嵌入消息、文档、审批与会议
+        layout: wide
+        intent:
+          evidence_refs: [s13-title, s13-features]
+          implication: 灵基把专业能力嵌入日常协作场景并持续扩展
+        source_refs: [s13-title, s13-features]
+        components:
+          - kind: icon-feature-list
+            source_refs: [s13-features]
+            data:
+              items:
+                - icon: cognitive-intelligence
+                  title: 协作场景即AI场景
+                  text: 在消息、文档、审批和会议中直接调用专业能力
+                - icon: data-analytics
+                  title: 业务数据直达判断
+                  text: 读取财务、供应链和生产等核心业务数据
+                - icon: security-privacy
+                  title: 组织权限全程护航
+                  text: 从读取信息到执行流程都遵循原有权限体系
+                - icon: ecosystem
+                  title: 专业能力持续扩展
+                  text: 覆盖财务分析、报销、合同、软件工程与文档创建
+
+      - title: 协作上下文与业务上下文形成双重壁垒
+        layout: wide
+        intent:
+          evidence_refs: [s14-title, s14-comparison]
+          implication: 双重上下文是金蝶云之家相对其他办公平台的差异化壁垒
+        source_refs: [s14-title, s14-comparison]
+        components:
+          - kind: comparison
+            source_refs: [s14-comparison]
+            data:
+              items:
+                - title: 其他办公平台
+                  text: 以消息、文档、流程和权限构成协作上下文，产出通用建议
+                - title: 金蝶云之家
+                  text: 同时连接协作上下文与业务上下文，基于真实业务数据形成判断
+
+  - title: 业务结果决定AI是否扩大部署
+    slides:
+      - title: 生产质检与门店运营已经产生可量化结果
+        layout: grid
+        intent:
+          evidence_refs: [s16-title, s16-metrics-1, s16-metrics-2]
+          implication: 生产质检与门店运营两个场景已经产生可量化的业务结果
+        source_refs: [s16-title, s16-metrics-1, s16-metrics-2]
+        components:
+          - kind: metrics
+            source_refs: [s16-metrics-1]
+            data:
+              items:
+                - value: 99.5%
+                  label: 东风康明斯AI连杆视觉质检准确率
+                - value: 不到1000元
+                  label: 东风康明斯全年算力费用
+          - kind: metrics
+            source_refs: [s16-metrics-2]
+            data:
+              items:
+                - value: 约5秒
+                  label: 名创优品商品信息识别速度
+                - value: 51倍
+                  label: 名创优品巡店效率提升
+
+      - title: AI数字分身把管理经验转化为持续运行的分析框架
+        layout: wide
+        intent:
+          evidence_refs: [s17-title, s17-process]
+          implication: 数字分身"天启"展示了AI沉淀管理经验并持续发现、解决问题的能力
+        source_refs: [s17-title, s17-process]
+        components:
+          - kind: process
+            source_refs: [s17-process]
+            data:
+              steps:
+                - title: 沉淀判断
+                  text: 圣农集团零售团队构建AI数字分身"天启"
+                - title: 发现异常
+                  text: 天启发现财务价格未及时维护，导致供应链无法开单
+                - title: 推动解决
+                  text: 自动拉相关人员进入群聊，问题处理后订单顺利开出
+
+      - title: 447份方案、174个场景、200余份案例呈现规模化创新
+        layout: wide
+        intent:
+          evidence_refs: [s18-title, s18-metrics]
+          implication: 三组数字共同说明AI创新已在客户侧规模化落地
+        source_refs: [s18-title, s18-metrics]
+        components:
+          - kind: metrics
+            source_refs: [s18-metrics]
+            data:
+              items:
+                - value: 447份
+                  label: 雅迪首届"龙虾大赛"AI解决方案
+                - value: 174个
+                  label: 赛力斯不到5个月孵化的一线AI场景
+                - value: 200余份
+                  label: 南京钢铁AI创新案例
+
+closing:
+  title: 谢谢
+
+source_trace:
+  - id: s04-title
+    field_path: sections[0].slides[0].title
+    field_pointer: /sections/0/slides/0/title
+    source_excerpt: 头部企业集中迁移，说明平台选择正在被重新评估
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 4}
+  - id: s04-chart
+    field_path: sections[0].slides[0].components[0].data.items
+    field_pointer: /sections/0/slides/0/components/0/data/items
+    source_excerpt: 2024年至今累计切换5家标杆企业；2026年第二季度新增5家企业启动迁移
+    transform: summarize
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 4}
+  - id: s04-cards
+    field_path: sections[0].slides[0].components[1].data.items
+    field_pointer: /sections/0/slides/0/components/1/data/items
+    source_excerpt: 古茗、认养一头牛、宇树科技、明月海藻、迈金科技等企业陆续启动平台迁移；伊芙丽、Insta360、好想来、珀莱雅、茉莉奶白等消费零售企业先后完成切换
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 4}
+
+  - id: s05-title
+    field_path: sections[0].slides[1].title
+    field_pointer: /sections/0/slides/1/title
+    source_excerpt: 新增客户超九成同步采购AI，选型开始反向评估平台
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 5}
+  - id: s05-metric
+    field_path: sections[0].slides[1].components[0].data.items
+    field_pointer: /sections/0/slides/1/components/0/data/items
+    source_excerpt: 超九成，2026年以来新增客户同步采购AI产品
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 5}
+  - id: s05-statement
+    field_path: sections[0].slides[1].components[1].data.text
+    field_pointer: /sections/0/slides/1/components/1/data/text
+    source_excerpt: 当AI落地能力成为采购前提，客户开始用它反向审视整套办公与业务平台是否配得上这套能力
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 5}
+
+  - id: s06-title
+    field_path: sections[0].slides[2].title
+    field_pointer: /sections/0/slides/2/title
+    source_excerpt: 企业数字化从组织在线、业务在线走向AI落地
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 6}
+  - id: s06-process
+    field_path: sections[0].slides[2].components[0].data.items
+    field_pointer: /sections/0/slides/2/components/0/data/items
+    source_excerpt: 组织在线与管理在线、业务在线、AI落地
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 6}
+
+  - id: s08-title
+    field_path: sections[1].slides[0].title
+    field_pointer: /sections/1/slides/0/title
+    source_excerpt: AI必须同时理解组织上下文、权限与工作流
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 8}
+  - id: s08-features
+    field_path: sections[1].slides[0].components[0].data.items
+    field_pointer: /sections/1/slides/0/components/0/data/items
+    source_excerpt: 组织上下文、业务上下文、权限与工作流三项能力说明
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 8}
+
+  - id: s09-title
+    field_path: sections[1].slides[1].title
+    field_pointer: /sections/1/slides/1/title
+    source_excerpt: 一体化平台与权限体系让Agent能够安全执行
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 9}
+  - id: s09-process
+    field_path: sections[1].slides[1].components[0].data.steps
+    field_pointer: /sections/1/slides/1/components/0/data/steps
+    source_excerpt: 理解、协同、执行三步流程
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 9}
+
+  - id: s10-title
+    field_path: sections[1].slides[2].title
+    field_pointer: /sections/1/slides/2/title
+    source_excerpt: 原生与开放双路径让Agent进入稳定工作环境
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 10}
+  - id: s10-comparison
+    field_path: sections[1].slides[2].components[0].data.items
+    field_pointer: /sections/1/slides/2/components/0/data/items
+    source_excerpt: 原生路径连接内部知识与业务数据；开放路径让外部Agent在授权范围内调用协作数据
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 10}
+
+  - id: s12-title
+    field_path: sections[2].slides[0].title
+    field_pointer: /sections/2/slides/0/title
+    source_excerpt: ERP业务数据让AI从通用问答走向经营判断
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 12}
+  - id: s12-cards
+    field_path: sections[2].slides[0].components[0].data.items
+    field_pointer: /sections/2/slides/0/components/0/data/items
+    source_excerpt: 财务数据、供应链数据、生产数据、人力数据四个维度说明
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 12}
+
+  - id: s13-title
+    field_path: sections[2].slides[1].title
+    field_pointer: /sections/2/slides/1/title
+    source_excerpt: 灵基把专业能力嵌入消息、文档、审批与会议
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 13}
+  - id: s13-features
+    field_path: sections[2].slides[1].components[0].data.items
+    field_pointer: /sections/2/slides/1/components/0/data/items
+    source_excerpt: 协作场景即AI场景、业务数据直达判断、组织权限全程护航、专业能力持续扩展
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 13}
+
+  - id: s14-title
+    field_path: sections[2].slides[2].title
+    field_pointer: /sections/2/slides/2/title
+    source_excerpt: 协作上下文与业务上下文形成双重壁垒
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 14}
+  - id: s14-comparison
+    field_path: sections[2].slides[2].components[0].data.items
+    field_pointer: /sections/2/slides/2/components/0/data/items
+    source_excerpt: 其他办公平台产出通用建议；金蝶云之家基于真实业务数据形成判断
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 14}
+
+  - id: s16-title
+    field_path: sections[3].slides[0].title
+    field_pointer: /sections/3/slides/0/title
+    source_excerpt: 生产质检与门店运营已经产生可量化结果
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 16}
+  - id: s16-metrics-1
+    field_path: sections[3].slides[0].components[0].data.items
+    field_pointer: /sections/3/slides/0/components/0/data/items
+    source_excerpt: 东风康明斯AI连杆视觉质检准确率99.5%，全年算力费用不到1000元
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 16}
+  - id: s16-metrics-2
+    field_path: sections[3].slides[0].components[1].data.items
+    field_pointer: /sections/3/slides/0/components/1/data/items
+    source_excerpt: 名创优品商品信息识别速度约5秒，巡店效率提升51倍
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 16}
+
+  - id: s17-title
+    field_path: sections[3].slides[1].title
+    field_pointer: /sections/3/slides/1/title
+    source_excerpt: AI数字分身把管理经验转化为持续运行的分析框架
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 17}
+  - id: s17-process
+    field_path: sections[3].slides[1].components[0].data.steps
+    field_pointer: /sections/3/slides/1/components/0/data/steps
+    source_excerpt: 沉淀判断、发现异常、推动解决三步流程，圣农集团数字分身"天启"案例
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 17}
+
+  - id: s18-title
+    field_path: sections[3].slides[2].title
+    field_pointer: /sections/3/slides/2/title
+    source_excerpt: 447份方案、174个场景、200余份案例呈现规模化创新
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 18}
+  - id: s18-metrics
+    field_path: sections[3].slides[2].components[0].data.items
+    field_pointer: /sections/3/slides/2/components/0/data/items
+    source_excerpt: 雅迪447份方案、赛力斯174个场景、南京钢铁200余份案例
+    transform: copy
+    verified: true
+    source_id: rendered-html-source
+    locator: {page: 18}

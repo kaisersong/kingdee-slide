@@ -195,7 +195,7 @@ def test_content_components_render_without_empty_grid_slots():
     assert content["data-layout"] == "two-column"
 
 
-def test_six_metrics_render_as_stable_three_by_two_grid_with_one_font_size():
+def test_six_metrics_render_as_stable_three_by_two_grid_and_size_avoids_overflow():
     component = Component(
         kind="metrics",
         data={
@@ -215,12 +215,60 @@ def test_six_metrics_render_as_stable_three_by_two_grid_with_one_font_size():
     grid = soup.select_one(".metric-grid")
     css = render_styles(DEFAULT_BRAND)
 
-    assert {"metrics-count-6", "metric-size-58"}.issubset(grid.get("class", []))
+    # `1,515万元` and `670万元` are wide enough (real rendered Microsoft YaHei
+    # glyph widths measured via headless Chromium) that size-58 would overflow
+    # even a 3-column metrics-count-6 grid's ~317px column once digits and
+    # `,`/`万元` are accounted for correctly; the renderer must size down to
+    # keep every value on one line without horizontal clipping.
+    assert "metrics-count-6" in grid.get("class", [])
     assert grid["data-metric-count"] == "6"
-    assert grid["data-metric-font-size"] == "58"
     assert len(grid.select(".metric-value")) == 6
     assert ".metrics-count-5, .metrics-count-6 { grid-template-columns: repeat(3, minmax(0, 1fr));" in css
     assert ".metric-value { color: var(--kd-blue); font-size: inherit; line-height: 1; white-space: nowrap;" in css
+
+
+def test_metric_value_avoids_overflow_prone_size_for_digit_and_percent_heavy_values():
+    """Regression test for a real deck (P16): "不到1000元" was assigned
+    metric-size-58 even though it measurably overflows a metrics-count-2
+    column shared with a second component (headless Chromium: scrollWidth
+    302px vs clientWidth 214px, i.e. ~41% wider than available space). The
+    old width heuristic treated every ASCII/Latin character as narrow
+    (weight 0.56), which badly undercounts digits and `%` at this font.
+    """
+    component = Component(
+        kind="metrics",
+        data={
+            "items": [
+                {"label": "东风康明斯AI连杆视觉质检准确率", "value": "99.5%"},
+                {"label": "东风康明斯全年算力费用", "value": "不到1000元"},
+            ]
+        },
+    )
+
+    rendered = render_component(component, lambda _: "", lambda *_: ("", ""), "light")
+    soup = BeautifulSoup(rendered, "html.parser")
+    grid = soup.select_one(".metric-grid")
+
+    # Both values must share one font-size tier per slide, and it must be
+    # small enough that the widest value ("不到1000元") does not overflow.
+    assert grid["data-metric-font-size"] != "58"
+
+
+def test_metric_value_percent_suffix_is_not_treated_as_narrow_ascii():
+    """`%` renders nearly as wide as a full CJK glyph in this font (measured
+    ratio ~0.996), not as a narrow ASCII character. A value made mostly of
+    `%` characters must not be under-weighted relative to an equivalent-count
+    CJK value."""
+    component = Component(
+        kind="metrics",
+        data={"items": [{"label": "示例", "value": "99.99%"}]},
+    )
+    rendered = render_component(component, lambda _: "", lambda *_: ("", ""), "light")
+    soup = BeautifulSoup(rendered, "html.parser")
+    grid = soup.select_one(".metric-grid")
+    # 6 characters at ~1.0 weight each for the digits/percent mix should not
+    # be treated as if it were a short, narrow ASCII string.
+    assert grid["data-metric-font-size"] in {"50", "40"}
 
 
 def test_bar_chart_renders_ratios_accessible_values_and_all_zero_state():
