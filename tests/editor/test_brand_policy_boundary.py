@@ -181,6 +181,42 @@ def test_editor_policy_input_has_literal_canonical_authority_golden(profile: str
         assert wire[owner]["source"]["digest"] == expected
 
 
+def test_direct_editor_policy_input_construction_recursively_freezes_owners():
+    EditorPolicyInput, build, _, _ = _api()
+    wire = build("kingdee-standard-v1").to_dict()
+    value = EditorPolicyInput(
+        version=wire["version"],
+        brand_profile=wire["brand_profile"],
+        brand_contract=wire["brand_contract"],
+        normative_page_rules=wire["normative_page_rules"],
+        media_rules=wire["media_rules"],
+        brand_asset_manifest=wire["brand_asset_manifest"],
+    )
+    before = value.to_dict()
+
+    wire["brand_contract"]["value"]["fontStack"].append("FORGED")
+    with pytest.raises((AttributeError, TypeError)):
+        value.brand_contract["value"]["fontStack"].append("FORGED")
+
+    assert value.to_dict() == before
+
+
+def test_direct_editor_policy_input_construction_rejects_forged_owner_source():
+    EditorPolicyInput, build, _, _ = _api()
+    wire = build("kingdee-standard-v1").to_dict()
+    wire["brand_contract"]["source"]["id"] = "forged-owner"
+
+    with pytest.raises(ContractError, match="brand_contract.*source|source.*brand_contract"):
+        EditorPolicyInput(
+            version=wire["version"],
+            brand_profile=wire["brand_profile"],
+            brand_contract=wire["brand_contract"],
+            normative_page_rules=wire["normative_page_rules"],
+            media_rules=wire["media_rules"],
+            brand_asset_manifest=wire["brand_asset_manifest"],
+        )
+
+
 @pytest.mark.parametrize("profile", PROFILES)
 def test_editor_policy_owner_sources_and_closed_values_are_exact(profile: str):
     _, build, _, _ = _api()
@@ -309,11 +345,20 @@ def test_editor_policy_resolution_ignores_cwd_environment_and_caller_paths(
     assert set(inspect.signature(build).parameters) == {"profile_id"}
 
 
-def test_editor_policy_rejects_unknown_profile():
+@pytest.mark.parametrize(
+    "profile",
+    [
+        "unknown-profile",
+        "",
+        "   ",
+        " kingdee-standard-v1 ",
+    ],
+)
+def test_editor_policy_rejects_any_nonliteral_registered_profile(profile: str):
     _, build, _, _ = _api()
 
-    with pytest.raises(ContractError, match="unknown brand profile"):
-        build("unknown-profile")
+    with pytest.raises(ContractError, match="profile|brand"):
+        build(profile)
 
 
 def test_editor_policy_rejects_symlinked_anchor_segment(
@@ -366,6 +411,40 @@ def test_frozenset_projection_uses_shared_utf16_order(
         "😀",
         "\uE000",
     ]
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("type_scale", MappingProxyType({"cover_min": True})),
+        ("colors", MappingProxyType({"blue": 123})),
+        ("font_stack", ("Arial", 123)),
+        ("allowed_components", MappingProxyType({"cover": ("x", "y")})),
+    ],
+)
+def test_brand_authority_projection_rejects_nonexact_owner_types(
+    field: str,
+    value: object,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    _, build, _, _ = _api()
+    original = contract_module.KINGDEE_STANDARD_V1
+    changed = replace(original, **{field: value})
+    monkeypatch.setattr(
+        contract_module,
+        "BRAND_PROFILES",
+        MappingProxyType(
+            {
+                changed.id: changed,
+                contract_module.GROUP_STANDARD_2024.id: (
+                    contract_module.GROUP_STANDARD_2024
+                ),
+            }
+        ),
+    )
+
+    with pytest.raises(ContractError, match="brand|contract|owner|type"):
+        build(changed.id)
 
 
 def test_owner_mutation_changes_canonical_authority_digest(

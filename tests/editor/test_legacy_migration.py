@@ -3,11 +3,15 @@ from __future__ import annotations
 import hashlib
 import importlib
 import json
+import os
+import subprocess
+import sys
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+import yaml
 from bs4 import BeautifulSoup
 
 from kingdee_slide.errors import ContractError
@@ -134,6 +138,24 @@ def _legacy_html(
         + closing_html
         + "</div></main></body></html>"
     )
+
+
+def test_legacy_migration_cli_help_succeeds_from_a_clean_process():
+    environment = dict(os.environ)
+    environment["PYTHONPATH"] = str(ROOT)
+    environment["PYTHONDONTWRITEBYTECODE"] = "1"
+
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/migrate_legacy_html.py"), "--help"],
+        cwd=ROOT,
+        env=environment,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "Migrate verified Kingdee legacy HTML" in result.stdout
 
 
 @pytest.mark.parametrize(
@@ -567,6 +589,25 @@ def test_meeting_migration_requires_equal_in_range_year_candidates():
 
 
 @pytest.mark.parametrize(
+    "cover",
+    [
+        _meeting_cover(year="2026", date="", title="2026年经营大会"),
+        _meeting_cover(year="2026", date="2026.07 · 深圳", title=""),
+    ],
+)
+def test_meeting_migration_rejects_any_present_empty_year_source_binding(
+    cover: str,
+):
+    result = migrate_legacy_html_text(
+        _legacy_html(scenario="meeting-report", cover=cover),
+        executed_at=NOW,
+    )
+
+    assert not result.ok
+    assert result.html is None
+
+
+@pytest.mark.parametrize(
     ("year", "date", "title"),
     [
         ("2025", "2026.07 · 深圳", "2026年经营大会"),
@@ -631,6 +672,62 @@ def test_classification_alias_equal_normalizes_and_conflict_is_zero_output():
     assert rejected.html is None
 
 
+def test_public_classification_with_empty_display_label_is_migratable():
+    html = _legacy_html(
+        v1=True,
+        editor_state="verified",
+        source_status="verified",
+    ).replace(
+        'data-classification="04-internal"',
+        'data-classification="public"',
+    ).replace(
+        '<span data-cover-field="classification">④ 内部公开 请勿外传</span>',
+        '<span data-cover-field="classification"></span>',
+    )
+
+    result = migrate_legacy_html_text(html, executed_at=NOW)
+
+    assert result.ok
+    assert result.html is not None
+    body = BeautifulSoup(result.html, "html.parser").body
+    assert body["data-classification"] == "public"
+    assert (
+        body.select_one('[data-cover-field="classification"]').get_text()
+        == ""
+    )
+
+
+def test_missing_cover_classification_binding_returns_closed_zero_output_failure():
+    html = _legacy_html().replace(
+        '<span data-cover-field="classification">④ 内部公开 请勿外传</span>',
+        "",
+    )
+
+    result = migrate_legacy_html_text(html, executed_at=NOW)
+
+    assert not result.ok
+    assert result.html is None
+    assert result.report
+    assert {
+        key
+        for item in result.report
+        for key in item
+    } <= {
+        "code",
+        "kind",
+        "field",
+        "selector",
+        "count",
+        "digest",
+        "copies",
+        "inputSha256",
+        "outputSha256",
+        "confirmationOption",
+        "confirmed",
+        "executedAt",
+    }
+
+
 def test_unknown_cover_or_closing_structure_fails_closed():
     unknown_cover = _legacy_html().replace(
         "</section>",
@@ -644,6 +741,68 @@ def test_unknown_cover_or_closing_structure_fails_closed():
 
     assert not migrate_legacy_html_text(unknown_cover, executed_at=NOW).ok
     assert not migrate_legacy_html_text(unknown_closing, executed_at=NOW).ok
+
+
+@pytest.mark.parametrize(
+    "unknown",
+    [
+        '<div data-source-ref="secret-source">SECRET</div>',
+        "<div>UNKNOWN</div>",
+    ],
+)
+def test_standard_closing_rejects_unknown_descendants_without_output(unknown: str):
+    html = _legacy_html().replace(
+        "</section></div></main>",
+        f"{unknown}</section></div></main>",
+    )
+
+    result = migrate_legacy_html_text(
+        html,
+        confirm_remove_standard_closing_content=True,
+        executed_at=NOW,
+    )
+
+    assert not result.ok
+    assert result.html is None
+
+
+def test_standard_closing_requires_title_authority_in_the_input():
+    closing = (
+        '<section class="slide closing" data-role="closing" data-notes="">'
+        '<img class="closing-wordmark" src="data:image/png;base64,AA==" alt="">'
+        "</section>"
+    )
+
+    result = migrate_legacy_html_text(
+        _legacy_html(closing=closing),
+        executed_at=NOW,
+    )
+
+    assert not result.ok
+    assert result.html is None
+
+
+@pytest.mark.parametrize(
+    "attributes",
+    [
+        'data-editor-state="validation-required"',
+        'data-kingdee-artifact="legacy"',
+        'data-kingdee-artifact-version="1"',
+        (
+            'data-kingdee-artifact="legacy" '
+            'data-kingdee-artifact-version="1"'
+        ),
+    ],
+)
+def test_v0_classifier_rejects_document_level_state_or_v1_markers_outside_body(
+    attributes: str,
+):
+    html = _legacy_html().replace(
+        '<main class="deck-viewport"',
+        f'<main {attributes} class="deck-viewport"',
+    )
+
+    assert classify_legacy_html(html) == "malformed-kingdee"
 
 
 def _meeting_raw(**meeting_overrides) -> dict[str, object]:
@@ -793,6 +952,25 @@ def test_standard_raw_closing_rejects_every_nonempty_field_before_planner(
         normalize_standard(raw)
 
 
+@pytest.mark.parametrize("identity_version", [None, 1])
+def test_standard_raw_metadata_year_is_rejected_before_normalization(
+    identity_version: int | None,
+):
+    raw = (
+        _complete_standard_input()
+        if identity_version is None
+        else yaml.safe_load(
+            (ROOT / "tests/fixtures/standard-identity-v1.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+    )
+    raw["metadata"]["year"] = 2026
+
+    with pytest.raises(ContractError, match="year|metadata"):
+        normalize_standard(raw)
+
+
 @pytest.mark.parametrize("profile", ["kingdee-standard-v1", "group-standard-2024"])
 def test_standard_closing_is_exact_template_for_both_profiles(profile: str):
     raw = _complete_standard_input()
@@ -828,6 +1006,20 @@ def test_standard_policy_is_model_aware_and_rejects_tampered_closing_copy():
         for slide in deck.slides
     )
     tampered = replace(deck, slides=slides)
+
+    report = STANDARD_SCENARIO.validate(model, tampered)
+
+    assert not report.ok
+    assert any("closing" in issue.code for issue in report.issues)
+
+
+def test_standard_policy_rejects_a_missing_template_closing():
+    model = normalize_standard(_complete_standard_input())
+    deck = plan_standard(model)
+    tampered = replace(
+        deck,
+        slides=tuple(slide for slide in deck.slides if slide.role != "closing"),
+    )
 
     report = STANDARD_SCENARIO.validate(model, tampered)
 
