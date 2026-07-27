@@ -60,7 +60,7 @@ def standard_input(section_count=2):
             "confidentiality": "内部资料",
         },
         "sections": sections[:section_count],
-        "closing": {"title": "谢谢", "subtitle": "共创 AI 原生管理新世界"},
+        "closing": {},
         "legal": False,
     }
 

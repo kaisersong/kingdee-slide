@@ -91,9 +91,7 @@ sections:
               - source-summary
             data:
               text: 行动七
-closing:
-  title: 谢谢
-  subtitle: 共创增长
+closing: {}
 legal: false
 source_trace:
   - id: source-summary

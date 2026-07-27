@@ -122,7 +122,7 @@ def _complete_standard_input(content_count: int = 1) -> dict[str, Any]:
             }
         ],
         "sections": [{"title": "判断依据", "slides": slides}],
-        "closing": {"title": "谢谢"},
+        "closing": {},
         "legal": False,
         "source_trace": traces,
     }

@@ -45,7 +45,7 @@ def standard_input(*, layout: str = "wide", components: list[dict] | None = None
                 ],
             }
         ],
-        "closing": {"title": "谢谢"},
+        "closing": {},
     }
 
 

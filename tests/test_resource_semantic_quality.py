@@ -82,7 +82,7 @@ def _complete_standard_payload() -> dict[str, Any]:
                 ],
             }
         ],
-        "closing": {"title": "谢谢"},
+        "closing": {},
         "legal": False,
         "source_trace": [
             {
@@ -479,7 +479,7 @@ def test_duplicate_standard_cover_identity_renders_once_and_warns(
     ] == ["金蝶云之家"]
 
 
-def test_saved_html_marks_source_status_as_edited_unvalidated(tmp_path: Path):
+def test_saved_html_downgrades_state_and_removes_formal_deck_hash(tmp_path: Path):
     source = tmp_path / "editable.html"
     source.write_text(_render_minimal_editable_deck(), encoding="utf-8")
 
@@ -500,4 +500,6 @@ def test_saved_html_marks_source_status_as_edited_unvalidated(tmp_path: Path):
         browser.close()
 
     saved_body = BeautifulSoup(saved_html, "html.parser").body
-    assert saved_body["data-source-trace-status"] == "edited-unvalidated"
+    assert saved_body["data-editor-state"] == "validation-required"
+    assert saved_body["data-source-trace-status"] == "unverified"
+    assert not saved_body.has_attr("data-deck-sha256")

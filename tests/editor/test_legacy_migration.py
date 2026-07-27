@@ -1,0 +1,836 @@
+from __future__ import annotations
+
+import hashlib
+import importlib
+import json
+from copy import deepcopy
+from dataclasses import replace
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+from bs4 import BeautifulSoup
+
+from kingdee_slide.errors import ContractError
+from kingdee_slide.renderer import html as renderer_html
+from kingdee_slide.scenarios.meeting_report import (
+    MEETING_REPORT_SCENARIO,
+    normalize_meeting,
+    plan_meeting,
+)
+from kingdee_slide.scenarios.standard import (
+    STANDARD_SCENARIO,
+    build_deck as build_standard,
+    normalize_standard,
+    plan_standard,
+)
+from kingdee_slide.scenarios.standard.policy import SOURCE_ISSUE_CODES
+from kingdee_slide.validation.ir import validate_deck_or_raise
+
+
+NOW = datetime(2026, 7, 27, 12, 34, 56, tzinfo=timezone.utc)
+ROOT = Path(__file__).resolve().parents[2]
+HEX_A = "a" * 64
+HEX_B = "b" * 64
+CLASSIFICATIONS = (
+    "01-top-secret",
+    "02-confidential",
+    "03-secret",
+    "04-internal",
+    "public",
+)
+
+
+def _migration_api():
+    try:
+        module = importlib.import_module("scripts.migrate_legacy_html")
+    except ModuleNotFoundError:
+        pytest.fail("legacy classifier/migrator API does not exist")
+    return (
+        module.classify_legacy_html,
+        module.migrate_legacy_file,
+        module.migrate_legacy_html_text,
+    )
+
+
+def classify_legacy_html(html: str) -> str:
+    classify, _, _ = _migration_api()
+    return classify(html)
+
+
+def migrate_legacy_file(*args, **kwargs):
+    _, migrate_file, _ = _migration_api()
+    return migrate_file(*args, **kwargs)
+
+
+def migrate_legacy_html_text(*args, **kwargs):
+    _, _, migrate_text = _migration_api()
+    return migrate_text(*args, **kwargs)
+
+
+def _legacy_html(
+    *,
+    scenario: str = "standard",
+    profile: str = "kingdee-standard-v1",
+    v1: bool = False,
+    editor_state: str | None = None,
+    source_status: str | None = None,
+    coverage: str = "complete",
+    assurance: str = "primary-source-verified",
+    deck_hash: str | None = HEX_A,
+    structure_hash: str | None = HEX_B,
+    body_extra: str = "",
+    cover: str | None = None,
+    closing: str | None = None,
+) -> str:
+    if source_status is None:
+        source_status = "verified" if v1 else (
+            "complete" if scenario == "standard" else "verified"
+        )
+    attrs = {
+        "data-preset": "Kingdee",
+        "data-scenario": scenario,
+        "data-deck-id": "legacy-deck",
+        "data-policy-version": "1",
+        "data-brand-contract": profile,
+        "data-classification": "04-internal",
+        "data-source-trace-status": source_status,
+        "data-source-trace-coverage": coverage,
+        "data-source-fact-assurance": assurance,
+    }
+    if v1:
+        attrs["data-kingdee-artifact"] = "legacy"
+        attrs["data-kingdee-artifact-version"] = "1"
+    if editor_state is not None:
+        attrs["data-editor-state"] = editor_state
+    if deck_hash is not None:
+        attrs["data-deck-sha256"] = deck_hash
+    if structure_hash is not None:
+        attrs["data-structure-sha256"] = structure_hash
+    rendered_attrs = " ".join(f'{key}="{value}"' for key, value in attrs.items())
+    cover_html = cover or (
+        '<section class="slide cover" data-role="cover" '
+        'data-slide-title="年度汇报" data-notes="">'
+        '<h1 data-cover-field="title">年度汇报</h1>'
+        '<span data-cover-field="classification">④ 内部公开 请勿外传</span>'
+        "</section>"
+    )
+    closing_html = closing or (
+        '<section class="slide closing" data-role="closing" '
+        'data-slide-title="谢谢" data-notes="">'
+        '<div class="closing-content">'
+        '<h2 class="closing-title">谢谢</h2>'
+        '<p class="closing-subtitle"></p>'
+        "</div>"
+        '<img class="closing-wordmark" src="data:image/png;base64,AA==" alt="">'
+        "</section>"
+    )
+    return (
+        "<!doctype html><html><body "
+        + rendered_attrs
+        + body_extra
+        + "><main class=\"deck-viewport\" "
+        'aria-label="Kingdee presentation"><div class="deck-stage">'
+        + cover_html
+        + closing_html
+        + "</div></main></body></html>"
+    )
+
+
+@pytest.mark.parametrize(
+    ("html", "expected"),
+    [
+        (
+            '<html><body><script id="kingdee-doc"></script></body></html>',
+            "structured-reserved",
+        ),
+        (
+            '<html><body><script type="application/kingdee-slide+json"></script>'
+            "</body></html>",
+            "structured-reserved",
+        ),
+        (
+            '<html><body><div id="kingdee-editor-root"></div></body></html>',
+            "structured-reserved",
+        ),
+        (
+            '<html><body><div data-kd-binding="slide.title"></div></body></html>',
+            "structured-reserved",
+        ),
+        (
+            '<html><body data-integrity-hash="sha256:x"></body></html>',
+            "structured-reserved",
+        ),
+        (
+            _legacy_html(
+                v1=True,
+                editor_state="verified",
+                source_status="verified",
+            ),
+            "legacy-v1-verified",
+        ),
+        (
+            _legacy_html(
+                v1=True,
+                editor_state="validation-required",
+                source_status="unverified",
+                assurance="unverified",
+                deck_hash=None,
+            ),
+            "legacy-v1-recognized-ineligible",
+        ),
+        (
+            _legacy_html(
+                v1=True,
+                editor_state="edited-unvalidated",
+                source_status="unverified",
+                coverage="complete",
+                assurance="rendered-source",
+                deck_hash=None,
+            ),
+            "legacy-v1-recognized-ineligible",
+        ),
+        (
+            _legacy_html(
+                v1=True,
+                editor_state="integrity-error",
+                source_status="unverified",
+                coverage="partial",
+                assurance="primary-source-verified",
+                deck_hash=None,
+            ),
+            "legacy-v1-recognized-ineligible",
+        ),
+        (_legacy_html(), "legacy-v0-compatible"),
+        (
+            "<html><body data-editor-state=\"validation-required\">"
+            "<main>ordinary</main></body></html>",
+            "ordinary",
+        ),
+    ],
+)
+def test_classifier_returns_closed_mutually_exclusive_kind(html: str, expected: str):
+    assert classify_legacy_html(html) == expected
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        _legacy_html(v1=True, editor_state="verified", source_status="verified", deck_hash=None),
+        _legacy_html(
+            v1=True,
+            editor_state="validation-required",
+            source_status="verified",
+            deck_hash=None,
+        ),
+        _legacy_html(
+            v1=True,
+            editor_state="verified",
+            source_status="unverified",
+            deck_hash=None,
+        ),
+        _legacy_html(
+            v1=True,
+            editor_state="integrity-error",
+            source_status="missing",
+            deck_hash=None,
+        ),
+        _legacy_html(
+            v1=True,
+            editor_state="validation-required",
+            source_status="unverified",
+            assurance="unverified",
+            deck_hash=HEX_A,
+        ),
+        _legacy_html(
+            v1=True,
+            editor_state="unknown",
+            source_status="unverified",
+            deck_hash=None,
+        ),
+        _legacy_html(v1=True, editor_state="verified", structure_hash="A" * 64),
+        _legacy_html(v1=True, editor_state="verified").replace(
+            ' data-kingdee-artifact-version="1"', ""
+        ),
+        _legacy_html().replace(' data-deck-id="legacy-deck"', ""),
+        _legacy_html().replace(' data-structure-sha256="' + HEX_B + '"', ""),
+    ],
+)
+def test_classifier_rejects_mixed_partial_or_noncanonical_kingdee_state(html: str):
+    assert classify_legacy_html(html) == "malformed-kingdee"
+
+
+def test_v1_candidate_never_falls_back_to_v0_or_ordinary():
+    html = _legacy_html().replace(
+        ' data-preset="Kingdee"',
+        ' data-preset="Kingdee" data-kingdee-artifact="legacy"',
+    )
+
+    assert classify_legacy_html(html) == "malformed-kingdee"
+
+
+def test_source_eligibility_issue_set_is_single_authoritative_closed_union():
+    expected_meeting_general = {
+        "meeting_source_trace_type",
+        "meeting_source_trace_missing",
+        "meeting_source_trace_entry",
+        "meeting_source_trace_duplicate",
+        "meeting_source_trace_invalid",
+        "meeting_source_trace_uncovered",
+        "source_trace_missing",
+        "source_missing",
+        "source_unverified",
+    }
+
+    actual = getattr(
+        renderer_html,
+        "LEGACY_SOURCE_ELIGIBILITY_ISSUE_CODES",
+        None,
+    )
+    assert actual is not None, "authoritative source eligibility set is missing"
+    assert actual == (
+        SOURCE_ISSUE_CODES | expected_meeting_general
+    )
+
+
+def _complete_standard_input() -> dict[str, object]:
+    return {
+        "metadata": {
+            "deck_id": "verified-standard",
+            "title": "完整来源",
+            "brand_profile": "kingdee-standard-v1",
+        },
+        "presentation_contract": {
+            "audience": "管理团队",
+            "objective": "形成决策",
+            "decision_or_action": "批准方案",
+            "duration_minutes": 5,
+            "target_slides": 4,
+            "long_deck_reason": "",
+        },
+        "source_registry": [
+            {
+                "id": "source-document",
+                "kind": "rendered-source",
+                "file_name": "source.html",
+                "sha256": HEX_A,
+                "assurance": "rendered-source",
+            }
+        ],
+        "sections": [
+            {
+                "title": "结论",
+                "slides": [
+                    {
+                        "title": "来源完整",
+                        "intent": {
+                            "evidence_refs": ["trace-title", "trace-body"],
+                            "implication": "可以形成判断",
+                        },
+                        "source_refs": ["trace-title", "trace-body"],
+                        "components": [
+                            {
+                                "kind": "statement",
+                                "data": {"text": "正文来源完整"},
+                                "source_refs": ["trace-body"],
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+        "closing": {},
+        "legal": False,
+        "source_trace": [
+            {
+                "id": "trace-title",
+                "field_path": "sections[0].slides[0].title",
+                "field_pointer": "/sections/0/slides/0/title",
+                "source_excerpt": "来源完整",
+                "transform": "copy",
+                "verified": True,
+                "missing": False,
+                "source_id": "source-document",
+                "locator": {"page": 1},
+            },
+            {
+                "id": "trace-body",
+                "field_path": "sections[0].slides[0].components[0].data.text",
+                "field_pointer": "/sections/0/slides/0/components/0/data/text",
+                "source_excerpt": "正文来源完整",
+                "transform": "copy",
+                "verified": True,
+                "missing": False,
+                "source_id": "source-document",
+                "locator": {"page": 1},
+            },
+        ],
+    }
+
+
+def test_renderer_marks_only_fully_source_verified_legacy_v1_as_verified():
+    deck = build_standard(_complete_standard_input())
+    validated = validate_deck_or_raise(deck, scenario=STANDARD_SCENARIO)
+    body = BeautifulSoup(renderer_html.render_deck(validated), "html.parser").body
+
+    assert body["data-kingdee-artifact"] == "legacy"
+    assert body["data-kingdee-artifact-version"] == "1"
+    assert body["data-editor-state"] == "verified"
+    assert body["data-source-trace-status"] == "verified"
+    assert body["data-deck-sha256"] == validated.digest
+    assert len(body["data-structure-sha256"]) == 64
+    assert classify_legacy_html(str(body.parent)) == "legacy-v1-verified"
+
+
+def test_renderer_marks_relaxed_source_output_ineligible_without_deck_hash():
+    raw = _complete_standard_input()
+    raw["source_registry"][0]["assurance"] = "unverified"
+    deck = build_standard(raw)
+    validated = validate_deck_or_raise(deck, scenario=STANDARD_SCENARIO)
+    body = BeautifulSoup(renderer_html.render_deck(validated), "html.parser").body
+
+    assert body["data-editor-state"] == "validation-required"
+    assert body["data-source-trace-status"] == "unverified"
+    assert not body.has_attr("data-deck-sha256")
+    assert len(body["data-structure-sha256"]) == 64
+    assert classify_legacy_html(str(body.parent)) == (
+        "legacy-v1-recognized-ineligible"
+    )
+
+
+def test_standard_closing_preview_is_digest_only_and_zero_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    sentinel = "SENSITIVE-CLOSING-7f0b3351"
+    closing = (
+        '<section class="slide closing" data-role="closing" '
+        f'data-slide-title="{sentinel}" data-notes="{sentinel}-notes">'
+        '<div class="closing-content">'
+        f'<h2 class="closing-title">{sentinel}</h2>'
+        f'<p class="closing-subtitle">{sentinel}-subtitle</p>'
+        "</div>"
+        '<img class="closing-wordmark" src="data:image/png;base64,AA==" alt="">'
+        "</section>"
+    )
+    html = _legacy_html(closing=closing)
+    output = tmp_path / "output.html"
+    output.write_text("keep-existing", encoding="utf-8")
+    before_bytes = output.read_bytes()
+    before_mtime = output.stat().st_mtime_ns
+
+    result = migrate_legacy_file(
+        tmp_path / "input.html",
+        output,
+        html=html,
+        confirm_remove_standard_closing_content=False,
+        executed_at=NOW,
+    )
+    captured = capsys.readouterr()
+    serialized = (
+        repr(result)
+        + json.dumps(result.report, ensure_ascii=False, sort_keys=True)
+        + captured.out
+        + captured.err
+    )
+
+    assert not result.ok
+    assert result.html is None
+    assert sentinel not in serialized
+    assert output.read_bytes() == before_bytes
+    assert output.stat().st_mtime_ns == before_mtime
+    assert {
+        key
+        for item in result.report
+        for key in item
+    } <= {
+        "code",
+        "kind",
+        "field",
+        "selector",
+        "count",
+        "digest",
+        "copies",
+        "inputSha256",
+        "outputSha256",
+        "confirmationOption",
+        "confirmed",
+        "executedAt",
+    }
+    title = next(item for item in result.report if item.get("field") == "title")
+    assert title["digest"] == "sha256:" + hashlib.sha256(
+        sentinel.encode("utf-8")
+    ).hexdigest()
+
+
+def test_confirmed_standard_closing_migration_removes_copy_and_never_upgrades():
+    sentinel = "SENSITIVE-CLOSING-d39c83a2"
+    closing = (
+        '<section class="slide closing" data-role="closing" '
+        f'data-slide-title="{sentinel}" data-notes="">'
+        '<div class="closing-content">'
+        f'<h2 class="closing-title">{sentinel}</h2>'
+        '<p class="closing-subtitle"></p>'
+        "</div>"
+        '<img class="closing-wordmark" src="data:image/png;base64,AA==" alt="">'
+        "</section>"
+    )
+
+    result = migrate_legacy_html_text(
+        _legacy_html(closing=closing),
+        confirm_remove_standard_closing_content=True,
+        executed_at=NOW,
+    )
+
+    assert result.ok
+    assert result.html is not None
+    assert sentinel not in result.html
+    body = BeautifulSoup(result.html, "html.parser").body
+    assert body["data-kingdee-artifact"] == "legacy"
+    assert body["data-kingdee-artifact-version"] == "1"
+    assert body["data-editor-state"] == "validation-required"
+    assert body["data-source-trace-status"] == "unverified"
+    assert not body.has_attr("data-deck-sha256")
+    assert body["data-structure-sha256"] == HEX_B
+    assert classify_legacy_html(result.html) == "legacy-v1-recognized-ineligible"
+
+
+@pytest.mark.parametrize(
+    ("profile", "closing"),
+    [
+        (
+            "kingdee-standard-v1",
+            '<section class="slide closing" data-role="closing" '
+            'data-slide-title="谢谢" data-notes="">'
+            '<div class="closing-content"><h2 class="closing-title">谢谢</h2>'
+            '<p class="closing-subtitle"></p></div>'
+            '<img class="closing-wordmark" src="data:image/png;base64,AA==" alt="">'
+            "</section>",
+        ),
+        (
+            "group-standard-2024",
+            '<section class="slide closing" data-role="closing" '
+            'data-slide-title="谢谢" data-notes="" role="img" aria-label="致谢页">'
+            '<img class="closing-wordmark" src="data:image/png;base64,AA==" alt="">'
+            "</section>",
+        ),
+    ],
+)
+def test_current_pre_v1_closing_structures_are_migratable(
+    profile: str, closing: str
+):
+    result = migrate_legacy_html_text(
+        _legacy_html(profile=profile, closing=closing),
+        confirm_remove_standard_closing_content=False,
+        executed_at=NOW,
+    )
+
+    assert result.ok
+    assert result.html is not None
+    assert classify_legacy_html(result.html) == "legacy-v1-recognized-ineligible"
+
+
+def _meeting_cover(*, year: str, date: str, title: str) -> str:
+    return (
+        '<section class="slide cover" data-role="cover" '
+        f'data-slide-title="{title}" data-notes="">'
+        f'<div data-cover-field="year">{year}</div>'
+        f'<p data-cover-field="date_location">{date}</p>'
+        f'<h1 data-cover-field="title">{title}</h1>'
+        '<span data-cover-field="classification">④ 内部公开 请勿外传</span>'
+        "</section>"
+    )
+
+
+def test_meeting_migration_requires_equal_in_range_year_candidates():
+    result = migrate_legacy_html_text(
+        _legacy_html(
+            scenario="meeting-report",
+            cover=_meeting_cover(
+                year="2026",
+                date="2026.07 · 深圳",
+                title="2026年经营大会",
+            ),
+        ),
+        executed_at=NOW,
+    )
+
+    assert result.ok
+    assert result.html is not None
+    cover = BeautifulSoup(result.html, "html.parser").select_one(
+        '[data-role="cover"]'
+    )
+    assert cover.select_one('[data-cover-field="year"]').get_text(strip=True) == (
+        "2026"
+    )
+    assert cover.select_one('[data-cover-field="title"]').get_text(strip=True) == (
+        "经营大会"
+    )
+
+
+@pytest.mark.parametrize(
+    ("year", "date", "title"),
+    [
+        ("2025", "2026.07 · 深圳", "2026年经营大会"),
+        ("1899", "1899.07 · 深圳", "1899年经营大会"),
+        ("2100", "2100.07 · 深圳", "2100年经营大会"),
+        ("9999", "9999.07 · 深圳", "9999年经营大会"),
+        ("2026", "2026.07 · 深圳", "20年回顾"),
+    ],
+)
+def test_meeting_migration_rejects_conflicting_out_of_range_or_ambiguous_year(
+    year: str, date: str, title: str
+):
+    result = migrate_legacy_html_text(
+        _legacy_html(
+            scenario="meeting-report",
+            cover=_meeting_cover(year=year, date=date, title=title),
+        ),
+        executed_at=NOW,
+    )
+
+    assert not result.ok
+    assert result.html is None
+
+
+def test_standard_migration_rejects_year_binding():
+    cover = (
+        '<section class="slide cover" data-role="cover" '
+        'data-slide-title="年度汇报" data-notes="">'
+        '<div data-cover-field="year">2026</div>'
+        '<h1 data-cover-field="title">年度汇报</h1>'
+        '<span data-cover-field="classification">④ 内部公开 请勿外传</span>'
+        "</section>"
+    )
+
+    result = migrate_legacy_html_text(
+        _legacy_html(cover=cover),
+        executed_at=NOW,
+    )
+
+    assert not result.ok
+    assert result.html is None
+
+
+def test_classification_alias_equal_normalizes_and_conflict_is_zero_output():
+    equal = _legacy_html().replace(
+        '<span data-cover-field="classification">④ 内部公开 请勿外传</span>',
+        '<span data-cover-field="classification">④ 内部公开 请勿外传</span>'
+        '<span data-cover-field="confidentiality">内部资料</span>',
+    )
+    conflict = equal.replace("内部资料", "公开")
+
+    migrated = migrate_legacy_html_text(equal, executed_at=NOW)
+    rejected = migrate_legacy_html_text(conflict, executed_at=NOW)
+
+    assert migrated.ok
+    cover = BeautifulSoup(migrated.html, "html.parser").select_one(
+        '[data-role="cover"]'
+    )
+    assert len(cover.select('[data-cover-field="classification"]')) == 1
+    assert not cover.select('[data-cover-field="confidentiality"]')
+    assert not rejected.ok
+    assert rejected.html is None
+
+
+def test_unknown_cover_or_closing_structure_fails_closed():
+    unknown_cover = _legacy_html().replace(
+        "</section>",
+        '<span data-cover-field="unknown">x</span></section>',
+        1,
+    )
+    unknown_closing = _legacy_html().replace(
+        "</section></div></main>",
+        '<div class="closing-extra">x</div></section></div></main>',
+    )
+
+    assert not migrate_legacy_html_text(unknown_cover, executed_at=NOW).ok
+    assert not migrate_legacy_html_text(unknown_closing, executed_at=NOW).ok
+
+
+def _meeting_raw(**meeting_overrides) -> dict[str, object]:
+    meeting = {
+        "title": "经营大会",
+        "subtitle": "经营复盘",
+        "group": "第一组",
+    }
+
+
+def test_registered_schemas_close_meeting_year_and_standard_closing():
+    meeting_schema = json.loads(
+        (
+            ROOT / "kingdee_slide/scenarios/meeting_report/schema.json"
+        ).read_text(encoding="utf-8")
+    )
+    standard_schema = json.loads(
+        (
+            ROOT / "kingdee_slide/scenarios/standard/schema.json"
+        ).read_text(encoding="utf-8")
+    )
+
+    assert meeting_schema["properties"]["meeting"]["properties"]["year"] == {
+        "type": "integer",
+        "minimum": 1900,
+        "maximum": 2099,
+    }
+    assert standard_schema["properties"]["closing"] == {
+        "type": "object",
+        "maxProperties": 0,
+        "additionalProperties": False,
+    }
+    meeting.update(meeting_overrides)
+    return {
+        "meeting": meeting,
+        "topics": [
+            {
+                "title": "议题一",
+                "question": "如何推进增长？",
+                "recommendations": ["聚焦客户价值"],
+            }
+        ],
+    }
+
+
+@pytest.mark.parametrize("year", [1900, 2099])
+def test_meeting_year_accepts_exact_integer_boundaries(year: int):
+    model = normalize_meeting(_meeting_raw(year=year))
+
+    assert model.metadata["year"] == year
+    assert model.meeting.title == "经营大会"
+
+
+@pytest.mark.parametrize("year", [True, 1899, 2100, 2026.0, "2026"])
+def test_meeting_year_rejects_bool_range_float_and_string(year):
+    with pytest.raises(ContractError, match=r"meeting\.year|year"):
+        normalize_meeting(_meeting_raw(year=year))
+
+
+def test_explicit_meeting_year_strips_only_equal_literal_title_prefix():
+    model = normalize_meeting(_meeting_raw(year=2026, title="2026年经营大会"))
+
+    assert model.metadata["year"] == 2026
+    assert model.meeting.title == "经营大会"
+
+    with pytest.raises(ContractError, match="year"):
+        normalize_meeting(_meeting_raw(year=2025, title="2026年经营大会"))
+
+
+@pytest.mark.parametrize(
+    "title",
+    ["2026年度大会", "2026大会", "2026--大会", "20年回顾"],
+)
+def test_meeting_year_like_malformed_title_fails_closed(title: str):
+    with pytest.raises(ContractError, match="year|title"):
+        normalize_meeting(_meeting_raw(year=2026, title=title))
+
+
+def test_missing_meeting_year_never_infers_or_strips_title():
+    model = normalize_meeting(_meeting_raw(title="2026年经营大会"))
+
+    assert model.metadata["year"] is None
+    assert model.meeting.title == "2026年经营大会"
+
+
+def test_generated_meeting_cover_uses_explicit_year_and_canonical_classification():
+    model = normalize_meeting(_meeting_raw(year=2026, title="2026年经营大会"))
+    deck = plan_meeting(model)
+    validated = validate_deck_or_raise(deck, scenario=MEETING_REPORT_SCENARIO)
+    cover = BeautifulSoup(
+        renderer_html.render_deck(validated), "html.parser"
+    ).select_one('[data-role="cover"]')
+
+    assert cover.select_one('[data-cover-field="year"]').get_text(strip=True) == (
+        "2026"
+    )
+    assert cover.select_one('[data-cover-field="title"]').get_text(strip=True) == (
+        "经营大会"
+    )
+    assert len(cover.select('[data-cover-field="classification"]')) == 1
+    assert not cover.select('[data-cover-field="confidentiality"]')
+
+
+def test_identity_v1_dual_classification_is_rejected_even_when_equal():
+    raw = json.loads(
+        (
+            Path(__file__).resolve().parents[2]
+            / "tests/fixtures/meeting-identity-v1.json"
+        ).read_text(encoding="utf-8")
+    )
+    raw["meeting"]["classification"] = "04-internal"
+    raw["meeting"]["confidentiality"] = "内部资料"
+
+    with pytest.raises(ContractError, match="classification|confidentiality"):
+        normalize_meeting(raw)
+
+
+def test_identity_absent_equal_classification_alias_normalizes_to_canonical():
+    model = normalize_meeting(
+        _meeting_raw(
+            classification="04-internal",
+            confidentiality="内部资料",
+        )
+    )
+
+    assert model.metadata["classification"] == "04-internal"
+    assert model.metadata["_classification_source"] == "explicit"
+    assert "confidentiality" not in model.metadata
+
+
+@pytest.mark.parametrize(
+    "closing",
+    [
+        {"title": "谢谢"},
+        {"subtitle": "共创未来"},
+        {"notes": "speaker only"},
+        {"source_refs": ["trace-1"]},
+    ],
+)
+def test_standard_raw_closing_rejects_every_nonempty_field_before_planner(
+    closing: dict[str, object],
+):
+    raw = _complete_standard_input()
+    raw["closing"] = closing
+
+    with pytest.raises(ContractError, match="closing"):
+        normalize_standard(raw)
+
+
+@pytest.mark.parametrize("profile", ["kingdee-standard-v1", "group-standard-2024"])
+def test_standard_closing_is_exact_template_for_both_profiles(profile: str):
+    raw = _complete_standard_input()
+    raw["metadata"]["brand_profile"] = profile
+    model = normalize_standard(raw)
+    deck = plan_standard(model)
+    closing = next(slide for slide in deck.slides if slide.role == "closing")
+
+    assert model.closing == {}
+    assert closing.title == "谢谢"
+    assert closing.subtitle == ""
+    assert closing.notes == ""
+    assert closing.source_refs == ()
+    assert closing.components == ()
+    assert closing.layout == ""
+
+    validated = validate_deck_or_raise(deck, scenario=STANDARD_SCENARIO)
+    closing_dom = BeautifulSoup(
+        renderer_html.render_deck(validated), "html.parser"
+    ).select_one('[data-role="closing"]')
+    assert not closing_dom.select(
+        ".closing-content, .closing-title, .closing-subtitle"
+    )
+
+
+def test_standard_policy_is_model_aware_and_rejects_tampered_closing_copy():
+    model = normalize_standard(_complete_standard_input())
+    deck = plan_standard(model)
+    slides = tuple(
+        replace(slide, subtitle="forged")
+        if slide.role == "closing"
+        else slide
+        for slide in deck.slides
+    )
+    tampered = replace(deck, slides=slides)
+
+    report = STANDARD_SCENARIO.validate(model, tampered)
+
+    assert not report.ok
+    assert any("closing" in issue.code for issue in report.issues)

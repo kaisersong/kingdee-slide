@@ -54,7 +54,7 @@ def standard_input() -> dict:
                 ],
             }
         ],
-        "closing": {"title": "谢谢"},
+        "closing": {},
     }
 
 

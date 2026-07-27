@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 
 import pytest
-from bs4 import BeautifulSoup
 from playwright.sync_api import sync_playwright
 
 from kingdee_slide.delivery import _validate_report_payload
@@ -99,7 +98,7 @@ def _browser_payload(
     }
 
 
-def test_group_standard_closing_notes_are_preserved_but_not_visible(
+def test_group_standard_closing_notes_are_rejected_before_render(
     tmp_path: Path,
 ) -> None:
     note = "综合结论只进入演讲备注，不挤占致谢页。"
@@ -117,17 +116,13 @@ def test_group_standard_closing_notes_are_preserved_but_not_visible(
         browser_runner=lambda _: ValidationReport(),
     )
 
-    assert result.ok, result.report.to_dict()
-    closing = BeautifulSoup(
-        output.read_text(encoding="utf-8"), "html.parser"
-    ).select_one('[data-role="closing"]')
-    assert closing is not None
-    assert closing.get("data-notes") == note
-    assert note not in closing.get_text(" ", strip=True)
+    assert not result.ok
+    assert not output.exists()
+    assert any("closing" in issue.message for issue in result.report.issues)
 
 
 def test_strict_standard_rejects_opaque_automatic_split() -> None:
-    raw = _standard_input(closing={"title": "谢谢"})
+    raw = _standard_input(closing={})
     slide = raw["sections"][0]["slides"][0]  # type: ignore[index]
     slide["components"] = [  # type: ignore[index]
         {

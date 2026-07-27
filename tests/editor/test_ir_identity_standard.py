@@ -1258,7 +1258,7 @@ def _strict_collection_input(kind: str) -> dict:
                 ],
             }
         ],
-        "closing": {"title": "谢谢"},
+        "closing": {},
         "legal": False,
         "source_trace": [
             {

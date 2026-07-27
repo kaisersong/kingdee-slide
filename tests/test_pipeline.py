@@ -57,7 +57,7 @@ def write_standard_input(path: Path) -> None:
                         ],
                     },
                 ],
-                "closing": {"title": "谢谢"},
+                "closing": {},
             },
             allow_unicode=True,
             sort_keys=False,

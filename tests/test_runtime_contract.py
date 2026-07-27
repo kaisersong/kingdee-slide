@@ -136,3 +136,21 @@ def test_every_slide_has_notes_and_stable_dimensions():
     css = soup.select_one("style").get_text()
     assert "width: 1280px" in css
     assert "height: 720px" in css
+
+
+def test_legacy_save_is_one_way_degradation_and_removes_formal_deck_hash():
+    script = BeautifulSoup(rendered_html(), "html.parser").script.get_text()
+
+    assert "clonedBody.dataset.editorState = 'validation-required';" in script
+    assert "clonedBody.dataset.sourceTraceStatus = 'unverified';" in script
+    assert "clonedBody.removeAttribute('data-deck-sha256');" in script
+    assert "data-source-trace-status', 'edited-unvalidated'" not in script
+
+
+def test_generated_legacy_cover_uses_only_canonical_classification_binding():
+    cover = BeautifulSoup(rendered_html(), "html.parser").select_one(
+        '[data-role="cover"]'
+    )
+
+    assert len(cover.select('[data-cover-field="classification"]')) == 1
+    assert not cover.select('[data-cover-field="confidentiality"]')

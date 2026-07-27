@@ -71,7 +71,7 @@ def _write_input(path: Path, component: dict[str, object]) -> None:
                         ],
                     }
                 ],
-                "closing": {"title": "谢谢"},
+                "closing": {},
             },
             allow_unicode=True,
             sort_keys=False,
