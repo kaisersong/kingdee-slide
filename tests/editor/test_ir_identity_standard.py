@@ -362,6 +362,29 @@ def test_standard_policy_rejects_structured_envelope_capability_residue(
             )
 
 
+@pytest.mark.parametrize("boundary", ["scenario", "validated-deck"])
+def test_standard_policy_rejects_structured_capability_and_envelope_deletion(
+    boundary,
+):
+    model = normalize_standard(identity_input())
+    deck = plan_standard(model)
+    object.__setattr__(deck, "identity_version", None)
+    object.__setattr__(deck, "fragment_partitions", None)
+
+    with pytest.raises(
+        ContractError,
+        match="structured standard model requires identity_version=1 deck",
+    ):
+        if boundary == "scenario":
+            STANDARD_SCENARIO.validate(model, deck)
+        else:
+            validate_deck_or_raise(
+                deck,
+                scenario=STANDARD_SCENARIO,
+                model=model,
+            )
+
+
 def test_comparison_left_right_normalizes_and_builds_as_multi_component_family():
     raw = comparison_input()
 

@@ -5,6 +5,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from kingdee_slide.errors import ContractError
 from kingdee_slide.ir import KingdeeDeck, validate_structured_identity
 from kingdee_slide.source_registry import (
     is_safe_relative_source_file_name,
@@ -705,6 +706,19 @@ def validate_standard(
     model: StandardModel | None,
     deck: KingdeeDeck,
 ) -> ValidationReport:
+    if (
+        model is not None
+        and type(model.identity_version) is int
+        and model.identity_version == 1
+        and (
+            type(deck.identity_version) is not int
+            or deck.identity_version != 1
+            or deck.fragment_partitions is None
+        )
+    ):
+        raise ContractError(
+            "structured standard model requires identity_version=1 deck"
+        )
     if deck.identity_version is not None or deck.fragment_partitions is not None:
         validate_structured_identity(deck)
     issues: list[Issue] = []
