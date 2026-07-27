@@ -103,6 +103,33 @@ def test_phase1a_component_fields_are_driven_by_registry(
         )
 
 
+def test_phase1a_registry_rejects_duplicate_nested_json_key(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    bindings = importlib.import_module("kingdee_slide.editor.bindings")
+    registry = json.loads(PHASE1A_REGISTRY.read_text(encoding="utf-8"))
+    candidate = tmp_path / "registry.json"
+    _write_registry(candidate, registry)
+    raw = candidate.read_text(encoding="utf-8")
+    candidate.write_text(
+        raw.replace(
+            '"fields": ["text"]',
+            '"fields": ["emphasis"], "fields": ["text"]',
+            1,
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(bindings, "_PHASE1A_REGISTRY", candidate)
+    doc, _html, _soup = _doc_and_html(_validated_standard)
+
+    with pytest.raises(ContractError):
+        bindings.phase1a_bindings_for_doc(
+            doc,
+            resolve_editor_policy(doc),
+        )
+
+
 def test_standard_cover_metadata_bindings_follow_renderer_business_order():
     bindings = importlib.import_module("kingdee_slide.editor.bindings")
     doc, _html, soup = _doc_and_html(_validated_standard)
