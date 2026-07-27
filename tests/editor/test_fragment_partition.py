@@ -124,6 +124,73 @@ def _records(projection):
     )
 
 
+def _layout_retry_record(
+    source_record,
+    *,
+    round_number: int,
+    parent_signature_digest: str,
+    base_slide_id: str | None = None,
+):
+    api = _fragmentation()
+    policy = api.load_fragmentation_policy()
+    slide_id = base_slide_id or source_record.base_slide_id
+    operations = (
+        ("retry-slide",)
+        if source_record.family_kind == "multi-component"
+        else ("retry-slide", "retry-component")
+    )
+    signature = api.fragment_partition_signature(
+        policy_digest=policy.policy_ref.digest,
+        stage="layout-retry",
+        family_kind=source_record.family_kind,
+        base_slide_id=slide_id,
+        base_component_id=source_record.base_component_id,
+        operations=operations,
+        round_number=round_number,
+        parent_signature_digest=parent_signature_digest,
+        partitions=source_record.partitions,
+    )
+    fragments = api.allocate_fragment_ordinals(
+        policy_digest=policy.policy_ref.digest,
+        stage="layout-retry",
+        family_kind=source_record.family_kind,
+        base_slide_id=slide_id,
+        base_component_id=source_record.base_component_id,
+        operations=operations,
+        round_number=round_number,
+        parent_signature_digest=parent_signature_digest,
+        partitions=source_record.partitions,
+        signature_digest=signature,
+    )
+    return api.FragmentPartitionRecord(
+        stage="layout-retry",
+        family_kind=source_record.family_kind,
+        base_slide_id=slide_id,
+        base_component_id=source_record.base_component_id,
+        operations=operations,
+        round_number=round_number,
+        parent_signature_digest=parent_signature_digest,
+        input_member_ids=source_record.input_member_ids,
+        partitions=source_record.partitions,
+        fragments=fragments,
+        signature_digest=signature,
+    )
+
+
+def _canonical_records(*records):
+    return tuple(
+        sorted(
+            records,
+            key=lambda record: (
+                record.stage,
+                record.base_slide_id,
+                record.base_component_id or "",
+                record.round_number or 0,
+            ),
+        )
+    )
+
+
 def test_fragmentation_policy_literal_bytes_and_typed_authority_are_exact():
     api = _fragmentation()
     raw = importlib.resources.files("kingdee_slide").joinpath(
@@ -359,6 +426,149 @@ def test_fragment_partitions_ir_wire_rejects_alias_unknown_and_missing_fields(mu
         api.FragmentPartitions.from_ir_dict(wire)
 
 
+def test_fragment_partitions_accepts_exact_previous_stage_retry_chain():
+    api = _fragmentation()
+    policy = api.load_fragmentation_policy()
+    source = _records(_component_projection(member_count=7))[0]
+    round_1 = _layout_retry_record(
+        source,
+        round_number=1,
+        parent_signature_digest=source.signature_digest,
+    )
+    round_2 = _layout_retry_record(
+        source,
+        round_number=2,
+        parent_signature_digest=round_1.signature_digest,
+    )
+
+    envelope = api.FragmentPartitions(
+        version=1,
+        policy_ref=policy.policy_ref,
+        families=_canonical_records(source, round_1, round_2),
+    )
+
+    assert envelope.families == _canonical_records(source, round_1, round_2)
+
+
+def test_fragment_partitions_rejects_future_retry_parent():
+    api = _fragmentation()
+    policy = api.load_fragmentation_policy()
+    source = _records(_component_projection(member_count=7))[0]
+    round_2 = _layout_retry_record(
+        source,
+        round_number=2,
+        parent_signature_digest=source.signature_digest,
+    )
+    round_1 = _layout_retry_record(
+        source,
+        round_number=1,
+        parent_signature_digest=round_2.signature_digest,
+    )
+
+    with pytest.raises(ContractError, match="previous|parent|round"):
+        api.FragmentPartitions(
+            version=1,
+            policy_ref=policy.policy_ref,
+            families=_canonical_records(source, round_1, round_2),
+        )
+
+
+@pytest.mark.parametrize("lineage_difference", ["base", "family"])
+def test_fragment_partitions_rejects_retry_parent_from_different_lineage(
+    lineage_difference,
+):
+    api = _fragmentation()
+    policy = api.load_fragmentation_policy()
+    sources = _records(_component_projection(family_count=2, member_count=7))
+    other_source = (
+        sources[1]
+        if lineage_difference == "base"
+        else _records(_item_projection((1,)))[0]
+    )
+    round_1 = _layout_retry_record(
+        sources[0],
+        round_number=1,
+        parent_signature_digest=other_source.signature_digest,
+    )
+
+    with pytest.raises(ContractError, match="same base|lineage|parent"):
+        api.FragmentPartitions(
+            version=1,
+            policy_ref=policy.policy_ref,
+            families=_canonical_records(sources[0], other_source, round_1),
+        )
+
+
+def test_fragment_partitions_rejects_self_parent_retry_record():
+    api = _fragmentation()
+    policy = api.load_fragmentation_policy()
+    source = _records(_component_projection(member_count=7))[0]
+    round_1 = _layout_retry_record(
+        source,
+        round_number=1,
+        parent_signature_digest=source.signature_digest,
+    )
+    object.__setattr__(
+        round_1,
+        "parent_signature_digest",
+        round_1.signature_digest,
+    )
+
+    with pytest.raises(ContractError, match="signature|parent"):
+        api.FragmentPartitions(
+            version=1,
+            policy_ref=policy.policy_ref,
+            families=_canonical_records(source, round_1),
+        )
+
+
+@pytest.mark.parametrize("missing_prior", ["round-1", "source"])
+def test_fragment_partitions_rejects_skipped_or_missing_retry_prior(missing_prior):
+    api = _fragmentation()
+    policy = api.load_fragmentation_policy()
+    source = _records(_component_projection(member_count=7))[0]
+    round_1 = _layout_retry_record(
+        source,
+        round_number=1,
+        parent_signature_digest=source.signature_digest,
+    )
+    round_2 = _layout_retry_record(
+        source,
+        round_number=2,
+        parent_signature_digest=source.signature_digest,
+    )
+    families = (
+        _canonical_records(source, round_2)
+        if missing_prior == "round-1"
+        else _canonical_records(round_1)
+    )
+
+    with pytest.raises(ContractError, match="previous|missing|parent"):
+        api.FragmentPartitions(
+            version=1,
+            policy_ref=policy.policy_ref,
+            families=families,
+        )
+
+
+def test_fragment_partitions_rejects_duplicate_retry_prior():
+    api = _fragmentation()
+    policy = api.load_fragmentation_policy()
+    source = _records(_component_projection(member_count=7))[0]
+    round_1 = _layout_retry_record(
+        source,
+        round_number=1,
+        parent_signature_digest=source.signature_digest,
+    )
+
+    with pytest.raises(ContractError, match="unique|duplicate"):
+        api.FragmentPartitions(
+            version=1,
+            policy_ref=policy.policy_ref,
+            families=_canonical_records(source, source, round_1),
+        )
+
+
 def test_fragment_partitions_rejects_noncanonical_family_order_but_comparator_reports_it():
     api = _fragmentation()
     policy = api.load_fragmentation_policy()
@@ -461,6 +671,42 @@ def test_b1_tagged_union_constructors_enforce_empty_nonempty_and_change_invarian
         replace(change, reason="family-record-changed")
     with pytest.raises(ContractError, match="index|missing"):
         replace(change, actual_index=0)
+
+
+def test_b1_missing_and_extra_changes_reject_malformed_single_side_digests():
+    api = _fragmentation()
+    record = _records(_component_projection(member_count=1))[0]
+    key = api.FragmentFamilyKey(
+        stage=record.stage,
+        base_slide_id=record.base_slide_id,
+        base_component_id=record.base_component_id,
+        round_number=record.round_number,
+    )
+
+    with pytest.raises(ContractError, match="sha256"):
+        api.FragmentPartitionChange(
+            kind="missing",
+            key=key,
+            reason="expected-family-missing",
+            actual_signature_digest=None,
+            expected_signature_digest="malformed",
+            actual_fragments=(),
+            expected_fragments=record.fragments,
+            actual_index=None,
+            expected_index=None,
+        )
+    with pytest.raises(ContractError, match="sha256"):
+        api.FragmentPartitionChange(
+            kind="extra",
+            key=key,
+            reason="unexpected-family-present",
+            actual_signature_digest="malformed",
+            expected_signature_digest=None,
+            actual_fragments=record.fragments,
+            expected_fragments=(),
+            actual_index=None,
+            expected_index=None,
+        )
 
 
 def test_fragmentation_import_graph_is_leaf():

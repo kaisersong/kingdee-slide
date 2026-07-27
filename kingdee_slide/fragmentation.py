@@ -664,18 +664,32 @@ class FragmentPartitions:
             )
             if record.signature_digest != expected_signature:
                 raise ContractError("fragment record signature_digest is invalid")
-        by_lineage: dict[tuple[str, str, str], set[str]] = {}
+        by_lineage: dict[
+            tuple[str, str, str],
+            dict[tuple[str, int], FragmentPartitionRecord],
+        ] = {}
         for record in families:
-            by_lineage.setdefault(_record_lineage_key(record), set()).add(
-                record.signature_digest
+            by_lineage.setdefault(_record_lineage_key(record), {})[
+                (record.stage, record.round_number or 0)
+            ] = record
+        for record in families:
+            if record.stage != "layout-retry":
+                continue
+            predecessor_key = (
+                ("source-density", 0)
+                if record.round_number == 1
+                else ("layout-retry", record.round_number - 1)
             )
-        for record in families:
-            if record.stage == "layout-retry" and (
-                record.parent_signature_digest
-                not in by_lineage.get(_record_lineage_key(record), set())
-            ):
+            predecessor = by_lineage[_record_lineage_key(record)].get(
+                predecessor_key
+            )
+            if predecessor is None:
                 raise ContractError(
-                    "layout-retry parent signature must reference the same base family"
+                    "layout-retry requires the exact previous stage in the same lineage"
+                )
+            if record.parent_signature_digest != predecessor.signature_digest:
+                raise ContractError(
+                    "layout-retry parent signature must equal the exact previous stage"
                 )
 
     def to_ir_dict(self) -> dict[str, Any]:
@@ -1140,6 +1154,10 @@ class FragmentPartitionChange:
                 or not expected_fragments
             ):
                 raise ContractError("missing comparison must contain expected side only")
+            _require_hash(
+                self.expected_signature_digest,
+                "comparison.expected_signature_digest",
+            )
         elif self.kind == "extra":
             if (
                 self.expected_signature_digest is not None
@@ -1148,6 +1166,10 @@ class FragmentPartitionChange:
                 or not actual_fragments
             ):
                 raise ContractError("extra comparison must contain actual side only")
+            _require_hash(
+                self.actual_signature_digest,
+                "comparison.actual_signature_digest",
+            )
         else:
             _require_hash(
                 self.actual_signature_digest,
