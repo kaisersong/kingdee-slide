@@ -140,6 +140,34 @@ def test_structured_validator_requires_item_ids_for_all_dict_item_collections(
         validate_structured_identity(deck)
 
 
+def test_structured_validator_accepts_comparison_left_right_without_item_collection():
+    deck = KingdeeDeck(
+        deck_id="comparison-identity",
+        scenario="standard",
+        metadata={"title": "左右对照"},
+        slides=(
+            Slide(
+                id="slide-comparison",
+                semantic_key="sem.slide-comparison",
+                role="content",
+                title="左右对照",
+                components=(
+                    Component(
+                        kind="comparison",
+                        id="component-comparison",
+                        data={
+                            "left": {"title": "左侧", "text": "甲"},
+                            "right": {"title": "右侧", "text": "乙"},
+                        },
+                    ),
+                ),
+            ),
+        ),
+    )
+
+    validate_structured_identity(deck)
+
+
 @pytest.mark.parametrize(
     ("identity", "message"),
     [

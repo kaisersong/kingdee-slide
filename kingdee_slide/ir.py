@@ -521,6 +521,12 @@ def validate_structured_identity(deck: "KingdeeDeck") -> None:
                 )
             for field_name in COMPONENT_COLLECTION_FIELDS.get(component.kind, ()):
                 collection_path = f"{component_path}.data.{field_name}"
+                if (
+                    component.kind == "comparison"
+                    and field_name == "items"
+                    and field_name not in component.data
+                ):
+                    continue
                 items = component.data.get(field_name)
                 if not isinstance(items, list):
                     raise ContractError(
