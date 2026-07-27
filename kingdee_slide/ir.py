@@ -5,9 +5,13 @@ import json
 import math
 import re
 from dataclasses import dataclass, field
-from typing import Any, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 from .errors import ContractError
+
+
+if TYPE_CHECKING:
+    from .fragmentation import FragmentPartitions
 
 
 PAGE_ROLES = frozenset({"cover", "agenda", "section", "content", "closing", "legal"})
@@ -108,6 +112,33 @@ def _validate_object(
     if missing:
         raise ContractError(f"missing nested field for {path}: {sorted(missing)[0]}")
     return value
+
+
+def parse_identity_capability(
+    data: Mapping[str, Any],
+    *,
+    path: str = "$",
+) -> int | None:
+    if not isinstance(data, Mapping):
+        raise ContractError(f"{path} must be an object")
+    if "identity" not in data:
+        return None
+    identity_path = f"{path}.identity"
+    identity = data["identity"]
+    if not isinstance(identity, Mapping):
+        raise ContractError(f"{identity_path} must be an object")
+    if set(identity) != {"version"}:
+        missing = {"version"} - set(identity)
+        if missing:
+            raise ContractError(f"{identity_path} missing field: version")
+        unknown = set(identity) - {"version"}
+        raise ContractError(
+            f"{identity_path} unknown field: {sorted(unknown)[0]}"
+        )
+    version = identity["version"]
+    if isinstance(version, bool) or not isinstance(version, int) or version != 1:
+        raise ContractError(f"{identity_path}.version must be the literal integer 1")
+    return 1
 
 
 def _validate_text_item(
@@ -505,6 +536,8 @@ def validate_structured_identity(deck: "KingdeeDeck") -> None:
                         item.get("id"),
                         f"{item_path}.id",
                     )
+    for trace_index, trace in enumerate(deck.source_trace):
+        require_unique(trace.id, f"source_trace[{trace_index}].id")
 
 
 @dataclass(frozen=True)
@@ -515,8 +548,28 @@ class KingdeeDeck:
     slides: tuple[Slide, ...]
     source_trace: tuple[SourceTrace, ...] = ()
     schema_version: str = "1.0"
+    identity_version: int | None = None
+    fragment_partitions: FragmentPartitions | None = None
 
     def __post_init__(self) -> None:
+        if self.identity_version is not None and (
+            isinstance(self.identity_version, bool)
+            or not isinstance(self.identity_version, int)
+            or self.identity_version != 1
+        ):
+            raise ContractError("identity_version must be None or the literal integer 1")
+        if self.identity_version is None:
+            if self.fragment_partitions is not None:
+                raise ContractError(
+                    "legacy identity_version requires fragment_partitions=None"
+                )
+        else:
+            from .fragmentation import FragmentPartitions
+
+            if not isinstance(self.fragment_partitions, FragmentPartitions):
+                raise ContractError(
+                    "identity_version=1 requires a FragmentPartitions envelope"
+                )
         slides = tuple(self.slides)
         traces = tuple(self.source_trace)
         slide_ids = [slide.id for slide in slides]
@@ -544,7 +597,7 @@ class KingdeeDeck:
         object.__setattr__(self, "source_trace", traces)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             "schema_version": self.schema_version,
             "deck_id": self.deck_id,
             "scenario": self.scenario,
@@ -552,9 +605,27 @@ class KingdeeDeck:
             "slides": [slide.to_dict() for slide in self.slides],
             "source_trace": [trace.to_dict() for trace in self.source_trace],
         }
+        if self.identity_version == 1:
+            from .fragmentation import FragmentPartitions
+
+            if not isinstance(self.fragment_partitions, FragmentPartitions):
+                raise ContractError(
+                    "identity_version=1 requires a FragmentPartitions envelope"
+                )
+            payload["identity_version"] = 1
+            payload["fragment_partitions"] = self.fragment_partitions.to_ir_dict()
+        return payload
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "KingdeeDeck":
+        identity_version = data.get("identity_version")
+        fragment_partitions = None
+        if "fragment_partitions" in data:
+            from .fragmentation import FragmentPartitions
+
+            fragment_partitions = FragmentPartitions.from_ir_dict(
+                data["fragment_partitions"]
+            )
         return cls(
             schema_version=str(data.get("schema_version", "1.0")),
             deck_id=str(data["deck_id"]),
@@ -564,4 +635,6 @@ class KingdeeDeck:
             source_trace=tuple(
                 SourceTrace.from_dict(trace) for trace in data.get("source_trace", ())
             ),
+            identity_version=identity_version,
+            fragment_partitions=fragment_partitions,
         )

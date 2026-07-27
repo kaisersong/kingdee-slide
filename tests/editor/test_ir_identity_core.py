@@ -290,3 +290,43 @@ def test_cross_slide_identity_collision_reports_current_and_first_paths():
     assert "duplicate identity: metric-revenue" in str(error.value)
     assert "slides[1].components[0].data.items[0].id" in str(error.value)
     assert "slides[0].components[0].data.items[0].id" in str(error.value)
+
+
+def test_source_trace_collision_reports_current_and_first_paths():
+    deck = structured_deck()
+    deck = KingdeeDeck(
+        deck_id=deck.deck_id,
+        scenario=deck.scenario,
+        metadata=deck.metadata,
+        slides=(
+            Slide(
+                id=deck.slides[0].id,
+                semantic_key=deck.slides[0].semantic_key,
+                role=deck.slides[0].role,
+                title=deck.slides[0].title,
+                components=(
+                    Component(
+                        kind="metrics",
+                        id=deck.slides[0].components[0].id,
+                        data=deck.slides[0].components[0].data,
+                        source_refs=("metric-revenue",),
+                    ),
+                ),
+                source_refs=("metric-revenue",),
+            ),
+        ),
+        source_trace=(
+            SourceTrace(
+                id="metric-revenue",
+                field_path="metrics.revenue",
+                source_excerpt="100",
+            ),
+        ),
+    )
+
+    with pytest.raises(ContractError) as error:
+        validate_structured_identity(deck)
+
+    assert "duplicate identity: metric-revenue" in str(error.value)
+    assert "source_trace[0].id" in str(error.value)
+    assert "slides[0].components[0].data.items[0].id" in str(error.value)

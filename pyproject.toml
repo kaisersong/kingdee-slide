@@ -23,6 +23,9 @@ test = [
 [tool.setuptools.packages.find]
 include = ["kingdee_slide*"]
 
+[tool.setuptools.package-data]
+kingdee_slide = ["fragmentation-policy-v1.json"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"

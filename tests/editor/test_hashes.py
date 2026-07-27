@@ -150,6 +150,21 @@ def test_canonical_json_allows_reused_non_cyclic_containers():
     )
 
 
+def test_editor_hashes_reexports_the_neutral_canonical_authority():
+    try:
+        neutral = importlib.import_module("kingdee_slide.canonical_json")
+    except ModuleNotFoundError as exc:
+        if exc.name == "kingdee_slide.canonical_json":
+            raise AssertionError(
+                "TASK_1B0_CANONICAL_JSON_INTERFACE_MISSING"
+            ) from None
+        raise
+    editor_hashes = importlib.import_module("kingdee_slide.editor.hashes")
+
+    assert editor_hashes.canonical_json_bytes is neutral.canonical_json_bytes
+    assert editor_hashes._normalize_json is neutral.normalize_json
+
+
 def test_strict_decoder_converts_parser_recursion_to_contract_error():
     raw = b'{"x":' + (b"[" * 2000) + b"0" + (b"]" * 2000) + b"}"
     with pytest.raises(ContractError, match="depth|recursion"):
