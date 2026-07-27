@@ -1,11 +1,17 @@
 import json
+from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
+import yaml
+
+from kingdee_slide.pipeline import generate_file
 from kingdee_slide.renderer.html import render_deck
 from kingdee_slide.scenarios.standard import STANDARD_SCENARIO, build_deck
 from kingdee_slide.scenarios.standard.normalize import normalize_standard
 from kingdee_slide.validation.ir import validate_deck_or_raise
+from kingdee_slide.validation.issues import ValidationReport
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -205,3 +211,153 @@ def test_standard_legacy_condense_maps_to_canonical_trace():
 
     assert model.source_trace[0].transform == "summarize"
     assert model.source_trace[0].legacy_transform == "condense"
+
+
+def identity_input():
+    return yaml.safe_load(
+        (ROOT / "tests/fixtures/standard-identity-v1.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+
+
+def passing_browser_runner(_):
+    return ValidationReport()
+
+
+def test_standard_identity_fixture_enters_structured_public_generate_file(tmp_path):
+    source = ROOT / "tests/fixtures/standard-identity-v1.yaml"
+    output = tmp_path / "standard-v1.html"
+
+    result = generate_file(
+        "standard",
+        source,
+        output,
+        browser_runner=passing_browser_runner,
+    )
+
+    assert result.ok
+    assert result.output_path == output
+    assert result.deck is not None
+    assert result.deck.identity_version == 1
+    assert result.deck.fragment_partitions is not None
+
+
+def test_standard_public_entry_invalid_identity_never_calls_planner(
+    tmp_path, monkeypatch
+):
+    raw = identity_input()
+    invalid_values = (
+        None,
+        {},
+        {"version": 0},
+        {"version": 2},
+        {"version": 1, "future": True},
+    )
+    calls = []
+    scenario_type = type(STANDARD_SCENARIO)
+    real_plan = scenario_type.plan
+
+    def plan_spy(self, model):
+        calls.append(model)
+        return real_plan(self, model)
+
+    monkeypatch.setattr(scenario_type, "plan", plan_spy)
+    for index, identity in enumerate(invalid_values):
+        candidate = deepcopy(raw)
+        candidate["identity"] = identity
+        source = tmp_path / f"invalid-{index}.yaml"
+        source.write_text(
+            yaml.safe_dump(candidate, allow_unicode=True, sort_keys=False),
+            encoding="utf-8",
+        )
+        result = generate_file(
+            "standard",
+            source,
+            tmp_path / f"invalid-{index}.html",
+            browser_runner=passing_browser_runner,
+        )
+        assert not result.ok
+        assert result.output_path is None
+        assert set(result.report.codes) <= {
+            "input_schema_invalid",
+            "input_contract_error",
+        }
+    assert calls == []
+
+
+@pytest.mark.parametrize(
+    "mutator",
+    [
+        lambda raw: raw["sections"][0]["slides"][0]["components"][0].pop("id"),
+        lambda raw: raw["sections"][0].update({"id": "sys.reserved"}),
+        lambda raw: raw["sections"][0].update({"id": "user.part-02"}),
+        lambda raw: raw["sections"][1].update(
+            {"id": raw["sections"][0]["id"]}
+        ),
+        lambda raw: raw["source_trace"][0].pop("id"),
+        lambda raw: raw["source_trace"][0].update(
+            {"id": raw["sections"][0]["id"]}
+        ),
+        lambda raw: raw["sections"][0]["slides"][0]["components"][0].update(
+            {
+                "id": "component-table",
+                "kind": "simple-table",
+                "data": {"columns": ["列"], "rows": [["值"]]},
+            }
+        ),
+    ],
+)
+def test_standard_public_entry_invalid_seed_matrix_never_calls_planner(
+    tmp_path, monkeypatch, mutator
+):
+    raw = identity_input()
+    mutator(raw)
+    source = tmp_path / "partial.yaml"
+    source.write_text(
+        yaml.safe_dump(raw, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+    calls = []
+    scenario_type = type(STANDARD_SCENARIO)
+    real_plan = scenario_type.plan
+
+    def plan_spy(self, model):
+        calls.append(model)
+        return real_plan(self, model)
+
+    monkeypatch.setattr(scenario_type, "plan", plan_spy)
+    result = generate_file(
+        "standard",
+        source,
+        tmp_path / "partial.html",
+        browser_runner=passing_browser_runner,
+    )
+
+    assert not result.ok
+    assert result.output_path is None
+    assert calls == []
+
+
+def test_standard_public_entry_old_id_like_fields_without_identity_remains_legacy(
+    tmp_path,
+):
+    raw = identity_input()
+    raw.pop("identity")
+    source = tmp_path / "legacy-with-ids.yaml"
+    source.write_text(
+        yaml.safe_dump(raw, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+
+    result = generate_file(
+        "standard",
+        source,
+        tmp_path / "legacy-with-ids.html",
+        browser_runner=passing_browser_runner,
+    )
+
+    assert result.ok
+    assert result.deck is not None
+    assert result.deck.identity_version is None
+    assert result.deck.fragment_partitions is None

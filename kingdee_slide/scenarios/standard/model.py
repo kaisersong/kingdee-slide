@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from kingdee_slide.ir import Component, SourceTrace
 from kingdee_slide.validation.issues import ValidationReport
+
+
+if TYPE_CHECKING:
+    from kingdee_slide.fragmentation import FragmentCandidateProjection
 
 
 @dataclass(frozen=True)
@@ -78,6 +82,7 @@ class StandardSlideSpec:
     notes: str
     source_refs: tuple[str, ...]
     intent: StandardSlideIntent | None = None
+    id: str = ""
 
 
 @dataclass(frozen=True)
@@ -85,6 +90,7 @@ class StandardSection:
     title: str
     subtitle: str
     slides: tuple[StandardSlideSpec, ...]
+    id: str = ""
 
 
 @dataclass(frozen=True)
@@ -99,3 +105,6 @@ class StandardModel:
     source_registry: tuple[SourceRegistryEntry, ...] = ()
     trace_metadata: tuple[StandardTraceMetadata, ...] = ()
     strict: bool = False
+    identity_version: int | None = None
+    deck_id: str = ""
+    fragment_projection: FragmentCandidateProjection | None = None

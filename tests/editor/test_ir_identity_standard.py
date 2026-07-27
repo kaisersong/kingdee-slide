@@ -1,0 +1,675 @@
+from __future__ import annotations
+
+from pathlib import Path
+import re
+
+import pytest
+import yaml
+
+from kingdee_slide.errors import ContractError
+from kingdee_slide.fragmentation import (
+    FragmentCandidateProjection,
+    FragmentFamilyCandidate,
+    FragmentMemberCandidate,
+    FragmentPartitions,
+    MatchingFragmentPartitions,
+    StructuralReplanFragmentPartitions,
+    compare_fragment_partition_records,
+    expected_source_fragment_partition_records,
+    load_fragmentation_policy,
+)
+from kingdee_slide.ir import KingdeeDeck, validate_structured_identity
+from kingdee_slide.registry import ScenarioRegistry
+from kingdee_slide.scenarios.standard import STANDARD_SCENARIO, build_deck
+from kingdee_slide.scenarios.standard.normalize import normalize_standard
+from kingdee_slide.scenarios.standard.plan import plan_standard
+
+
+ROOT = Path(__file__).resolve().parents[2]
+FIXTURE = ROOT / "tests/fixtures/standard-identity-v1.yaml"
+POLICY_DIGEST = (
+    "sha256:013f38bd9467d7bdd6c51fe4a0e29aebb69bc2705a3f43cb8b5cf11a411650f1"
+)
+
+
+def identity_input() -> dict:
+    return yaml.safe_load(FIXTURE.read_text(encoding="utf-8"))
+
+
+def registered_standard():
+    registry = ScenarioRegistry()
+    return registry.register_from_manifest(
+        STANDARD_SCENARIO,
+        ROOT / "kingdee_slide/scenarios/standard/manifest.json",
+    )
+
+
+def one_collection_input(*texts: str) -> dict:
+    raw = identity_input()
+    raw["sections"] = [
+        {
+            "id": "section-density",
+            "title": "密度",
+            "slides": [
+                {
+                    "id": "slide-density",
+                    "title": "密度边界",
+                    "components": [
+                        {
+                            "id": "component-density",
+                            "kind": "bullet-list",
+                            "data": {
+                                "items": [
+                                    {"id": f"item-{index:02d}", "text": text}
+                                    for index, text in enumerate(texts, start=1)
+                                ]
+                            },
+                        }
+                    ],
+                }
+            ],
+        }
+    ]
+    raw["source_trace"] = [
+        {
+            "id": "source-density",
+            "field_path": "sections[0].slides[0]",
+            "source_excerpt": "density",
+        }
+    ]
+    return raw
+
+
+def record_for(model, slide_id: str):
+    records = expected_source_fragment_partition_records(
+        model.fragment_projection,
+        load_fragmentation_policy(),
+    )
+    return next(record for record in records if record.base_slide_id == slide_id)
+
+
+def test_standard_identity_fixture_normalizes_plans_and_round_trips_exact_authority():
+    raw = identity_input()
+    model = normalize_standard(raw)
+
+    assert model.identity_version == 1
+    assert model.deck_id == "deck-standard-v1"
+    assert isinstance(model.fragment_projection, FragmentCandidateProjection)
+    assert model.metadata["deck_id"] == "deck-standard-v1"
+    assert [section.id for section in model.sections] == [
+        "section-results",
+        "section-actions",
+    ]
+    assert [slide.id for section in model.sections for slide in section.slides] == [
+        "slide-metrics",
+        "slide-actions",
+    ]
+
+    expected_records = expected_source_fragment_partition_records(
+        model.fragment_projection,
+        load_fragmentation_policy(),
+    )
+    deck = plan_standard(model)
+    built = build_deck(raw)
+
+    assert deck == built
+    assert deck.identity_version == 1
+    assert deck.fragment_partitions == FragmentPartitions(
+        version=1,
+        policy_ref=load_fragmentation_policy().policy_ref,
+        families=expected_records,
+    )
+    assert deck.fragment_partitions.policy_ref.digest == POLICY_DIGEST
+    assert [
+        (record.base_slide_id, record.signature_digest)
+        for record in deck.fragment_partitions.families
+    ] == [
+        (
+            "slide-actions",
+            "sha256:da03dad9d11b01fdecbd602fa1c43d1002df652ce72789ced8df1d90f594d561",
+        ),
+        (
+            "slide-metrics",
+            "sha256:edfb8610b3fd3c902b49dff0c084a30e6a19e880140fdbbebcc1078ceaaee38a",
+        ),
+    ]
+    assert KingdeeDeck.from_dict(deck.to_dict()) == deck
+    validate_structured_identity(deck)
+
+    by_id = {slide.id: slide for slide in deck.slides}
+    assert {
+        "sys.cover",
+        "sys.agenda",
+        "section-results",
+        "slide-metrics",
+        "slide-metrics.part-02",
+        "section-actions",
+        "slide-actions",
+        "slide-actions.part-02",
+        "sys.closing",
+    } == set(by_id)
+    assert all(slide.semantic_key == f"sem.{slide.id}" for slide in deck.slides)
+    assert by_id["slide-metrics"].components[0].id == "component-metrics"
+    assert by_id["slide-metrics.part-02"].components[0].id == (
+        "component-metrics.part-02"
+    )
+    assert [
+        item["id"]
+        for slide_id in ("slide-metrics", "slide-metrics.part-02")
+        for item in by_id[slide_id].components[0].data["items"]
+    ] == [f"metric-{index:02d}" for index in range(1, 8)]
+    assert by_id["slide-actions"].components[-1].id == "action-06"
+    assert by_id["slide-actions.part-02"].components[0].id == "action-07"
+    assert deck.source_trace == model.source_trace
+    assert all(
+        slide.source_refs == ("source-summary",)
+        for slide in deck.slides
+        if slide.role == "content"
+    )
+    assert all(
+        component.source_refs == ("source-summary",)
+        for slide in deck.slides
+        if slide.role == "content"
+        for component in slide.components
+    )
+
+
+@pytest.mark.parametrize(
+    "identity",
+    [
+        None,
+        {},
+        {"version": 0},
+        {"version": 2},
+        {"version": True},
+        {"version": 1, "future": True},
+        [],
+        "v1",
+    ],
+)
+def test_registry_direct_and_build_share_closed_identity_negative_matrix(identity):
+    raw = identity_input()
+    raw["identity"] = identity
+    registered = registered_standard()
+
+    for entry in (
+        lambda: registered.validate_input(raw),
+        lambda: normalize_standard(raw),
+        lambda: build_deck(raw),
+    ):
+        with pytest.raises(ContractError):
+            entry()
+
+
+@pytest.mark.parametrize(
+    ("mutator", "path"),
+    [
+        (lambda raw: raw["metadata"].pop("deck_id"), "$.metadata.deck_id"),
+        (lambda raw: raw["sections"][0].pop("id"), "$.sections[0].id"),
+        (
+            lambda raw: raw["sections"][0]["slides"][0].pop("id"),
+            "$.sections[0].slides[0].id",
+        ),
+        (
+            lambda raw: raw["sections"][0]["slides"][0]["components"][0].pop("id"),
+            "$.sections[0].slides[0].components[0].id",
+        ),
+        (
+            lambda raw: raw["sections"][0]["slides"][0]["components"][0]["data"][
+                "items"
+            ][0].pop("id"),
+            "$.sections[0].slides[0].components[0].data.items[0].id",
+        ),
+        (
+            lambda raw: raw["source_trace"][0].pop("id"),
+            "$.source_trace[0].id",
+        ),
+    ],
+)
+def test_standard_v1_missing_seed_reports_exact_raw_path(mutator, path):
+    raw = identity_input()
+    mutator(raw)
+
+    with pytest.raises(ContractError, match=re.escape(path)):
+        normalize_standard(raw)
+
+
+def test_v1_raw_validation_precedes_legacy_normalization_and_ir_coercion(
+    monkeypatch,
+):
+    import kingdee_slide.scenarios.standard.normalize as normalize_module
+
+    raw = identity_input()
+    raw["sections"][0]["slides"][0]["components"][0].pop("id")
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("legacy normalization/coercion ran before raw v1 gate")
+
+    monkeypatch.setattr(normalize_module, "normalize_classification", forbidden)
+    monkeypatch.setattr(normalize_module, "resolve_brand", forbidden)
+    monkeypatch.setattr(normalize_module.Component, "from_dict", forbidden)
+    monkeypatch.setattr(normalize_module.SourceTrace, "from_dict", forbidden)
+
+    with pytest.raises(
+        ContractError,
+        match=re.escape("$.sections[0].slides[0].components[0].id"),
+    ):
+        normalize_standard(raw)
+
+
+@pytest.mark.parametrize(
+    ("kind", "field", "items"),
+    [
+        ("metrics", "items", [{"label": "收入", "value": "1"}]),
+        (
+            "bar-chart",
+            "items",
+            [{"label": "一", "value": 1}, {"label": "二", "value": 2}],
+        ),
+        (
+            "donut-chart",
+            "items",
+            [{"label": "一", "value": 1}, {"label": "二", "value": 2}],
+        ),
+        (
+            "process",
+            "steps",
+            [{"title": "第一步", "text": "执行"}],
+        ),
+    ],
+)
+def test_standard_v1_collection_item_kinds_require_id_at_exact_path(
+    kind, field, items
+):
+    raw = identity_input()
+    component = raw["sections"][0]["slides"][0]["components"][0]
+    component.update(
+        {
+            "id": f"component-{kind}",
+            "kind": kind,
+            "data": {field: items},
+        }
+    )
+    if kind in {"bar-chart", "donut-chart"}:
+        component["source_refs"] = ["source-summary"]
+    path = f"$.sections[0].slides[0].components[0].data.{field}[0].id"
+
+    with pytest.raises(ContractError, match=re.escape(path)):
+        normalize_standard(raw)
+
+
+@pytest.mark.parametrize(
+    ("seed", "error"),
+    [
+        ("sys.user", "reserved"),
+        ("sem.user", "reserved"),
+        ("cmp.user", "reserved"),
+        ("user.part-02", "reserved"),
+        ("user.retry-r01-p02", "reserved"),
+        ("UPPER", "stable"),
+        ("a" * 33, "32"),
+    ],
+)
+def test_standard_v1_rejects_invalid_reserved_and_derived_user_seed(seed, error):
+    raw = identity_input()
+    raw["sections"][0]["id"] = seed
+
+    with pytest.raises(ContractError, match=error):
+        normalize_standard(raw)
+
+
+@pytest.mark.parametrize(
+    "mutator",
+    [
+        lambda raw: raw["metadata"].pop("deck_id"),
+        lambda raw: raw["sections"][0].update({"id": "UPPER"}),
+        lambda raw: raw["sections"][0].update({"id": "sys.reserved"}),
+        lambda raw: raw["sections"][0].update({"id": "user.part-02"}),
+        lambda raw: raw["sections"][1].update(
+            {"id": raw["sections"][0]["id"]}
+        ),
+        lambda raw: raw["source_trace"][0].update(
+            {"id": raw["sections"][0]["id"]}
+        ),
+        lambda raw: raw["source_trace"][0].pop("id"),
+        lambda raw: raw["sections"][0]["slides"][0]["components"][0].update(
+            {
+                "id": "component-table",
+                "kind": "simple-table",
+                "data": {"columns": ["列"], "rows": [["值"]]},
+            }
+        ),
+    ],
+)
+def test_registered_proxy_direct_and_build_share_seed_negative_matrix(mutator):
+    raw = identity_input()
+    mutator(raw)
+    registered = registered_standard()
+
+    for entry in (
+        lambda: registered.normalize(raw),
+        lambda: normalize_standard(raw),
+        lambda: build_deck(raw),
+    ):
+        with pytest.raises(ContractError):
+            entry()
+
+
+@pytest.mark.parametrize(
+    ("owner_path", "owner"),
+    [
+        ("$.sections[0].id", lambda raw: raw["sections"][0]["id"]),
+        (
+            "$.sections[0].slides[0].id",
+            lambda raw: raw["sections"][0]["slides"][0]["id"],
+        ),
+        (
+            "$.sections[0].slides[0].components[0].id",
+            lambda raw: raw["sections"][0]["slides"][0]["components"][0]["id"],
+        ),
+        (
+            "$.sections[0].slides[0].components[0].data.items[0].id",
+            lambda raw: raw["sections"][0]["slides"][0]["components"][0]["data"][
+                "items"
+            ][0]["id"],
+        ),
+    ],
+)
+def test_source_identity_cross_layer_collision_reports_both_raw_paths(
+    owner_path, owner
+):
+    raw = identity_input()
+    raw["source_trace"][0]["id"] = owner(raw)
+
+    with pytest.raises(ContractError) as caught:
+        normalize_standard(raw)
+
+    message = str(caught.value)
+    assert owner_path in message
+    assert "$.source_trace[0].id" in message
+
+
+def test_same_layer_duplicate_seed_reports_first_and_current_raw_paths():
+    raw = identity_input()
+    raw["sections"][1]["id"] = raw["sections"][0]["id"]
+
+    with pytest.raises(ContractError) as caught:
+        normalize_standard(raw)
+
+    message = str(caught.value)
+    assert "$.sections[0].id" in message
+    assert "$.sections[1].id" in message
+
+
+@pytest.mark.parametrize(
+    ("source_id", "error"),
+    [
+        ("sys.source", "reserved"),
+        ("sem.source", "reserved"),
+        ("source.part-02", "reserved"),
+        ("Source", "stable"),
+    ],
+)
+def test_source_invalid_or_reserved_identity_reports_exact_raw_path(
+    source_id, error
+):
+    raw = identity_input()
+    raw["source_trace"][0]["id"] = source_id
+
+    with pytest.raises(ContractError) as caught:
+        normalize_standard(raw)
+
+    message = str(caught.value)
+    assert "$.source_trace[0].id" in message
+    assert error in message
+
+
+def test_standard_v1_simple_table_is_closed_rejection_but_legacy_is_unchanged():
+    raw = identity_input()
+    component = raw["sections"][0]["slides"][0]["components"][0]
+    component.update(
+        {
+            "id": "component-table",
+            "kind": "simple-table",
+            "data": {"columns": ["列"], "rows": [["值"]]},
+        }
+    )
+
+    with pytest.raises(ContractError, match=r"simple-table.*structured|structured.*simple-table"):
+        normalize_standard(raw)
+
+    raw.pop("identity")
+    legacy = build_deck(raw)
+    assert legacy.identity_version is None
+    assert legacy.fragment_partitions is None
+    assert any(
+        component.kind == "simple-table"
+        for slide in legacy.slides
+        for component in slide.components
+    )
+
+
+def test_standard_adapter_uses_exact_unicode_text_char_algorithm():
+    vectors = ("中文", "😀", "e\u0301", "a\r\nb\rc\n", " a\t ")
+    model = normalize_standard(one_collection_input(*vectors))
+    family = model.fragment_projection.families[0]
+
+    assert [dict(member.weight_facts)["text_chars"] for member in family.members] == [
+        2,
+        1,
+        1,
+        6,
+        4,
+    ]
+
+
+def test_below_boundary_display_change_preserves_facts_partitions_signature_and_mapping():
+    before = normalize_standard(one_collection_input("甲" * 299, "乙" * 300))
+    after = normalize_standard(one_collection_input("丙" * 299, "丁" * 300))
+    before_record = record_for(before, "slide-density")
+    after_record = record_for(after, "slide-density")
+
+    assert tuple(
+        member.member_id for member in before.fragment_projection.families[0].members
+    ) == tuple(
+        member.member_id for member in after.fragment_projection.families[0].members
+    )
+    assert before.fragment_projection.families[0].members == (
+        after.fragment_projection.families[0].members
+    )
+    assert before_record.partitions == after_record.partitions
+    assert before_record.signature_digest == after_record.signature_digest
+    assert before_record.fragments == after_record.fragments
+    assert isinstance(
+        compare_fragment_partition_records((before_record,), (after_record,)),
+        MatchingFragmentPartitions,
+    )
+
+
+def test_crossing_boundary_changes_only_typed_facts_and_structural_mapping():
+    before = normalize_standard(one_collection_input("甲" * 599, "乙"))
+    after = normalize_standard(one_collection_input("甲" * 600, "乙"))
+    before_record = record_for(before, "slide-density")
+    after_record = record_for(after, "slide-density")
+
+    assert [
+        member.member_id for member in before.fragment_projection.families[0].members
+    ] == [
+        member.member_id for member in after.fragment_projection.families[0].members
+    ]
+    assert before.fragment_projection.families[0].members != (
+        after.fragment_projection.families[0].members
+    )
+    assert before_record.partitions == (("item-01", "item-02"),)
+    assert after_record.partitions == (("item-01",), ("item-02",))
+    assert before_record.signature_digest != after_record.signature_digest
+    assert before_record.fragments != after_record.fragments
+    comparison = compare_fragment_partition_records(
+        (before_record,),
+        (after_record,),
+    )
+    assert isinstance(comparison, StructuralReplanFragmentPartitions)
+    assert [(change.kind, change.reason) for change in comparison.changes] == [
+        ("changed", "family-record-changed")
+    ]
+    assert comparison.changes[0].actual_fragments == before_record.fragments
+    assert comparison.changes[0].expected_fragments == after_record.fragments
+
+
+def test_split_family_is_stable_across_slide_reorder_and_unrelated_insert():
+    original_raw = identity_input()
+    reordered_raw = identity_input()
+    reordered_raw["sections"].reverse()
+    inserted_raw = identity_input()
+    inserted_raw["sections"][0]["slides"].insert(
+        0,
+        {
+            "id": "slide-unrelated",
+            "title": "不相关页面",
+            "components": [
+                {
+                    "id": "component-unrelated",
+                    "kind": "statement",
+                    "data": {"text": "不改变指标 family"},
+                }
+            ],
+        },
+    )
+
+    records = [
+        record_for(normalize_standard(raw), "slide-metrics")
+        for raw in (original_raw, reordered_raw, inserted_raw)
+    ]
+    assert records[0] == records[1] == records[2]
+    for raw in (original_raw, reordered_raw, inserted_raw):
+        deck = build_deck(raw)
+        ids = [slide.id for slide in deck.slides]
+        assert "slide-metrics" in ids
+        assert "slide-metrics.part-02" in ids
+        metric_items = [
+            item["id"]
+            for slide in deck.slides
+            if slide.id in {"slide-metrics", "slide-metrics.part-02"}
+            for item in slide.components[0].data["items"]
+        ]
+        assert metric_items == [f"metric-{index:02d}" for index in range(1, 8)]
+        assert deck.source_trace == normalize_standard(raw).source_trace
+
+
+def test_planner_rejects_missing_or_extra_classifier_records_before_emission(
+    monkeypatch,
+):
+    model = normalize_standard(identity_input())
+    records = expected_source_fragment_partition_records(
+        model.fragment_projection,
+        load_fragmentation_policy(),
+    )
+
+    monkeypatch.setattr(
+        "kingdee_slide.scenarios.standard.plan.expected_source_fragment_partition_records",
+        lambda projection, policy: records[:-1],
+    )
+    with pytest.raises(ContractError, match="fragment"):
+        plan_standard(model)
+
+    extra_projection = FragmentCandidateProjection(
+        version=1,
+        scenario="standard",
+        families=tuple(
+            sorted(
+                (
+                    *model.fragment_projection.families,
+                    FragmentFamilyCandidate(
+                        family_key="zz-ghost",
+                        family_kind="multi-component",
+                        base_slide_id="zz-ghost",
+                        base_component_id=None,
+                        members=(
+                            FragmentMemberCandidate(
+                                member_id="zz-ghost-component",
+                                member_kind="component",
+                                weight_facts=(("member_count", 1),),
+                            ),
+                        ),
+                    ),
+                ),
+                key=lambda family: family.family_key,
+            )
+        ),
+    )
+    individually_valid_extra_records = expected_source_fragment_partition_records(
+        extra_projection,
+        load_fragmentation_policy(),
+    )
+    monkeypatch.setattr(
+        "kingdee_slide.scenarios.standard.plan.expected_source_fragment_partition_records",
+        lambda projection, policy: individually_valid_extra_records,
+    )
+    with pytest.raises(ContractError, match="fragment"):
+        plan_standard(model)
+
+
+def test_planner_rejects_tampered_classifier_record_before_emission(monkeypatch):
+    model = normalize_standard(identity_input())
+    records = expected_source_fragment_partition_records(
+        model.fragment_projection,
+        load_fragmentation_policy(),
+    )
+    object.__setattr__(records[0], "signature_digest", "sha256:" + "0" * 64)
+    monkeypatch.setattr(
+        "kingdee_slide.scenarios.standard.plan.expected_source_fragment_partition_records",
+        lambda projection, policy: records,
+    )
+
+    with pytest.raises(ContractError, match="signature|fragment"):
+        plan_standard(model)
+
+
+def test_structured_planner_and_policy_validate_identity_but_legacy_does_not(
+    monkeypatch,
+):
+    import kingdee_slide.scenarios.standard.plan as plan_module
+    import kingdee_slide.scenarios.standard.policy as policy_module
+
+    plan_calls = []
+    policy_calls = []
+    real_validator = validate_structured_identity
+
+    def plan_spy(deck):
+        plan_calls.append(deck.identity_version)
+        return real_validator(deck)
+
+    def policy_spy(deck):
+        policy_calls.append(deck.identity_version)
+        return real_validator(deck)
+
+    monkeypatch.setattr(plan_module, "validate_structured_identity", plan_spy)
+    monkeypatch.setattr(policy_module, "validate_structured_identity", policy_spy)
+
+    structured_model = normalize_standard(identity_input())
+    structured_deck = plan_standard(structured_model)
+    STANDARD_SCENARIO.validate(structured_model, structured_deck)
+
+    legacy_raw = identity_input()
+    legacy_raw.pop("identity")
+    legacy_model = normalize_standard(legacy_raw)
+    legacy_deck = plan_standard(legacy_model)
+    STANDARD_SCENARIO.validate(legacy_model, legacy_deck)
+
+    assert plan_calls == [1]
+    assert policy_calls == [1]
+
+
+def test_structured_planner_never_calls_legacy_splitter(monkeypatch):
+    import kingdee_slide.scenarios.standard.plan as plan_module
+
+    model = normalize_standard(identity_input())
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("structured planner called legacy splitter")
+
+    monkeypatch.setattr(plan_module, "_split_spec", forbidden)
+    deck = plan_standard(model)
+
+    assert deck.identity_version == 1
+    assert deck.fragment_partitions is not None

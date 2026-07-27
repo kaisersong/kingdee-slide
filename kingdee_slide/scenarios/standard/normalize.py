@@ -1,11 +1,23 @@
 from __future__ import annotations
 
+import unicodedata
 from typing import Any, Mapping
 
 from kingdee_slide.errors import ContractError
 from kingdee_slide.brand.classification import normalize_classification
 from kingdee_slide.brand.contract import resolve_brand
-from kingdee_slide.ir import Component, SourceTrace
+from kingdee_slide.fragmentation import (
+    FragmentCandidateProjection,
+    FragmentFamilyCandidate,
+    FragmentMemberCandidate,
+    validate_user_identity_seed,
+)
+from kingdee_slide.ir import (
+    COMPONENT_COLLECTION_FIELDS,
+    Component,
+    SourceTrace,
+    parse_identity_capability,
+)
 from kingdee_slide.validation.issues import Issue, ValidationReport
 
 from .model import (
@@ -17,6 +29,197 @@ from .model import (
     StandardSlideSpec,
     StandardTraceMetadata,
 )
+
+
+def _require_raw_mapping(value: Any, path: str) -> Mapping[str, Any]:
+    if not isinstance(value, Mapping):
+        raise ContractError(f"{path} must be an object")
+    return value
+
+
+def _require_raw_list(value: Any, path: str) -> list[Any]:
+    if not isinstance(value, list):
+        raise ContractError(f"{path} must be an array")
+    return value
+
+
+def _validate_standard_identity_v1_raw(raw: Mapping[str, Any]) -> None:
+    identities: dict[str, str] = {}
+
+    def register(value: Any, path: str) -> str:
+        seed = validate_user_identity_seed(value, path)
+        first_path = identities.get(seed)
+        if first_path is not None:
+            raise ContractError(
+                f"duplicate user identity {seed!r}: "
+                f"{path} conflicts with {first_path}"
+            )
+        identities[seed] = path
+        return seed
+
+    metadata = _require_raw_mapping(raw.get("metadata"), "$.metadata")
+    register(metadata.get("deck_id"), "$.metadata.deck_id")
+    sections = _require_raw_list(raw.get("sections"), "$.sections")
+    for section_index, raw_section_value in enumerate(sections):
+        section_path = f"$.sections[{section_index}]"
+        raw_section = _require_raw_mapping(raw_section_value, section_path)
+        register(raw_section.get("id"), f"{section_path}.id")
+        slides = _require_raw_list(raw_section.get("slides"), f"{section_path}.slides")
+        for slide_index, raw_slide_value in enumerate(slides):
+            slide_path = f"{section_path}.slides[{slide_index}]"
+            raw_slide = _require_raw_mapping(raw_slide_value, slide_path)
+            register(raw_slide.get("id"), f"{slide_path}.id")
+            components = _require_raw_list(
+                raw_slide.get("components"),
+                f"{slide_path}.components",
+            )
+            for component_index, raw_component_value in enumerate(components):
+                component_path = f"{slide_path}.components[{component_index}]"
+                raw_component = _require_raw_mapping(
+                    raw_component_value,
+                    component_path,
+                )
+                register(raw_component.get("id"), f"{component_path}.id")
+                kind = raw_component.get("kind")
+                if kind == "simple-table":
+                    raise ContractError(
+                        "structured identity does not support simple-table at "
+                        f"{component_path}.kind"
+                    )
+                collection_fields = (
+                    COMPONENT_COLLECTION_FIELDS.get(kind, ())
+                    if isinstance(kind, str)
+                    else ()
+                )
+                if not collection_fields:
+                    continue
+                data = _require_raw_mapping(
+                    raw_component.get("data"),
+                    f"{component_path}.data",
+                )
+                for field_name in collection_fields:
+                    if field_name not in data:
+                        continue
+                    items = _require_raw_list(
+                        data[field_name],
+                        f"{component_path}.data.{field_name}",
+                    )
+                    for item_index, raw_item_value in enumerate(items):
+                        item_path = (
+                            f"{component_path}.data.{field_name}[{item_index}]"
+                        )
+                        raw_item = _require_raw_mapping(
+                            raw_item_value,
+                            item_path,
+                        )
+                        register(raw_item.get("id"), f"{item_path}.id")
+
+    traces = _require_raw_list(raw.get("source_trace", []), "$.source_trace")
+    for trace_index, raw_trace_value in enumerate(traces):
+        trace_path = f"$.source_trace[{trace_index}]"
+        raw_trace = _require_raw_mapping(raw_trace_value, trace_path)
+        register(raw_trace.get("id"), f"{trace_path}.id")
+
+
+def _normalized_text_chars(value: str, path: str) -> int:
+    if not isinstance(value, str):
+        raise ContractError(f"{path} must be a normalized typed string")
+    normalized_newlines = value.replace("\r\n", "\n").replace("\r", "\n")
+    if any(0xD800 <= ord(character) <= 0xDFFF for character in normalized_newlines):
+        raise ContractError(f"{path} contains a lone surrogate")
+    return len(unicodedata.normalize("NFC", normalized_newlines))
+
+
+def _typed_density_text(value: Any, path: str) -> str:
+    if isinstance(value, str):
+        return value
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, Mapping):
+        return "\n".join(
+            _typed_density_text(value[key], f"{path}.{key}")
+            for key in sorted(value)
+            if key != "id"
+        )
+    if isinstance(value, list):
+        return "\n".join(
+            _typed_density_text(item, f"{path}[{index}]")
+            for index, item in enumerate(value)
+        )
+    raise ContractError(f"{path} is outside the normalized typed value domain")
+
+
+def _standard_fragment_projection(
+    sections: tuple[StandardSection, ...],
+) -> FragmentCandidateProjection:
+    families: list[FragmentFamilyCandidate] = []
+    for section in sections:
+        for slide in section.slides:
+            if (
+                len(slide.components) == 1
+                and slide.components[0].kind in COMPONENT_COLLECTION_FIELDS
+            ):
+                component = slide.components[0]
+                field_name = COMPONENT_COLLECTION_FIELDS[component.kind][0]
+                raw_items = component.data[field_name]
+                members = tuple(
+                    FragmentMemberCandidate(
+                        member_id=item["id"],
+                        member_kind="item",
+                        weight_facts=(
+                            ("member_count", 1),
+                            (
+                                "text_chars",
+                                _normalized_text_chars(
+                                    _typed_density_text(
+                                        item,
+                                        (
+                                            f"slide[{slide.id}].component"
+                                            f"[{component.id}].{field_name}[{index}]"
+                                        ),
+                                    ),
+                                    (
+                                        f"slide[{slide.id}].component"
+                                        f"[{component.id}].{field_name}[{index}]"
+                                    ),
+                                ),
+                            ),
+                        ),
+                    )
+                    for index, item in enumerate(raw_items)
+                )
+                family = FragmentFamilyCandidate(
+                    family_key=slide.id,
+                    family_kind="single-collection",
+                    base_slide_id=slide.id,
+                    base_component_id=component.id,
+                    members=members,
+                )
+            else:
+                family = FragmentFamilyCandidate(
+                    family_key=slide.id,
+                    family_kind="multi-component",
+                    base_slide_id=slide.id,
+                    base_component_id=None,
+                    members=tuple(
+                        FragmentMemberCandidate(
+                            member_id=component.id,
+                            member_kind="component",
+                            weight_facts=(("member_count", 1),),
+                        )
+                        for component in slide.components
+                    ),
+                )
+            families.append(family)
+    return FragmentCandidateProjection(
+        version=1,
+        scenario="standard",
+        families=tuple(sorted(families, key=lambda family: family.family_key)),
+    )
 
 
 def _normalize_source_trace(
@@ -92,6 +295,9 @@ def normalize_standard(
     *,
     strict: bool = False,
 ) -> StandardModel:
+    identity_version = parse_identity_capability(raw, path="$")
+    if identity_version == 1:
+        _validate_standard_identity_v1_raw(raw)
     metadata, classification_report = normalize_classification(
         dict(raw.get("metadata", {}))
     )
@@ -137,6 +343,11 @@ def normalize_standard(
                 notes=str(raw_slide.get("notes", "")),
                 source_refs=tuple(str(ref) for ref in raw_slide.get("source_refs", [])),
                 intent=_normalize_intent(raw_slide.get("intent")),
+                id=(
+                    raw_slide["id"]
+                    if identity_version == 1
+                    else ""
+                ),
             )
             for raw_slide in raw_slides
         )
@@ -147,6 +358,11 @@ def normalize_standard(
                 title=title,
                 subtitle=str(raw_section.get("subtitle", "")).strip(),
                 slides=slides,
+                id=(
+                    raw_section["id"]
+                    if identity_version == 1
+                    else ""
+                ),
             )
         )
     legal = raw.get("legal", brand.id == "group-standard-2024")
@@ -156,9 +372,10 @@ def normalize_standard(
         _normalize_source_trace(trace, index)
         for index, trace in enumerate(raw.get("source_trace", []))
     )
+    normalized_sections = tuple(sections)
     return StandardModel(
         metadata=metadata,
-        sections=tuple(sections),
+        sections=normalized_sections,
         closing=dict(raw.get("closing", {})),
         legal=legal,
         source_trace=tuple(trace for trace, _ in normalized_traces),
@@ -169,4 +386,15 @@ def normalize_standard(
         source_registry=_normalize_source_registry(raw.get("source_registry")),
         trace_metadata=tuple(metadata for _, metadata in normalized_traces),
         strict=strict,
+        identity_version=identity_version,
+        deck_id=(
+            metadata["deck_id"]
+            if identity_version == 1
+            else ""
+        ),
+        fragment_projection=(
+            _standard_fragment_projection(normalized_sections)
+            if identity_version == 1
+            else None
+        ),
     )

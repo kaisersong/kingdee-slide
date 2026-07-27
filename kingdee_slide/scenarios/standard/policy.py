@@ -5,7 +5,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from kingdee_slide.ir import KingdeeDeck
+from kingdee_slide.ir import KingdeeDeck, validate_structured_identity
 from kingdee_slide.source_registry import (
     is_safe_relative_source_file_name,
 )
@@ -703,6 +703,8 @@ def validate_standard(
     model: StandardModel | None,
     deck: KingdeeDeck,
 ) -> ValidationReport:
+    if deck.identity_version == 1:
+        validate_structured_identity(deck)
     issues: list[Issue] = []
     if deck.scenario != "standard":
         issues.append(
