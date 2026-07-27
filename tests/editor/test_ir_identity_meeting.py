@@ -221,6 +221,37 @@ def test_meeting_density_replan_changes_only_frozen_facts_not_user_seeds():
     assert comparison.changes[0].reason == "family-record-changed"
 
 
+def test_meeting_same_length_copy_and_topic_reorder_keep_user_seed_projection():
+    first = identity_input()
+    changed = identity_input()
+    changed["topics"][0]["recommendations"][0]["text"] = "聚焦高价值用户"
+
+    first_projection = normalize_meeting(first).fragment_projection
+    changed_projection = normalize_meeting(changed).fragment_projection
+
+    assert first_projection.families[0].members[0].member_id == "recommendation-focus"
+    assert changed_projection.families[0].members[0].member_id == "recommendation-focus"
+    assert first_projection.families[0].members[0].weight_facts == changed_projection.families[0].members[0].weight_facts
+
+
+@pytest.mark.parametrize(
+    "excerpt",
+    [
+        "行动页事实记录",
+        "请单独生成指标页",
+        "如果需要请单独生成行动页",
+        "不要单独生成行动页",
+        "有人说请单独生成行动页",
+    ],
+)
+def test_meeting_detail_negative_intent_matrix_is_fail_closed(excerpt):
+    raw = identity_input()
+    raw["source_trace"][0]["source_excerpt"] = excerpt
+
+    with pytest.raises(ContractError, match="source_ref|intent"):
+        normalize_meeting(raw)
+
+
 def test_meeting_structured_planner_never_calls_legacy_density_splitter(monkeypatch):
     import kingdee_slide.scenarios.meeting_report.plan as plan_module
 
