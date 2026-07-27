@@ -306,6 +306,87 @@ def _standard_fragment_projection(
     )
 
 
+def validate_standard_identity_v1_model(
+    model: StandardModel,
+) -> FragmentCandidateProjection:
+    """Validate the mutable current model before structured planning consumes it."""
+
+    identities: dict[str, str] = {}
+
+    def register(value: Any, path: str) -> None:
+        identity = validate_user_identity_seed(value, path)
+        first_path = identities.get(identity)
+        if first_path is not None:
+            raise ContractError(
+                f"duplicate current identity {identity!r}: "
+                f"{path} conflicts with {first_path}"
+            )
+        identities[identity] = path
+
+    if not isinstance(model.metadata, Mapping):
+        raise ContractError("metadata must be an object")
+    if model.deck_id != model.metadata.get("deck_id"):
+        raise ContractError("model.deck_id must exactly match metadata.deck_id")
+    register(model.deck_id, "deck_id")
+
+    if not isinstance(model.sections, tuple) or not model.sections:
+        raise ContractError("sections must be a non-empty tuple")
+    for section_index, section in enumerate(model.sections):
+        section_path = f"sections[{section_index}]"
+        if not isinstance(section, StandardSection):
+            raise ContractError(f"{section_path} must be a StandardSection")
+        register(section.id, f"{section_path}.id")
+        if not isinstance(section.slides, tuple) or not section.slides:
+            raise ContractError(f"{section_path}.slides must be a non-empty tuple")
+        for slide_index, slide in enumerate(section.slides):
+            slide_path = f"{section_path}.slides[{slide_index}]"
+            if not isinstance(slide, StandardSlideSpec):
+                raise ContractError(f"{slide_path} must be a StandardSlideSpec")
+            register(slide.id, f"{slide_path}.id")
+            if not isinstance(slide.components, tuple) or not slide.components:
+                raise ContractError(
+                    f"{slide_path}.components must be a non-empty tuple"
+                )
+            for component_index, component in enumerate(slide.components):
+                component_path = f"{slide_path}.components[{component_index}]"
+                if not isinstance(component, Component):
+                    raise ContractError(f"{component_path} must be a Component")
+                register(component.id, f"{component_path}.id")
+                data_path = f"{component_path}.data"
+                if not isinstance(component.data, Mapping):
+                    raise ContractError(f"{data_path} must be an object")
+                try:
+                    Component(
+                        kind=component.kind,
+                        data=dict(component.data),
+                        source_refs=component.source_refs,
+                        id=component.id,
+                    )
+                except (ContractError, KeyError, TypeError, ValueError) as exc:
+                    raise ContractError(f"{data_path} is invalid: {exc}") from exc
+                for field_name in COMPONENT_COLLECTION_FIELDS.get(component.kind, ()):
+                    if component.kind == "comparison" and field_name not in component.data:
+                        continue
+                    items = component.data.get(field_name)
+                    if not isinstance(items, list):
+                        raise ContractError(f"{data_path}.{field_name} must be an array")
+                    for item_index, item in enumerate(items):
+                        item_path = f"{data_path}.{field_name}[{item_index}]"
+                        if not isinstance(item, Mapping):
+                            raise ContractError(f"{item_path} must be an object")
+                        register(item.get("id"), f"{item_path}.id")
+
+    if not isinstance(model.source_trace, tuple):
+        raise ContractError("source_trace must be a tuple")
+    for trace_index, trace in enumerate(model.source_trace):
+        trace_path = f"source_trace[{trace_index}]"
+        if not isinstance(trace, SourceTrace):
+            raise ContractError(f"{trace_path} must be a SourceTrace")
+        register(trace.id, f"{trace_path}.id")
+
+    return _standard_fragment_projection(model.sections)
+
+
 def _normalize_source_trace(
     raw: Mapping[str, Any],
     index: int,

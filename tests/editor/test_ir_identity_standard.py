@@ -1010,3 +1010,101 @@ def test_matrix_uncovered_fields_exclude_item_id_leaf():
     uncovered = [field["field_pointer"] for field in component["fields"] if field["result"] == "uncovered"]
     assert uncovered
     assert all(not pointer.endswith("/id") for pointer in uncovered)
+
+
+@pytest.mark.parametrize(
+    ("deck_id", "metadata_deck_id"),
+    [
+        ("", ""),
+        ("sys.deck", "sys.deck"),
+        ("UPPER", "UPPER"),
+        ("deck-current", "deck-metadata"),
+    ],
+)
+def test_structured_planner_revalidates_current_deck_identity_and_metadata_match(
+    deck_id, metadata_deck_id
+):
+    model = normalize_standard(identity_input())
+    metadata = dict(model.metadata)
+    metadata["deck_id"] = metadata_deck_id
+
+    with pytest.raises(ContractError, match="deck_id|identity|metadata"):
+        plan_standard(replace(model, deck_id=deck_id, metadata=metadata))
+
+
+def test_structured_planner_rejects_current_cross_layer_source_collision():
+    model = normalize_standard(identity_input())
+    object.__setattr__(model.source_trace[0], "id", model.deck_id)
+
+    with pytest.raises(ContractError, match="duplicate|identity|source_trace"):
+        plan_standard(model)
+
+
+def test_structured_planner_rejects_current_deck_section_collision():
+    model = normalize_standard(identity_input())
+    section = replace(model.sections[0], id=model.deck_id)
+
+    with pytest.raises(ContractError, match="duplicate|identity|deck_id|sections"):
+        plan_standard(replace(model, sections=(section, *model.sections[1:])))
+
+
+def test_structured_planner_rejects_current_cross_layer_item_collision():
+    model = normalize_standard(one_collection_input("要点"))
+    component = model.sections[0].slides[0].components[0]
+    component.data["items"][0]["id"] = component.id
+
+    with pytest.raises(ContractError, match="duplicate|identity|id"):
+        plan_standard(model)
+
+
+@pytest.mark.parametrize("shape", ["empty-sections", "empty-slides", "empty-components"])
+def test_structured_planner_rejects_empty_current_model_shapes(shape):
+    model = normalize_standard(identity_input())
+    if shape == "empty-sections":
+        malformed = replace(model, sections=(), fragment_projection=replace(model.fragment_projection, families=()))
+    elif shape == "empty-slides":
+        section = replace(model.sections[0], slides=())
+        malformed = replace(model, sections=(section, *model.sections[1:]))
+    else:
+        slide = replace(model.sections[0].slides[0], components=())
+        section = replace(model.sections[0], slides=(slide, *model.sections[0].slides[1:]))
+        malformed = replace(model, sections=(section, *model.sections[1:]))
+
+    with pytest.raises(ContractError, match="sections|slides|components|structured"):
+        plan_standard(malformed)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [None, 42, {"items": [], 1: "illegal", "future": "mixed"}],
+)
+def test_structured_planner_wraps_mutable_component_data_as_path_contract_error(payload):
+    model = normalize_standard(identity_input())
+    component = model.sections[0].slides[0].components[0]
+    object.__setattr__(component, "data", payload)
+
+    with pytest.raises(
+        ContractError,
+        match=r"sections\[0\]\.slides\[0\]\.components\[0\]\.data",
+    ):
+        plan_standard(model)
+
+
+def test_legacy_planner_rejects_section_or_slide_v1_residue_not_component_ids():
+    raw = identity_input()
+    raw.pop("identity")
+    legacy = normalize_standard(raw)
+
+    plan_standard(legacy)
+    assert legacy.deck_id == ""
+    assert legacy.fragment_projection is None
+    assert legacy.sections[0].slides[0].components[0].id == "component-metrics"
+
+    residue_section = replace(legacy.sections[0], id="section-v1-residue")
+    with pytest.raises(ContractError, match="legacy|residue|identity"):
+        plan_standard(replace(legacy, sections=(residue_section, *legacy.sections[1:])))
+
+    residue_slide = replace(legacy.sections[0].slides[0], id="slide-v1-residue")
+    section_with_slide = replace(legacy.sections[0], slides=(residue_slide,))
+    with pytest.raises(ContractError, match="legacy|residue|identity"):
+        plan_standard(replace(legacy, sections=(section_with_slide, *legacy.sections[1:])))

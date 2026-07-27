@@ -21,7 +21,7 @@ from kingdee_slide.validation.density import load_density_policy, split_items_by
 
 from .layout_contract import infer_standard_layout
 from .model import StandardModel, StandardSlideSpec
-from .normalize import _standard_fragment_projection
+from .normalize import validate_standard_identity_v1_model
 from .policy import (
     _json_pointer_leaf_paths,
     source_fact_assurance,
@@ -343,7 +343,7 @@ def _plan_standard_structured(model: StandardModel) -> KingdeeDeck:
         raise ContractError(
             "structured standard model requires fragment projection"
         )
-    rebuilt_projection = _standard_fragment_projection(model.sections)
+    rebuilt_projection = validate_standard_identity_v1_model(model)
     if rebuilt_projection != model.fragment_projection:
         raise ContractError("structured standard fragment projection drift")
     frozen_policy = load_fragmentation_policy()
@@ -518,6 +518,9 @@ def plan_standard(model: StandardModel) -> KingdeeDeck:
         return _plan_standard_structured(model)
     if model.deck_id or model.fragment_projection is not None:
         raise ContractError("legacy standard model contains structured identity residue")
+    for section in model.sections:
+        if section.id or any(slide.id for slide in section.slides):
+            raise ContractError("legacy standard model contains structured identity residue")
     slides: list[Slide] = []
     coverage_targets: list[dict[str, object]] = []
 
