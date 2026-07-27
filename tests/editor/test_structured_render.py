@@ -3,14 +3,17 @@ from __future__ import annotations
 import json
 import importlib.util
 import hashlib
+from dataclasses import replace
 from functools import lru_cache
 from pathlib import Path
+import unicodedata
 
 import pytest
 import yaml
 from bs4 import BeautifulSoup
 
 from kingdee_slide.editor.hashes import document_hash, serialize_editor_doc_script_data
+from kingdee_slide.ir import Component
 from kingdee_slide.pipeline import generate_file
 from kingdee_slide.renderer.html import render_deck
 from kingdee_slide.scenarios.meeting_report import (
@@ -98,6 +101,70 @@ def test_structured_visible_dom_has_contract_bindings_and_components():
     assert soup.select("[data-kd-locked]")
 
 
+def test_structured_render_preserves_business_whitespace_and_unicode():
+    base = _validated_standard()
+    slides = list(base.deck.slides)
+    slide_index = next(
+        index for index, slide in enumerate(slides) if slide.id == "slide-metrics"
+    )
+    slide = slides[slide_index]
+    components = list(slide.components)
+    component = components[0]
+    data = json.loads(json.dumps(component.data, ensure_ascii=False))
+    padded_label = "  PADDED\r\nCafe\u0301  "
+    data["items"][0]["label"] = padded_label
+    components[0] = Component(
+        id=component.id,
+        kind=component.kind,
+        data=data,
+        source_refs=component.source_refs,
+    )
+    slides[slide_index] = replace(
+        slide,
+        title="  TITLE Cafe\u0301  ",
+        subtitle="  SUBTITLE\r\nCafe\u0301  ",
+        components=tuple(components),
+    )
+    validated = validate_deck_or_raise(
+        replace(base.deck, slides=tuple(slides)),
+        scenario=STANDARD_SCENARIO,
+        model=None,
+    )
+
+    html_text = render_deck(
+        validated,
+        editor_mode="structured",
+        runtime_version="1.0.0",
+    )
+    soup = BeautifulSoup(html_text, "html.parser")
+    doc_script = soup.select_one("script#kingdee-doc")
+    assert doc_script is not None
+    doc = json.loads(doc_script.string or doc_script.get_text())
+
+    assert not validate_html_text(html_text, validated.deck).fatal
+    assert doc["slides"][3]["title"]["value"] == "  TITLE Cafe\u0301  "
+    assert doc["slides"][3]["subtitle"]["value"] == "  SUBTITLE\r\nCafe\u0301  "
+    label = soup.select_one(
+        '[data-kd-binding="component-metrics.items.metric-01.label"]'
+    )
+    assert label is not None
+    assert unicodedata.normalize("NFC", label.get_text()).replace(
+        "\r\n", "\n"
+    ) == unicodedata.normalize("NFC", padded_label).replace("\r\n", "\n")
+
+
+def test_meeting_structured_render_reconciles_actual_legacy_type_roles():
+    validated = _validated_meeting()
+
+    html_text = render_deck(
+        validated,
+        editor_mode="structured",
+        runtime_version="1.0.0",
+    )
+
+    assert not validate_html_text(html_text, validated.deck).fatal
+
+
 def test_legacy_renderer_default_does_not_embed_editor_contract():
     html_text = render_deck(_validated_standard())
 
@@ -167,6 +234,45 @@ def test_legacy_identity_fixture_bytes_remain_pinned(factory, expected_sha256):
 def test_structured_validator_rejects_dom_tamper_even_with_valid_embedded_doc(tamper):
     html_text = _structured_html()
     soup = BeautifulSoup(html_text, "html.parser")
+    tamper(soup)
+
+    report = validate_html_text(str(soup))
+
+    assert "structured_contract_invalid" in report.codes
+    assert not report.ok
+
+
+@pytest.mark.parametrize(
+    "tamper",
+    [
+        lambda soup: setattr(
+            soup.select_one(".cover-confidentiality"),
+            "string",
+            "tampered-locked-classification",
+        ),
+        lambda soup: setattr(
+            soup.select_one(".agenda-index"),
+            "string",
+            "99",
+        ),
+        lambda soup: soup.select_one(".agenda-index").__setitem__(
+            "data-kd-derived-from",
+            "tampered.source",
+        ),
+        lambda soup: soup.select_one(".cover-confidentiality").__setitem__(
+            "data-cover-field",
+            "speaker",
+        ),
+        lambda soup: soup.select_one("main").__setitem__(
+            "aria-label",
+            "tampered-unregistered-allowlist-attribute",
+        ),
+    ],
+)
+def test_structured_validator_rejects_locked_derived_and_unregistered_attr_tamper(
+    tamper,
+):
+    soup = BeautifulSoup(_structured_html(), "html.parser")
     tamper(soup)
 
     report = validate_html_text(str(soup))
