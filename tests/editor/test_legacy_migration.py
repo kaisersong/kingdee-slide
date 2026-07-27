@@ -690,9 +690,10 @@ def test_migration_raised_exception_channel_never_discloses_removed_copy(
     sentinel = "SENSITIVE-EXCEPTION-07da8776"
     closing = (
         '<section class="slide closing" data-role="closing" '
-        f'data-slide-title="{sentinel}" data-notes="{sentinel}-notes">'
+        f'data-slide-title="{sentinel}" data-notes="{sentinel}">'
         '<div class="closing-content">'
         f'<h2 class="closing-title">{sentinel}</h2>'
+        f'<p class="closing-subtitle">{sentinel}</p>'
         "</div></section>"
     )
     output = tmp_path / "existing.html"
@@ -701,7 +702,7 @@ def test_migration_raised_exception_channel_never_discloses_removed_copy(
     module = importlib.import_module("scripts.migrate_legacy_html")
 
     def fail_replace(source: str, target: Path) -> None:
-        raise OSError("atomic replacement failed")
+        raise OSError(sentinel)
 
     monkeypatch.setattr(module.os, "replace", fail_replace)
 
@@ -715,9 +716,86 @@ def test_migration_raised_exception_channel_never_discloses_removed_copy(
         )
 
     captured = capsys.readouterr()
-    serialized = repr(caught.value) + captured.out + captured.err
+    serialized = (
+        str(caught.value)
+        + repr(caught.value)
+        + repr(caught.value.__cause__)
+        + repr(caught.value.__context__)
+        + captured.out
+        + captured.err
+    )
+    assert sentinel not in serialized
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
+    assert output.read_bytes() == before
+
+
+def test_surrogate_content_returns_closed_nondisclosing_failure():
+    sentinel = "SENSITIVE-SURROGATE-2f8c112b"
+    invalid = sentinel + "\ud800"
+    closing = (
+        '<section class="slide closing" data-role="closing" '
+        f'data-slide-title="{invalid}" data-notes="{invalid}">'
+        '<div class="closing-content">'
+        f'<h2 class="closing-title">{invalid}</h2>'
+        f'<p class="closing-subtitle">{invalid}</p>'
+        "</div></section>"
+    )
+
+    result = migrate_legacy_html_text(
+        _legacy_html(closing=closing),
+        confirm_remove_standard_closing_content=True,
+        executed_at=NOW,
+    )
+    serialized = repr(result) + json.dumps(result.report, ensure_ascii=True)
+
+    assert not result.ok
+    assert result.html is None
+    assert sentinel not in serialized
+
+
+def test_invalid_utf8_file_and_cli_return_closed_nondisclosing_failure(
+    tmp_path: Path,
+):
+    sentinel = "SENSITIVE-INVALID-UTF8-6d204ee1"
+    source = tmp_path / "input.html"
+    source.write_bytes(
+        b"<html><body>" + sentinel.encode("ascii") + b"\xff</body></html>"
+    )
+    output = tmp_path / "existing.html"
+    output.write_text("keep-existing", encoding="utf-8")
+    before = output.read_bytes()
+    before_mtime = output.stat().st_mtime_ns
+
+    result = migrate_legacy_file(
+        source,
+        output,
+        executed_at=NOW,
+    )
+    serialized = repr(result) + json.dumps(result.report, ensure_ascii=True)
+    completed = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts/migrate_legacy_html.py"),
+            str(source),
+            str(tmp_path / "cli-output.html"),
+        ],
+        cwd=ROOT,
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONPATH": "."},
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert not result.ok
+    assert result.html is None
     assert sentinel not in serialized
     assert output.read_bytes() == before
+    assert output.stat().st_mtime_ns == before_mtime
+    assert completed.returncode == 2
+    assert sentinel not in completed.stdout
+    assert sentinel not in completed.stderr
+    assert not (tmp_path / "cli-output.html").exists()
 
 
 def test_confirmed_standard_closing_migration_removes_copy_and_never_upgrades():

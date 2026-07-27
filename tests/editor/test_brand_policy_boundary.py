@@ -289,6 +289,24 @@ def test_public_classification_type_hints_are_runtime_resolvable():
     assert ValidationReport in typing.get_args(return_type)
 
 
+def test_validation_lazy_public_exports_remain_runtime_discoverable():
+    import kingdee_slide.validation as validation
+
+    expected = {
+        "ValidatedDeck",
+        "validate_deck",
+        "validate_deck_or_raise",
+    }
+
+    assert expected <= set(dir(validation))
+    assert expected <= dict(inspect.getmembers(validation)).keys()
+    for name in expected:
+        assert getattr(validation, name) is not None
+        assert name in vars(validation)
+    assert expected <= set(dir(validation))
+    assert expected <= dict(inspect.getmembers(validation)).keys()
+
+
 @pytest.mark.parametrize("profile", PROFILES)
 def test_editor_policy_owner_sources_and_closed_values_are_exact(profile: str):
     _, build, _, _ = _api()
