@@ -24,6 +24,9 @@ _HASH_PREFIX = "sha256:"
 _SNAPSHOT_SCHEMA_V1_DIGEST = (
     "sha256:b210705f8ed8c2e2343e91cc6dac1e1d97fe5b59e283358531c1d604b24caba7"
 )
+_SNAPSHOT_BASE_V1_DIGEST = (
+    "sha256:47ef99a7f1539c46b143b9eec8df8f5eb1cf144d2b538e26dc16c3ab60733d9d"
+)
 _REGISTRY_FIELDS = frozenset(
     {"registryVersion", "snapshotContractDigest", "entries"}
 )
@@ -672,7 +675,10 @@ def _expected_production_policy_rules(scenario: str) -> dict[str, dict[str, str]
     }
 
 
-def _validate_production_policy_payload(registry: Mapping[str, Any]) -> None:
+def _validate_production_authority(
+    registry: Mapping[str, Any],
+    snapshot_contract: Mapping[str, Any],
+) -> None:
     from kingdee_slide.brand.contract import brand_contract_digest
 
     expected_five = [
@@ -685,6 +691,24 @@ def _validate_production_policy_payload(registry: Mapping[str, Any]) -> None:
     ]
     if actual_five != expected_five:
         raise _integrity_error("production policy tuple order or projection mismatch")
+    expected_combinations = [
+        {
+            field: value
+            for field, value in zip(_PROJECTION_FIELDS, projection, strict=True)
+        }
+        for projection in expected_five
+    ]
+    if snapshot_contract["supportedCombinations"] != expected_combinations:
+        raise _integrity_error(
+            "production snapshot combination order or projection mismatch"
+        )
+    snapshot_base = {
+        field: value
+        for field, value in snapshot_contract.items()
+        if field != "supportedCombinations"
+    }
+    if _digest(snapshot_base) != _SNAPSHOT_BASE_V1_DIGEST:
+        raise _integrity_error("production snapshot base authority digest mismatch")
 
     allowed_slide_refs = [
         reference
@@ -707,6 +731,8 @@ def _validate_production_policy_payload(registry: Mapping[str, Any]) -> None:
         for role in _PRODUCTION_SLIDE_ROLES
     }
     for entry in registry["entries"]:
+        if entry["policyRef"]["id"] != "kingdee-editor-policy-v1":
+            raise _integrity_error("production policyRef.id mismatch")
         if entry["brandContractDigest"] != brand_contract_digest(
             entry["brandProfile"]
         ):
@@ -760,7 +786,7 @@ def _validate_complete_editor_authority(
         raise _integrity_error(
             "export eligibility authorities must exactly match policy entries"
         )
-    _validate_production_policy_payload(validated_registry)
+    _validate_production_authority(validated_registry, validated_snapshot)
     return validated_registry, validated_snapshot, validated_export
 
 
