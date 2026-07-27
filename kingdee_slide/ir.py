@@ -514,6 +514,11 @@ def validate_structured_identity(deck: "KingdeeDeck") -> None:
         for component_index, component in enumerate(slide.components):
             component_path = f"slides[{slide_index}].components[{component_index}]"
             require_unique(component.id, f"{component_path}.id")
+            if not isinstance(component.data, Mapping):
+                raise ContractError(
+                    f"invalid structured component identity: "
+                    f"{component_path}.data must be an object"
+                )
             if component.kind == "simple-table":
                 raise ContractError(
                     "unsupported structured identity: "
@@ -526,11 +531,18 @@ def validate_structured_identity(deck: "KingdeeDeck") -> None:
                     and field_name == "items"
                     and field_name not in component.data
                 ):
+                    for side in ("left", "right"):
+                        _validate_text_item(
+                            component.data.get(side),
+                            f"{component_path}.data.{side}",
+                            required_title=True,
+                        )
                     continue
                 items = component.data.get(field_name)
-                if not isinstance(items, list):
+                if not isinstance(items, list) or not items:
                     raise ContractError(
-                        f"invalid structured collection identity: {collection_path} must be an array"
+                        f"invalid structured collection identity: "
+                        f"{collection_path} must be a non-empty array"
                     )
                 for item_index, item in enumerate(items):
                     item_path = f"{collection_path}[{item_index}]"

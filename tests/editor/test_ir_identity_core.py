@@ -140,8 +140,8 @@ def test_structured_validator_requires_item_ids_for_all_dict_item_collections(
         validate_structured_identity(deck)
 
 
-def test_structured_validator_accepts_comparison_left_right_without_item_collection():
-    deck = KingdeeDeck(
+def _comparison_deck(data: dict[str, object]) -> KingdeeDeck:
+    return KingdeeDeck(
         deck_id="comparison-identity",
         scenario="standard",
         metadata={"title": "左右对照"},
@@ -155,17 +155,88 @@ def test_structured_validator_accepts_comparison_left_right_without_item_collect
                     Component(
                         kind="comparison",
                         id="component-comparison",
-                        data={
-                            "left": {"title": "左侧", "text": "甲"},
-                            "right": {"title": "右侧", "text": "乙"},
-                        },
+                        data=data,
                     ),
                 ),
             ),
         ),
     )
 
+
+def test_structured_validator_accepts_comparison_left_right_without_item_collection():
+    deck = _comparison_deck(
+        {
+            "left": {"title": "左侧", "text": "甲"},
+            "right": {"title": "右侧", "text": "乙"},
+        }
+    )
+
     validate_structured_identity(deck)
+
+
+@pytest.mark.parametrize("mutation", ["missing-left", "null-left", "remove-items"])
+def test_structured_validator_revalidates_comparison_union_after_mutation(mutation):
+    if mutation == "remove-items":
+        deck = _comparison_deck(
+            {"items": [{"id": "comparison-item", "title": "对比项", "text": "说明"}]}
+        )
+        deck.slides[0].components[0].data.pop("items")
+    else:
+        deck = _comparison_deck(
+            {
+                "left": {"title": "左侧", "text": "甲"},
+                "right": {"title": "右侧", "text": "乙"},
+            }
+        )
+        if mutation == "missing-left":
+            deck.slides[0].components[0].data.pop("left")
+        else:
+            deck.slides[0].components[0].data["left"] = None
+
+    with pytest.raises(ContractError, match=r"comparison|components\[0\]\.data"):
+        validate_structured_identity(deck)
+
+
+@pytest.mark.parametrize("kind", ["comparison", "metrics"])
+def test_structured_validator_rejects_empty_present_identity_collection(kind):
+    deck = (
+        _comparison_deck(
+            {"items": [{"id": "comparison-item", "title": "对比项", "text": "说明"}]}
+        )
+        if kind == "comparison"
+        else structured_deck()
+    )
+    deck.slides[0].components[0].data["items"] = []
+
+    with pytest.raises(ContractError, match=r"data\.items|non-empty"):
+        validate_structured_identity(deck)
+
+
+def test_structured_validator_rejects_non_mapping_component_data_with_path():
+    deck = _comparison_deck(
+        {
+            "left": {"title": "左侧", "text": "甲"},
+            "right": {"title": "右侧", "text": "乙"},
+        }
+    )
+    object.__setattr__(deck.slides[0].components[0], "data", None)
+
+    with pytest.raises(ContractError, match=r"components\[0\]\.data"):
+        validate_structured_identity(deck)
+
+
+def test_comparison_item_identity_stays_in_global_collision_domain():
+    deck = _comparison_deck(
+        {
+            "items": [
+                {"id": "comparison-shared", "title": "对比一", "text": "甲"},
+                {"id": "comparison-shared", "title": "对比二", "text": "乙"},
+            ]
+        }
+    )
+
+    with pytest.raises(ContractError, match="duplicate identity: comparison-shared"):
+        validate_structured_identity(deck)
 
 
 @pytest.mark.parametrize(
