@@ -89,7 +89,11 @@ def _closed_mapping(
 ) -> Mapping[str, Any]:
     if not isinstance(value, Mapping):
         raise ContractError(f"{path} must be an object")
-    actual = set(value)
+    raw_keys = tuple(value)
+    for raw_key in raw_keys:
+        if not isinstance(raw_key, str):
+            raise ContractError(f"{path} object key must be a string")
+    actual = set(raw_keys)
     missing = keys - actual
     unknown = actual - keys
     if missing:
@@ -130,6 +134,16 @@ def _approved_policy_ref() -> FragmentPolicyRef:
         id=_POLICY_ID,
         digest=f"sha256:{_POLICY_RAW_SHA256}",
     )
+
+
+def _require_approved_policy_ref(value: Any, path: str) -> FragmentPolicyRef:
+    if not isinstance(value, FragmentPolicyRef):
+        raise ContractError(f"{path} must be FragmentPolicyRef")
+    value.__post_init__()
+    approved = _approved_policy_ref()
+    if value.id != approved.id or value.digest != approved.digest:
+        raise ContractError(f"{path} does not match frozen A1 authority")
+    return value
 
 
 @dataclass(frozen=True)
@@ -178,8 +192,7 @@ class FragmentationPolicy:
         _require_raw_hash(self.raw_sha256, "policy.raw_sha256")
         if self.raw_sha256 != _POLICY_RAW_SHA256:
             raise ContractError("policy raw digest does not match frozen A1 authority")
-        if self.policy_ref != _approved_policy_ref():
-            raise ContractError("policy_ref does not match frozen A1 authority")
+        _require_approved_policy_ref(self.policy_ref, "policy_ref")
 
 
 def _parse_a1_policy(raw: bytes) -> FragmentationPolicy:
@@ -544,8 +557,9 @@ class FragmentPartitionRecord:
     signature_digest: str
 
     def __post_init__(self) -> None:
+        approved_policy_digest = _approved_policy_ref().digest
         partitions = _validate_signature_inputs(
-            policy_digest="sha256:" + ("0" * 64),
+            policy_digest=approved_policy_digest,
             stage=self.stage,
             family_kind=self.family_kind,
             base_slide_id=self.base_slide_id,
@@ -570,6 +584,7 @@ class FragmentPartitionRecord:
         ):
             if not isinstance(fragment, FragmentMapping):
                 raise ContractError(f"fragments[{index - 1}] must be FragmentMapping")
+            fragment.__post_init__()
             if fragment.ordinal != index:
                 raise ContractError("fragment ordinals must be consecutive from 1")
             if fragment.member_ids != partition:
@@ -603,6 +618,19 @@ class FragmentPartitionRecord:
                 if fragment.component_id != expected_component:
                     raise ContractError("derived fragment component mapping is invalid")
         _require_hash(self.signature_digest, "signature_digest")
+        expected_signature = fragment_partition_signature(
+            policy_digest=approved_policy_digest,
+            stage=self.stage,
+            family_kind=self.family_kind,
+            base_slide_id=self.base_slide_id,
+            base_component_id=self.base_component_id,
+            operations=self.operations,
+            round_number=self.round_number,
+            parent_signature_digest=self.parent_signature_digest,
+            partitions=self.partitions,
+        )
+        if self.signature_digest != expected_signature:
+            raise ContractError("fragment record signature_digest is invalid")
 
 
 def _record_key(
@@ -634,10 +662,10 @@ class FragmentPartitions:
 
     def __post_init__(self) -> None:
         _require_exact_int(self.version, 1, "fragment_partitions.version")
-        if self.policy_ref != _approved_policy_ref():
-            raise ContractError(
-                "fragment_partitions policy_ref does not match package authority"
-            )
+        _require_approved_policy_ref(
+            self.policy_ref,
+            "fragment_partitions.policy_ref",
+        )
         families = _tuple(self.families, "fragment_partitions.families")
         if not all(isinstance(record, FragmentPartitionRecord) for record in families):
             raise ContractError(
@@ -937,6 +965,8 @@ class FragmentFamilyCandidate:
             raise ContractError("fragment candidate family must be non-empty")
         if not all(isinstance(member, FragmentMemberCandidate) for member in members):
             raise ContractError("members must contain FragmentMemberCandidate")
+        for member in members:
+            member.__post_init__()
         if any(member.member_kind != expected_member_kind for member in members):
             raise ContractError("candidate member kind does not match family kind")
         member_ids = tuple(member.member_id for member in members)
@@ -959,6 +989,8 @@ class FragmentCandidateProjection:
             raise ContractError(
                 "projection families must contain FragmentFamilyCandidate"
             )
+        for family in families:
+            family.__post_init__()
         family_keys = tuple(family.family_key for family in families)
         if len(set(family_keys)) != len(family_keys):
             raise ContractError("projection family_key values must be unique")
@@ -1015,6 +1047,7 @@ def expected_source_fragment_partition_records(
         raise ContractError(
             "classifier projection must be FragmentCandidateProjection"
         )
+    projection.__post_init__()
     if not isinstance(frozen_policy, FragmentationPolicy):
         raise ContractError("classifier policy must be FragmentationPolicy")
     # Re-run the constructor invariants for caller-created values.

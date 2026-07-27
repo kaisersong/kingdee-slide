@@ -770,6 +770,132 @@ def test_b1_missing_and_extra_changes_reject_malformed_single_side_digests():
         )
 
 
+def test_record_constructor_and_comparator_reject_forged_semantic_signature():
+    api = _fragmentation()
+    record = _records(_component_projection(member_count=1))[0]
+    forged_digest = "sha256:" + ("f" * 64)
+
+    with pytest.raises(ContractError, match="signature"):
+        replace(record, signature_digest=forged_digest)
+
+    object.__setattr__(record, "signature_digest", forged_digest)
+    with pytest.raises(ContractError, match="signature"):
+        api.compare_fragment_partition_records((record,), (record,))
+
+
+def test_record_envelope_and_comparator_reject_corrupted_fragment_mapping():
+    api = _fragmentation()
+    record = _records(_component_projection(member_count=1))[0]
+    object.__setattr__(record.fragments[0], "semantic_key", "sem.wrong")
+
+    with pytest.raises(ContractError, match="semantic_key"):
+        record.__post_init__()
+    with pytest.raises(ContractError, match="semantic_key"):
+        api.FragmentPartitions(
+            version=1,
+            policy_ref=api.load_fragmentation_policy().policy_ref,
+            families=(record,),
+        )
+    with pytest.raises(ContractError, match="semantic_key"):
+        api.compare_fragment_partition_records((record,), (record,))
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        (("member_count", 1), ("text_chars", -1)),
+        (("member_count", 1), ("text_chars", True)),
+        (("text_chars", 400), ("member_count", 1)),
+    ],
+)
+def test_classifier_revalidates_corrupted_member_weight_facts(facts):
+    api = _fragmentation()
+    projection = _item_projection((400, 400))
+    object.__setattr__(projection.families[0].members[1], "weight_facts", facts)
+
+    with pytest.raises(ContractError, match="weight|fact|integer"):
+        api.expected_source_fragment_partition_records(
+            projection,
+            api.load_fragmentation_policy(),
+        )
+
+
+def test_classifier_revalidates_corrupted_member_kind():
+    api = _fragmentation()
+    projection = _component_projection(member_count=1)
+    object.__setattr__(
+        projection.families[0].members[0],
+        "member_kind",
+        "item",
+    )
+
+    with pytest.raises(ContractError, match="member|kind|fact"):
+        api.expected_source_fragment_partition_records(
+            projection,
+            api.load_fragmentation_policy(),
+        )
+
+
+@pytest.mark.parametrize("mutation", ["duplicate", "unsorted"])
+def test_classifier_revalidates_corrupted_projection_family_order_and_uniqueness(
+    mutation,
+):
+    api = _fragmentation()
+    projection = _component_projection(family_count=2, member_count=1)
+    families = projection.families
+    object.__setattr__(
+        projection,
+        "families",
+        (families[0], families[0])
+        if mutation == "duplicate"
+        else tuple(reversed(families)),
+    )
+
+    with pytest.raises(ContractError, match="family|unique|sorted"):
+        api.expected_source_fragment_partition_records(
+            projection,
+            api.load_fragmentation_policy(),
+        )
+
+
+def test_package_authority_constructors_reject_policy_ref_equality_spoof():
+    api = _fragmentation()
+
+    class PretendPolicyRef:
+        id = "attacker-policy"
+        digest = "sha256:" + ("f" * 64)
+
+        def __eq__(self, other):
+            return True
+
+        def __ne__(self, other):
+            return False
+
+    spoof = PretendPolicyRef()
+    with pytest.raises(ContractError, match="policy_ref|FragmentPolicyRef|type"):
+        replace(api.load_fragmentation_policy(), policy_ref=spoof)
+    with pytest.raises(ContractError, match="policy_ref|FragmentPolicyRef|type"):
+        api.FragmentPartitions(
+            version=1,
+            policy_ref=spoof,
+            families=(),
+        )
+
+
+def test_ir_wire_mixed_type_unknown_keys_raise_path_bearing_contract_error():
+    api = _fragmentation()
+    wire = api.FragmentPartitions(
+        version=1,
+        policy_ref=api.load_fragmentation_policy().policy_ref,
+        families=(),
+    ).to_ir_dict()
+    wire["unknown"] = "value"
+    wire[1] = "mixed-key"
+
+    with pytest.raises(ContractError, match=r"fragment_partitions.*key|key.*string"):
+        api.FragmentPartitions.from_ir_dict(wire)
+
+
 def test_fragmentation_import_graph_is_leaf():
     module = _fragmentation()
     source = inspect.getsource(module)
