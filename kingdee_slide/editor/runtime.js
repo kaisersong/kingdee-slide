@@ -636,42 +636,64 @@
       );
     });
     var docScript = clone.querySelector('script#kingdee-doc');
-    if (docScript) {
-      try {
-        var doc = JSON.parse(docScript.textContent);
-        var changedBindings = Object.keys(this.changedBindings).map(function (path) {
-          return { binding: path };
-        });
-        doc.provenance = Object.assign({}, doc.provenance, {
-          state: 'validation-required',
-          editCount: (doc.provenance && doc.provenance.editCount ? doc.provenance.editCount : 0) + changedBindings.length,
-          changedBindings: changedBindings,
-        });
-        docScript.textContent = JSON.stringify(doc)
-          .replace(/&/g, '\\u0026')
-          .replace(/</g, '\\u003c')
-          .replace(/\u2028/g, '\\u2028')
-          .replace(/\u2029/g, '\\u2029');
-      } catch (error) {
-        /* leave the embedded doc untouched if it cannot be parsed */
-      }
+    if (!docScript) {
+      return Promise.resolve('<!doctype html>\n' + clone.outerHTML);
     }
-    return '<!doctype html>\n' + clone.outerHTML;
+    var doc;
+    try {
+      doc = JSON.parse(docScript.textContent);
+    } catch (error) {
+      return Promise.resolve('<!doctype html>\n' + clone.outerHTML);
+    }
+    var entries = Object.keys(this.changedBindings).map(function (path) {
+      return { path: path, changed: this.changedBindings[path] };
+    }, this);
+    /* changedBindings entries must carry sha256 beforeHash/afterHash of
+     * the value, matching the schema's closed {binding, beforeHash,
+     * afterHash} shape (kingdee_slide/editor/schema-v1.json's
+     * changedBinding $def) -- a bare {binding} object is not valid
+     * EditorDoc provenance and would fail parse_structured_html/
+     * validate_editor_doc on the Python side. */
+    return Promise.all(
+      entries.map(function (entry) {
+        return Promise.all([
+          canonicalSha256({ value: entry.changed.before }),
+          canonicalSha256({ value: entry.changed.after }),
+        ]).then(function (hashes) {
+          return { binding: entry.path, beforeHash: hashes[0], afterHash: hashes[1] };
+        });
+      })
+    ).then(function (changedBindings) {
+      doc.provenance = Object.assign({}, doc.provenance, {
+        state: 'validation-required',
+        editCount: (
+          doc.provenance && doc.provenance.editCount ? doc.provenance.editCount : 0
+        ) + changedBindings.length,
+        changedBindings: changedBindings,
+      });
+      docScript.textContent = JSON.stringify(doc)
+        .replace(/&/g, '\\u0026')
+        .replace(/</g, '\\u003c')
+        .replace(/\u2028/g, '\\u2028')
+        .replace(/\u2029/g, '\\u2029');
+      return '<!doctype html>\n' + clone.outerHTML;
+    });
   };
 
   EditSession.prototype.save = function () {
     if (this.blocked()) return;
-    var html = this.exportHtml();
-    var blob = new Blob([html], { type: 'text/html' });
-    var url = URL.createObjectURL(blob);
-    var link = document.createElement('a');
-    link.href = url;
-    link.download = (document.title || 'deck') + '-edited.html';
-    link.style.display = 'none';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    this.exportHtml().then(function (html) {
+      var blob = new Blob([html], { type: 'text/html' });
+      var url = URL.createObjectURL(blob);
+      var link = document.createElement('a');
+      link.href = url;
+      link.download = (document.title || 'deck') + '-edited.html';
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    });
   };
 
   function setupEditTransaction(badge) {
