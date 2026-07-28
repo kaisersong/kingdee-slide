@@ -235,21 +235,43 @@ def render_deck(
     if editor_mode == "legacy":
         return legacy_html
 
+    from kingdee_slide.editor.compiler import compile_editor_doc
+
+    doc = compile_editor_doc(validated, runtime_version=runtime_version)
+    return render_structured_html_for_doc(doc, legacy_html=legacy_html)
+
+
+def render_structured_html_for_doc(doc, *, legacy_html: str | None = None) -> str:
+    """Render a structured-mode HTML artifact directly from an existing
+    EditorDoc, preserving that doc's own documentId/revision/provenance/
+    hash triple exactly as given rather than compiling a fresh "verified"
+    document from a ValidatedDeck.
+
+    This is the save-path counterpart to render_deck(editor_mode=
+    "structured"): render_deck always produces a brand-new, first-time-
+    verified EditorDoc (compile_editor_doc's provenance.state is always
+    "verified"), which is correct for initial generation but would
+    silently discard an Agent/browser patch's "validation-required"
+    state and its own already-computed hashes if reused for the save
+    round trip. Task 7's controlled single-file save calls this instead.
+    """
+
     from bs4 import BeautifulSoup
 
-    from kingdee_slide.editor.compiler import compile_editor_doc
+    from kingdee_slide.editor.compiler import _projection_html
     from kingdee_slide.editor.reconcile import (
         assert_snapshot_matches_doc,
         render_structured_shell,
     )
     from kingdee_slide.validation.structure import structured_structure_sha256
 
-    doc = compile_editor_doc(validated, runtime_version=runtime_version)
+    if legacy_html is None:
+        legacy_html = _projection_html(doc)
     html_text = render_structured_shell(legacy_html, doc)
     soup = BeautifulSoup(html_text, "html.parser")
     assert soup.body is not None
     soup.body["data-kingdee-artifact"] = "structured"
-    soup.body["data-runtime-version"] = runtime_version
+    soup.body["data-runtime-version"] = doc["runtimeVersion"]
     soup.body["data-document-sha256"] = doc["documentHash"]
     soup.body["data-static-snapshot-sha256"] = doc["staticSnapshotHash"]
     soup.body["data-integrity-sha256"] = doc["integrityHash"]
