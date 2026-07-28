@@ -29,3 +29,36 @@
 body.presenting .kd-structured-badge {
   display: none;
 }
+.kd-structured-edit-toggle,
+.kd-structured-save {
+  position: fixed;
+  z-index: 30;
+  left: 12px;
+  bottom: 12px;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid rgba(42, 113, 236, 0.24);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.94);
+  color: #5b6b82;
+  box-shadow: 0 2px 12px rgba(16, 34, 63, 0.12);
+  font: 700 16px/1 "Microsoft YaHei", "PingFang SC", sans-serif;
+  cursor: pointer;
+}
+.kd-structured-save {
+  left: 52px;
+}
+body.kd-editing .kd-structured-edit-toggle {
+  color: #ffffff;
+  border-color: #1771eb;
+  background: #1771eb;
+}
+body.presenting .kd-structured-edit-toggle,
+body.presenting .kd-structured-save {
+  display: none;
+}
+[data-kd-binding][contenteditable="true"] {
+  outline: 1px dashed rgba(42, 113, 236, 0.7);
+  outline-offset: 3px;
+}

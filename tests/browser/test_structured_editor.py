@@ -147,6 +147,185 @@ def test_structured_runtime_js_attribute_order_matches_snapshot_contract():
     assert js_order == load_snapshot_contract()["attributeAllowlist"]
 
 
+def _open_structured(playwright, tmp_path, *, accept_downloads=False):
+    artifact = tmp_path / "structured.html"
+    artifact.write_text(_structured_html(), encoding="utf-8")
+    browser = playwright.chromium.launch()
+    context = browser.new_context(accept_downloads=accept_downloads)
+    page = context.new_page()
+    page.goto(artifact.as_uri(), wait_until="load")
+    page.wait_for_selector("[data-kd-edit-toggle]", timeout=3000)
+    return browser, page
+
+
+def _replace_text(page, locator, text):
+    """Select-all-and-type is flaky for Ctrl+A inside a small inline
+    contenteditable element under Playwright's synthetic keyboard events;
+    Home, Shift+End, Delete, then type is the reliable equivalent."""
+    locator.click()
+    page.keyboard.press("Home")
+    page.keyboard.down("Shift")
+    page.keyboard.press("End")
+    page.keyboard.up("Shift")
+    page.keyboard.press("Delete")
+    page.keyboard.type(text)
+    page.wait_for_timeout(150)
+
+
+def test_edit_toggle_makes_only_phase1a_bindings_editable_and_protects_the_rest(
+    tmp_path,
+):
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path)
+        assert page.get_attribute("body", "data-editor-state") == "verified"
+
+        page.click("[data-kd-edit-toggle]")
+        assert "kd-editing" in (page.get_attribute("body", "class") or "")
+
+        binding = page.locator("[data-kd-binding][data-kd-policy]").first
+        assert binding.get_attribute("contenteditable") == "true"
+
+        locked = page.locator('[id^="kd-locked:"]').first
+        assert locked.get_attribute("contenteditable") in (None, "false")
+
+        derived = page.locator(
+            "[data-kd-binding][data-kd-derived-from]:not([data-kd-policy])"
+        )
+        if derived.count():
+            assert derived.first.get_attribute("contenteditable") in (None, "false")
+
+        agenda_slide = page.locator('section.slide[data-role="agenda"]')
+        if agenda_slide.count():
+            agenda_binding = agenda_slide.locator(
+                "[data-kd-binding][data-kd-policy]"
+            )
+            if agenda_binding.count():
+                assert agenda_binding.first.get_attribute("contenteditable") in (
+                    None,
+                    "false",
+                )
+        browser.close()
+
+
+def test_first_edit_downgrades_state_and_clears_hashes_then_undo_restores_text(
+    tmp_path,
+):
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path)
+        page.click("[data-kd-edit-toggle]")
+        binding = page.locator("[data-kd-binding][data-kd-policy]").first
+        original_text = binding.text_content()
+
+        assert page.get_attribute("body", "data-editor-state") == "verified"
+        assert page.get_attribute("body", "data-document-sha256") is not None
+
+        _replace_text(page, binding, "EDITED")
+
+        assert binding.text_content() == "EDITED"
+        assert page.get_attribute("body", "data-editor-state") == "validation-required"
+        assert page.get_attribute("body", "data-source-trace-status") == "unverified"
+        assert page.get_attribute("body", "data-document-sha256") is None
+        assert page.get_attribute("body", "data-static-snapshot-sha256") is None
+        assert page.get_attribute("body", "data-integrity-sha256") is None
+        badge_text = page.locator("[data-kd-structured-badge]").text_content()
+        assert badge_text == "已编辑，待正式重新验证"
+
+        page.keyboard.press("Control+z")
+        page.wait_for_timeout(150)
+        assert binding.text_content() == original_text
+        # Undoing back to the original text does not re-claim "verified":
+        # only a formal CLI revalidation may ever set that state.
+        assert page.get_attribute("body", "data-editor-state") == "validation-required"
+        browser.close()
+
+
+def test_integrity_error_document_exposes_no_edit_or_save_entry_point(tmp_path):
+    artifact = tmp_path / "structured.html"
+    html_text = _structured_html().replace(
+        'data-editor-state="verified"', 'data-editor-state="integrity-error"'
+    )
+    assert 'data-editor-state="integrity-error"' in html_text
+    artifact.write_text(html_text, encoding="utf-8")
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page()
+        page.goto(artifact.as_uri(), wait_until="load")
+        page.wait_for_selector("[data-kd-structured-badge]", timeout=3000)
+        assert page.locator("[data-kd-edit-toggle]").count() == 0
+        assert page.locator("[data-kd-save]").count() == 0
+        assert page.locator("[contenteditable='true']").count() == 0
+        badge_text = page.locator("[data-kd-structured-badge]").text_content()
+        assert badge_text == "完整性异常"
+
+        # Even the keyboard shortcut path must be a no-op: no download
+        # fires and the editor-state attribute never changes.
+        download_happened = []
+        page.on("download", lambda _download: download_happened.append(True))
+        page.keyboard.press("Control+s")
+        page.wait_for_timeout(300)
+        assert not download_happened
+        assert page.get_attribute("body", "data-editor-state") == "integrity-error"
+        browser.close()
+
+
+def test_ctrl_s_downloads_a_downgraded_file_that_reopens_cleanly_and_navigates(
+    tmp_path,
+):
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path, accept_downloads=True)
+        page.click("[data-kd-edit-toggle]")
+        binding = page.locator("[data-kd-binding][data-kd-policy]").first
+        _replace_text(page, binding, "SAVED VIA CTRL S")
+
+        with page.expect_download() as download_info:
+            page.keyboard.press("Control+s")
+        download = download_info.value
+        saved_path = tmp_path / "saved.html"
+        download.save_as(saved_path)
+        browser.close()
+
+    soup = BeautifulSoup(saved_path.read_text(encoding="utf-8"), "html.parser")
+    assert soup.select_one("[contenteditable]") is None
+    assert soup.body["data-editor-state"] == "validation-required"
+    assert soup.body.get("data-document-sha256") is None
+    doc_script = soup.select_one("script#kingdee-doc")
+    doc = json.loads(doc_script.string or doc_script.get_text())
+    assert doc["provenance"]["state"] == "validation-required"
+    assert doc["provenance"]["changedBindings"]
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page()
+        console_errors: list[str] = []
+        page.on(
+            "console",
+            lambda message: (
+                console_errors.append(message.text)
+                if message.type == "error"
+                else None
+            ),
+        )
+        page.goto(saved_path.as_uri(), wait_until="load")
+        page.wait_for_selector("[data-kd-structured-badge]", timeout=3000)
+        assert page.locator(".nav-dots").count() == 1
+        assert page.locator(".progress-bar").count() == 1
+        assert page.locator("[data-kd-structured-badge]").count() == 1
+        assert page.locator("[data-kd-edit-toggle]").count() == 1
+        assert (
+            page.locator("[data-kd-binding][data-kd-policy]").first.text_content()
+            == "SAVED VIA CTRL S"
+        )
+        first_active = page.locator(".slide.active").get_attribute("id")
+        page.keyboard.press("ArrowRight")
+        page.wait_for_timeout(100)
+        second_active = page.locator(".slide.active").get_attribute("id")
+        assert first_active != second_active
+        browser.close()
+
+    assert not console_errors
+
+
 def test_structured_runtime_navigates_and_reports_verified_status_with_no_network(
     tmp_path,
 ):

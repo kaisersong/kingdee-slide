@@ -1,11 +1,20 @@
 /*
- * Kingdee structured-editor read-only runtime.
+ * Kingdee structured-editor runtime.
  *
- * Scope (Task 6A minimal implementation): this script may only navigate
- * slides and report integrity status. It never sets `contenteditable`,
- * never writes to the DOM's data-kd-* authority attributes, and exposes no
- * save/patch/undo/redo/export entry point. Runs fully offline: no network
- * requests, no eval, no dynamic script injection.
+ * Read-only core: navigates slides and reports integrity status. Never
+ * contacts a network, never uses eval/dynamic script injection.
+ *
+ * Task 6B write transaction (Phase 1A only): direct text edits to the
+ * same fields already exposed as `[data-kd-binding][data-kd-policy]`
+ * (slide title/subtitle, cover metadata, statement/bullet-list/info-cards
+ * text) -- excluding agenda slides, locked/derived nodes, and anything
+ * outside the Phase 1A registry, which are never made editable. The
+ * first real edit immediately downgrades `data-editor-state` and clears
+ * the three cryptographic hash attributes -- this runtime never claims
+ * to (re-)verify a document. Saving downloads a new file; it never
+ * claims an in-place, re-certified overwrite. All write entry points
+ * (edit toggle, save, undo/redo) are unavailable outright whenever
+ * `data-editor-state="integrity-error"`.
  */
 (function () {
   'use strict';
@@ -13,7 +22,9 @@
   function isInteractiveTarget(target) {
     var element = target instanceof Element ? target : null;
     if (!element) return false;
-    return Boolean(element.closest('.nav-dot'));
+    if (element.closest('.nav-dot')) return true;
+    var editable = element.closest('[contenteditable="true"]');
+    return Boolean(editable);
   }
 
   /* ---------------------------------------------------------------------
@@ -425,6 +436,286 @@
     window.__kdRerunIntegrityCheck = function () {
       runIntegrityCheck(badge);
     };
+    setupEditTransaction(badge);
+  }
+
+  /* ---------------------------------------------------------------------
+   * Task 6B: Phase 1A browser write transaction.
+   *
+   * Scope: direct text edits to the same fields Phase 1A already exposes
+   * as `[data-kd-binding][data-kd-policy]` (slide title/subtitle, cover
+   * metadata, statement/bullet-list/info-cards text) -- excluding agenda
+   * slides, which carry the same binding markers for display/
+   * reconciliation but must stay read-only. Locked (`[id^="kd-locked:"]`),
+   * derived (`[data-kd-derived-from]` without a policy), and anything
+   * outside the Phase 1A registry is never made editable.
+   *
+   * The browser never claims to re-verify a document: the first real edit
+   * immediately downgrades `data-editor-state` to "validation-required",
+   * clears the three cryptographic hash attributes (there is no valid
+   * hash for edited-but-unverified content), and the saved file is
+   * downloaded rather than claimed as an in-place, re-certified overwrite.
+   * Formal revalidation remains the CLI's job (Task 7/8), not this
+   * runtime's.
+   * ------------------------------------------------------------------- */
+
+  function isAgendaSlide(section) {
+    return section.getAttribute('data-role') === 'agenda';
+  }
+
+  function editableBindingNodes() {
+    return Array.prototype.slice.call(
+      document.querySelectorAll('[data-kd-binding][data-kd-policy]')
+    ).filter(function (node) {
+      if (node.tagName === 'IMG') return false;
+      var section = node.closest('section.slide');
+      if (!section || isAgendaSlide(section)) return false;
+      return true;
+    });
+  }
+
+  function readNodeText(node) {
+    if (node.classList.contains('agenda-list')) return null;
+    return node.textContent;
+  }
+
+  function EditSession(badge) {
+    this.badge = badge;
+    this.editing = false;
+    this.firstEditDone = (
+      document.body.getAttribute('data-editor-state') !== 'verified'
+    );
+    this.history = [];
+    this.historyIndex = -1;
+    this.changedBindings = {};
+    this.originalValues = new Map();
+  }
+
+  EditSession.prototype.blocked = function () {
+    return document.body.getAttribute('data-editor-state') === 'integrity-error';
+  };
+
+  EditSession.prototype.toggle = function () {
+    if (this.blocked()) return;
+    if (this.editing) this.stop();
+    else this.start();
+  };
+
+  EditSession.prototype.start = function () {
+    if (this.blocked()) return;
+    this.editing = true;
+    document.body.classList.add('kd-editing');
+    var self = this;
+    editableBindingNodes().forEach(function (node) {
+      if (!self.originalValues.has(node)) {
+        self.originalValues.set(node, readNodeText(node));
+      }
+      node.setAttribute('contenteditable', 'true');
+      node.addEventListener('input', function () {
+        self.onInput(node);
+      });
+    });
+    this.updateStatus();
+  };
+
+  EditSession.prototype.stop = function () {
+    this.editing = false;
+    document.body.classList.remove('kd-editing');
+    editableBindingNodes().forEach(function (node) {
+      node.setAttribute('contenteditable', 'false');
+    });
+    this.updateStatus();
+  };
+
+  EditSession.prototype.onInput = function (node) {
+    var current = readNodeText(node);
+    var last = this.history.length
+      ? this.history[this.history.length - 1]
+      : null;
+    if (last && last.node === node) {
+      last.after = current;
+    } else {
+      this.pushHistory({
+        node: node,
+        path: node.getAttribute('data-kd-binding') || '',
+        before: this.originalValues.has(node)
+          ? this.lastKnownValue(node)
+          : current,
+        after: current,
+      });
+    }
+    this.markChanged(node, current);
+    if (!this.firstEditDone) this.downgradeOnFirstEdit();
+    this.updateStatus();
+  };
+
+  EditSession.prototype.lastKnownValue = function (node) {
+    for (var index = this.history.length - 1; index >= 0; index -= 1) {
+      if (this.history[index].node === node) return this.history[index].after;
+    }
+    return this.originalValues.get(node);
+  };
+
+  EditSession.prototype.pushHistory = function (entry) {
+    this.history = this.history.slice(0, this.historyIndex + 1);
+    this.history.push(entry);
+    if (this.history.length > 100) this.history.shift();
+    this.historyIndex = this.history.length - 1;
+  };
+
+  EditSession.prototype.markChanged = function (node, current) {
+    var path = node.getAttribute('data-kd-binding') || '';
+    var original = this.originalValues.get(node);
+    if (current === original) {
+      delete this.changedBindings[path];
+    } else {
+      this.changedBindings[path] = { node: node, before: original, after: current };
+    }
+  };
+
+  EditSession.prototype.undo = function () {
+    if (this.blocked() || this.historyIndex < 0) return;
+    var entry = this.history[this.historyIndex];
+    entry.node.textContent = entry.before;
+    this.markChanged(entry.node, entry.before);
+    this.historyIndex -= 1;
+    this.updateStatus();
+  };
+
+  EditSession.prototype.redo = function () {
+    if (this.blocked() || this.historyIndex >= this.history.length - 1) return;
+    this.historyIndex += 1;
+    var entry = this.history[this.historyIndex];
+    entry.node.textContent = entry.after;
+    this.markChanged(entry.node, entry.after);
+    this.updateStatus();
+  };
+
+  EditSession.prototype.downgradeOnFirstEdit = function () {
+    this.firstEditDone = true;
+    document.body.setAttribute('data-editor-state', 'validation-required');
+    document.body.setAttribute('data-source-trace-status', 'unverified');
+    document.body.removeAttribute('data-document-sha256');
+    document.body.removeAttribute('data-static-snapshot-sha256');
+    document.body.removeAttribute('data-integrity-sha256');
+  };
+
+  EditSession.prototype.updateStatus = function () {
+    if (this.blocked()) return;
+    var state = document.body.getAttribute('data-editor-state');
+    if (state === 'validation-required') {
+      this.badge.textContent = '\u5df2\u7f16\u8f91\uff0c\u5f85\u6b63\u5f0f\u91cd\u65b0\u9a8c\u8bc1';
+      this.badge.className = 'kd-structured-badge kd-structured-badge-warning';
+      this.badge.removeAttribute('title');
+    }
+  };
+
+  EditSession.prototype.exportHtml = function () {
+    var clone = document.documentElement.cloneNode(true);
+    Array.prototype.slice.call(
+      clone.querySelectorAll('[contenteditable]')
+    ).forEach(function (node) {
+      node.removeAttribute('contenteditable');
+    });
+    clone.classList.remove('kd-editing');
+    /* Remove every element this runtime injected at boot time (badge,
+     * edit/save buttons, and the freshly-built nav-dots/progress-bar), so
+     * re-opening the saved file gets exactly one clean copy of each from
+     * a fresh boot() rather than accumulating duplicates. The runtime
+     * script itself is kept so the saved file stays navigable and keeps
+     * reporting its own (now downgraded) integrity status. */
+    [
+      '[data-kd-structured-badge]',
+      '[data-kd-edit-toggle]',
+      '[data-kd-save]',
+      '.nav-dots',
+      '.progress-bar',
+    ].forEach(function (selector) {
+      Array.prototype.slice.call(clone.querySelectorAll(selector)).forEach(
+        function (node) { node.remove(); }
+      );
+    });
+    var docScript = clone.querySelector('script#kingdee-doc');
+    if (docScript) {
+      try {
+        var doc = JSON.parse(docScript.textContent);
+        var changedBindings = Object.keys(this.changedBindings).map(function (path) {
+          return { binding: path };
+        });
+        doc.provenance = Object.assign({}, doc.provenance, {
+          state: 'validation-required',
+          editCount: (doc.provenance && doc.provenance.editCount ? doc.provenance.editCount : 0) + changedBindings.length,
+          changedBindings: changedBindings,
+        });
+        docScript.textContent = JSON.stringify(doc)
+          .replace(/&/g, '\\u0026')
+          .replace(/</g, '\\u003c')
+          .replace(/\u2028/g, '\\u2028')
+          .replace(/\u2029/g, '\\u2029');
+      } catch (error) {
+        /* leave the embedded doc untouched if it cannot be parsed */
+      }
+    }
+    return '<!doctype html>\n' + clone.outerHTML;
+  };
+
+  EditSession.prototype.save = function () {
+    if (this.blocked()) return;
+    var html = this.exportHtml();
+    var blob = new Blob([html], { type: 'text/html' });
+    var url = URL.createObjectURL(blob);
+    var link = document.createElement('a');
+    link.href = url;
+    link.download = (document.title || 'deck') + '-edited.html';
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  };
+
+  function setupEditTransaction(badge) {
+    var session = new EditSession(badge);
+    var toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'kd-structured-edit-toggle';
+    toggle.setAttribute('data-kd-edit-toggle', 'true');
+    toggle.setAttribute('aria-label', '\u5207\u6362\u7f16\u8f91');
+    toggle.textContent = '\u270e';
+    toggle.addEventListener('click', function () { session.toggle(); });
+
+    var save = document.createElement('button');
+    save.type = 'button';
+    save.className = 'kd-structured-save';
+    save.setAttribute('data-kd-save', 'true');
+    save.setAttribute('aria-label', '\u53e6\u5b58\u4e3a\u65b0\u6587\u4ef6');
+    save.textContent = '\u2913';
+    save.addEventListener('click', function () { session.save(); });
+
+    if (!session.blocked()) {
+      document.body.appendChild(toggle);
+      document.body.appendChild(save);
+    }
+
+    document.addEventListener('keydown', function (event) {
+      var modifier = event.metaKey || event.ctrlKey;
+      if (!modifier) return;
+      var key = event.key.toLowerCase();
+      if (key === 's') {
+        event.preventDefault();
+        session.save();
+      } else if (key === 'z' && !event.shiftKey) {
+        if (!session.editing) return;
+        event.preventDefault();
+        session.undo();
+      } else if ((key === 'z' && event.shiftKey) || key === 'y') {
+        if (!session.editing) return;
+        event.preventDefault();
+        session.redo();
+      }
+    });
+
+    window.__kdEditSession = session;
   }
 
   if (document.readyState === 'loading') {
