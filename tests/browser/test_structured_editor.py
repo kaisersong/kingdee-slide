@@ -37,6 +37,42 @@ def _structured_html() -> str:
     )
 
 
+def _bar_chart_html() -> str:
+    raw = yaml.safe_load(
+        (ROOT / "tests/fixtures/standard-identity-v1.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    for section in raw["sections"]:
+        for slide in section.get("slides", []):
+            for comp in slide.get("components", []):
+                if comp.get("kind") == "metrics":
+                    comp["kind"] = "bar-chart"
+                    comp["data"] = {
+                        "unit": "%",
+                        "items": [
+                            {"id": "bar-01", "label": "A项", "value": 42},
+                            {
+                                "id": "bar-02",
+                                "label": "B项",
+                                "value": 88,
+                                "display": "88 个",
+                            },
+                        ],
+                    }
+    model = normalize_standard(raw)
+    validated = validate_deck_or_raise(
+        plan_standard(model),
+        scenario=STANDARD_SCENARIO,
+        model=model,
+    )
+    return render_deck(
+        validated,
+        editor_mode="structured",
+        runtime_version="1.0.0",
+    )
+
+
 def test_structured_markup_has_one_no_js_fallback_and_no_static_hidden_slides():
     soup = BeautifulSoup(_structured_html(), "html.parser")
 
@@ -289,6 +325,47 @@ def test_metric_grid_font_size_tier_recomputes_live_while_editing(tmp_path):
         page.wait_for_timeout(150)
         assert grid.get_attribute("data-metric-font-size") == "58"
         browser.close()
+
+
+def test_bar_chart_display_caption_is_editable_without_touching_ratio(tmp_path):
+    artifact = tmp_path / "bar-chart.html"
+    artifact.write_text(_bar_chart_html(), encoding="utf-8")
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        context = browser.new_context(accept_downloads=True)
+        page = context.new_page()
+        page.goto(artifact.as_uri(), wait_until="load")
+        page.wait_for_selector("[data-kd-edit-toggle]", timeout=3000)
+        page.locator(".nav-dot").nth(3).click()
+        page.wait_for_timeout(150)
+        page.click("[data-kd-edit-toggle]")
+
+        computed_node = page.locator(
+            '[data-kd-binding$=".bar-01.display"]'
+        )
+        assert computed_node.text_content() == "42%"
+        assert computed_node.get_attribute("contenteditable") == "true"
+        bar_fill = page.locator(".bar-chart-fill").first
+        original_ratio = bar_fill.get_attribute("style")
+
+        _replace_text(page, computed_node, "四十二个百分点")
+        assert computed_node.text_content() == "四十二个百分点"
+        # Editing the caption text must never change the bar's ratio
+        # style -- that stays driven by the original numeric value.
+        assert bar_fill.get_attribute("style") == original_ratio
+        assert page.get_attribute("body", "data-editor-state") == (
+            "validation-required"
+        )
+
+        with page.expect_download() as download_info:
+            page.keyboard.press("Control+s")
+        saved_path = tmp_path / "bar-chart-saved.html"
+        download_info.value.save_as(saved_path)
+        browser.close()
+
+    soup = BeautifulSoup(saved_path.read_text(encoding="utf-8"), "html.parser")
+    saved_node = soup.select_one('[data-kd-binding$=".bar-01.display"]')
+    assert saved_node.get_text() == "四十二个百分点"
 
 
 def test_ctrl_s_downloads_a_downgraded_file_that_reopens_cleanly_and_navigates(

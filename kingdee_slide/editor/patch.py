@@ -97,7 +97,13 @@ def _write_binding_value(doc: dict[str, Any], binding: str, value: Any) -> Any:
     if owner is None:
         raise ContractError(f"patch binding does not resolve: {binding}")
     container, field = owner
-    previous = container[field]
+    # Most bindings' fields already exist in the container (eligibility
+    # is already gated by phase1a_bindings_for_doc upstream); chart
+    # items' `display` field is the one deliberate exception -- it may
+    # be absent (computed-default display text), and writing it here
+    # materializes an explicit override without ever touching the
+    # item's raw numeric `value`.
+    previous = container.get(field)
     container[field] = value
     return previous
 

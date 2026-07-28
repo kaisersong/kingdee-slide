@@ -51,9 +51,21 @@
           "value",
           "label"
         ]
+      },
+      "bar-chart": {
+        "itemFields": [
+          "label",
+          "display"
+        ]
+      },
+      "donut-chart": {
+        "itemFields": [
+          "label",
+          "display"
+        ]
       }
     },
     "notes": "locked"
   },
-  "registryDigest": "sha256:11816d8fd6137f37cf5ca59edf7a9f14fd06275fc0d37b5ce47e70594473226f"
+  "registryDigest": "sha256:462e521ffa50f7314b23e472c2dc1434d84bca4d67d55d6943520e6555ea222f"
 }

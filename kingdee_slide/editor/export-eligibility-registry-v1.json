@@ -11,7 +11,7 @@
       "brandContractDigest": "sha256:165cb92af07a5cb6707e26421f6c3181f57561edbb96549467bb146e62d79fb3",
       "policyRef": {
         "id": "kingdee-editor-policy-v1",
-        "digest": "sha256:40a05ef9631fe55e9c40276f50c2069dca7b8ad9ce774fdec96956cb439aa1b0"
+        "digest": "sha256:339d1cb985a16920cee08f3ad2afc360612ae89caaa53d59920aa2efee8a7776"
       }
     },
     {
@@ -23,7 +23,7 @@
       "brandContractDigest": "sha256:165cb92af07a5cb6707e26421f6c3181f57561edbb96549467bb146e62d79fb3",
       "policyRef": {
         "id": "kingdee-editor-policy-v1",
-        "digest": "sha256:da7b83f40104fdb6c1ac40e7594445eba93fc1f2576c73ea4bc420c13e4e2d8a"
+        "digest": "sha256:2899ed4419f4a8aa2fadbb118744a0d8bceeded9f3f6474f46891ba61419aecd"
       }
     },
     {
@@ -35,7 +35,7 @@
       "brandContractDigest": "sha256:c5a8a6d9af91a9edebfcfd156ac99cc727fa74e4f0fd4a0fa57ea1fa334469df",
       "policyRef": {
         "id": "kingdee-editor-policy-v1",
-        "digest": "sha256:40a05ef9631fe55e9c40276f50c2069dca7b8ad9ce774fdec96956cb439aa1b0"
+        "digest": "sha256:339d1cb985a16920cee08f3ad2afc360612ae89caaa53d59920aa2efee8a7776"
       }
     },
     {
@@ -47,9 +47,9 @@
       "brandContractDigest": "sha256:c5a8a6d9af91a9edebfcfd156ac99cc727fa74e4f0fd4a0fa57ea1fa334469df",
       "policyRef": {
         "id": "kingdee-editor-policy-v1",
-        "digest": "sha256:da7b83f40104fdb6c1ac40e7594445eba93fc1f2576c73ea4bc420c13e4e2d8a"
+        "digest": "sha256:2899ed4419f4a8aa2fadbb118744a0d8bceeded9f3f6474f46891ba61419aecd"
       }
     }
   ],
-  "registryDigest": "sha256:1fd96b600d74b3688773ae3dd381a48f486b9083a175ae7056716de430184ad4"
+  "registryDigest": "sha256:1673701ea72e295ad25834ac0b718661493abe74850aa5f9c47e356f49a5e62d"
 }

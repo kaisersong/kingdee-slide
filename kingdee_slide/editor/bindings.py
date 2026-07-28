@@ -193,11 +193,55 @@ def bindings_for_doc(doc: EditorDoc) -> tuple[Binding, ...]:
                             ),
                         }
                     )
+                if component["type"] in {"bar-chart", "donut-chart"}:
+                    _add_computed_chart_display_bindings(
+                        add, component, data
+                    )
     except ContractError:
         raise
     except (KeyError, TypeError) as exc:
         raise ContractError("invalid EditorDoc binding structure") from exc
     return tuple(result)
+
+
+def _default_chart_item_display(item: Mapping[str, Any], unit: str) -> str:
+    """Mirror kingdee_slide.renderer.components._render_bar_chart's /
+    _render_donut_chart's `default_display = f"{value:g}{unit}"` formula
+    exactly -- this is the text a browser actually shows for a chart item
+    that has no explicit `display` override."""
+
+    return f"{float(item['value']):g}{unit}"
+
+
+def _add_computed_chart_display_bindings(
+    add: Any,
+    component: Mapping[str, Any],
+    data: Mapping[str, Any],
+) -> None:
+    """bar-chart/donut-chart items always show *some* display text for
+    their value (either an explicit `display` override or a computed
+    default), but iter_component_leaf_bindings only registers a binding
+    for fields actually present in the data. Without this, an item with
+    no explicit `display` has no binding at all attached to its visible
+    value text -- editing it would silently do nothing, and the DOM
+    binding-claim (which matches by exact visible text, not field name)
+    would leave that node unclaimed. Materializing a `.display` binding
+    here, always present and always equal to the text actually shown,
+    keeps the raw numeric `value` field itself untouched by edits (it
+    keeps driving bar-ratio/conic-gradient geometry) while giving every
+    chart item's caption a genuine, hash-consistent, patchable binding."""
+
+    unit = str(data.get("unit", ""))
+    for item in data.get("items", []):
+        if not isinstance(item, Mapping) or "display" in item:
+            continue
+        add(
+            {
+                "path": f"{component['binding']}.items.{item['id']}.display",
+                "policyRef": component["policyRef"],
+                "value": _default_chart_item_display(item, unit),
+            }
+        )
 
 
 def _reject_duplicate_object_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -255,6 +299,8 @@ def _load_phase1a_registry() -> dict[str, Any]:
                 "bodyPrecedence": ["text", "description"],
             },
             "metrics": {"itemFields": ["value", "label"]},
+            "bar-chart": {"itemFields": ["label", "display"]},
+            "donut-chart": {"itemFields": ["label", "display"]},
         },
         "notes": "locked",
     }
@@ -353,6 +399,18 @@ def phase1a_bindings_for_doc(
                         "itemFields"
                     ]:
                         if field in item:
+                            result.append(
+                                f"{component['binding']}.items."
+                                f"{item['id']}.{field}"
+                            )
+            elif component["type"] in {"bar-chart", "donut-chart"}:
+                for item in data.get("items", []):
+                    if not isinstance(item, Mapping):
+                        continue
+                    for field in rules["components"][component["type"]][
+                        "itemFields"
+                    ]:
+                        if field == "display" or field in item:
                             result.append(
                                 f"{component['binding']}.items."
                                 f"{item['id']}.{field}"

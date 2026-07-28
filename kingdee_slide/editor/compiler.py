@@ -605,6 +605,12 @@ def _base_static_snapshot_for_doc(doc: EditorDoc) -> StaticSnapshot:
                     ),
                 )
             )
+            if component["type"] in {"bar-chart", "donut-chart"}:
+                owned_paths.update(
+                    f"{component['binding']}.items.{item['id']}.display"
+                    for item in component["data"].get("items", [])
+                    if isinstance(item, Mapping)
+                )
         slide_bindings = [
             copy.deepcopy(binding)
             for binding in all_bindings
