@@ -34,9 +34,19 @@ from .types import EditorDoc
 
 _CSS_URL_RE = re.compile(r"url\(\s*(['\"]?)(.*?)\1\s*\)", re.IGNORECASE)
 _CSS_IMPORT_RE = re.compile(
-    r"@import\s+(?:url\()?\s*['\"]?([^'\")\s;]+)",
+    r"@import\s+(?:url\()?\s*(?:(['\"])(.*?)\1|([^'\")\s;]+))",
     re.IGNORECASE,
 )
+
+
+def _css_import_targets(text: str) -> list[str]:
+    targets: list[str] = []
+    for match in _CSS_IMPORT_RE.finditer(text):
+        quote, quoted, unquoted = match.group(1), match.group(2), match.group(3)
+        targets.append(quoted if quote is not None else unquoted)
+    return targets
+
+
 _URL_ATTRIBUTES = (
     ("img[src]", "src"),
     ("img[srcset]", "srcset"),
@@ -116,7 +126,7 @@ def _url_slots(html_text: str) -> list[tuple[tuple[int, ...], str, int, str]]:
         style = str(node.get("style", ""))
         values = [
             match.group(2) for match in _CSS_URL_RE.finditer(style)
-        ] + _CSS_IMPORT_RE.findall(style)
+        ] + _css_import_targets(style)
         for value in values:
             _assert_url_literal(value)
         slots.extend(
@@ -127,7 +137,7 @@ def _url_slots(html_text: str) -> list[tuple[tuple[int, ...], str, int, str]]:
         text = node.string or node.get_text()
         values = [
             match.group(2) for match in _CSS_URL_RE.finditer(text)
-        ] + _CSS_IMPORT_RE.findall(text)
+        ] + _css_import_targets(text)
         for value in values:
             _assert_url_literal(value)
         slots.extend(

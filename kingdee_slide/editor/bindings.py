@@ -200,9 +200,27 @@ def bindings_for_doc(doc: EditorDoc) -> tuple[Binding, ...]:
     return tuple(result)
 
 
+def _reject_duplicate_object_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    seen: set[str] = set()
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in seen:
+            raise ContractError(
+                f"Phase 1A field registry has duplicate key: {key}"
+            )
+        seen.add(key)
+        result[key] = value
+    return result
+
+
 def _load_phase1a_registry() -> dict[str, Any]:
     try:
-        registry = json.loads(_PHASE1A_REGISTRY.read_text(encoding="utf-8"))
+        registry = json.loads(
+            _PHASE1A_REGISTRY.read_text(encoding="utf-8"),
+            object_pairs_hook=_reject_duplicate_object_keys,
+        )
+    except ContractError:
+        raise
     except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise ContractError("cannot load Phase 1A field registry") from exc
     if not isinstance(registry, dict) or set(registry) != _PHASE1A_FIELDS:

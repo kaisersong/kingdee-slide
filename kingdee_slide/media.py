@@ -126,10 +126,7 @@ def validate_canonical_media_manifest(
         or not isinstance(value["assets"], list)
     ):
         raise ContractError("sidecar media manifest root is invalid")
-    expected_sidecar = quote(
-        f"{PurePosixPath(deck_file).stem}.assets",
-        safe=".-_",
-    )
+    expected_sidecar = f"{PurePosixPath(deck_file).stem}.assets"
     if sidecar_name is not None and sidecar_name != expected_sidecar:
         raise ContractError("sidecar media manifest deck_file mismatch")
 

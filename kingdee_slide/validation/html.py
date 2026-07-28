@@ -67,20 +67,15 @@ def _decoded_data_uri_size(value: str) -> int:
         return 0
 
 
-def validate_html_text(
-    html_text: str,
-    expected_deck: KingdeeDeck | None = None,
-    *,
-    package_root: Path | None = None,
-) -> ValidationReport:
-    soup = BeautifulSoup(html_text, "html.parser")
-    issues: list[Issue] = []
-    artifact_kind = (
-        str(soup.body.get("data-kingdee-artifact", ""))
-        if soup.body is not None
-        else ""
-    )
-    structured_residue = bool(
+def has_structured_contract_residue(soup: BeautifulSoup) -> bool:
+    """True if `soup` carries any structured-editor contract marker.
+
+    Used both to flag a legacy-declared artifact that still contains
+    structured residue (tampering/incomplete downgrade), and to decide
+    whether a marker-less artifact still needs full structured validation
+    rather than being treated as trivially valid legacy HTML.
+    """
+    return bool(
         soup.select(
             "#kingdee-doc, [data-kd-static-root], [data-kd-fallback-root], "
             "[data-kd-editor-root], [data-kd-binding], [data-kd-policy], "
@@ -99,6 +94,22 @@ def validate_html_text(
             )
         )
     )
+
+
+def validate_html_text(
+    html_text: str,
+    expected_deck: KingdeeDeck | None = None,
+    *,
+    package_root: Path | None = None,
+) -> ValidationReport:
+    soup = BeautifulSoup(html_text, "html.parser")
+    issues: list[Issue] = []
+    artifact_kind = (
+        str(soup.body.get("data-kingdee-artifact", ""))
+        if soup.body is not None
+        else ""
+    )
+    structured_residue = has_structured_contract_residue(soup)
     if artifact_kind != "structured" and structured_residue:
         issues.append(
             Issue(

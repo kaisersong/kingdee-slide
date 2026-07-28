@@ -49,7 +49,10 @@ from kingdee_slide.renderer.html import render_deck
 from kingdee_slide.scenarios.meeting_report import MEETING_REPORT_SCENARIO
 from kingdee_slide.scenarios.standard import STANDARD_SCENARIO
 from kingdee_slide.validation.brand import validate_brand_html
-from kingdee_slide.validation.html import validate_html_text
+from kingdee_slide.validation.html import (
+    has_structured_contract_residue,
+    validate_html_text,
+)
 from kingdee_slide.validation.ir import validate_deck_or_raise
 from kingdee_slide.validation.issues import Issue, ValidationReport
 
@@ -1172,10 +1175,10 @@ def _validate_structured_html(
     package_root: Path,
 ) -> ValidationReport:
     soup = BeautifulSoup(html_text, "html.parser")
-    if (
-        soup.body is None
-        or soup.body.get("data-kingdee-artifact") != "structured"
-    ):
+    marker = (
+        soup.body.get("data-kingdee-artifact") if soup.body is not None else None
+    )
+    if marker != "structured" and not has_structured_contract_residue(soup):
         return ValidationReport()
     return validate_html_text(
         html_text,
