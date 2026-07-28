@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -245,4 +247,98 @@ def test_self_check_prevents_writing_a_file_that_would_not_reparse(tmp_path, mon
     assert exit_code != 0
     # The self-check must fail before the broken file is written; the
     # original input must remain exactly as it was.
+
+
+# --- Genuine subprocess-level tests below: these actually spawn
+# `python3 scripts/edit_document.py ...` as an external process (argv
+# parsing, stdout/stderr, real OS exit code), rather than calling
+# edit_document.run()/main() in-process like every test above. The
+# in-process tests exercise the real logic but never proved the CLI
+# entry point itself (argparse wiring, exit code propagation, stdio
+# routing) actually works when invoked the way a real user or Agent
+# would invoke it.
+
+
+def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
+    script = SCRIPTS / "edit_document.py"
+    return subprocess.run(
+        [sys.executable, str(script), *args],
+        cwd=ROOT,
+        env={**os.environ, "PYTHONPATH": str(ROOT)},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
+def test_cli_subprocess_success_exits_zero_and_writes_stdout(tmp_path):
+    html_text = _structured_html()
+    input_path = tmp_path / "deck.html"
+    input_path.write_text(html_text, encoding="utf-8")
+    doc = parse_structured_html(html_text)["document"]
+    patch_path = _write_patch(tmp_path, doc, "SAVED VALUE VIA CLI")
+
+    result = _run_cli(str(input_path), "--patch", str(patch_path), "--output", str(input_path))
+
+    assert result.returncode == 0, result.stderr
+    assert "wrote structured HTML" in result.stdout
+    assert result.stderr == ""
+    saved = parse_structured_html(input_path.read_text(encoding="utf-8"))
+    assert saved["document"]["provenance"]["state"] == "validation-required"
+
+
+def test_cli_subprocess_stale_document_exits_two_with_stderr_message(tmp_path):
+    html_text = _structured_html()
+    input_path = tmp_path / "deck.html"
+    input_path.write_text(html_text, encoding="utf-8")
+    doc = parse_structured_html(html_text)["document"]
+    policy = resolve_editor_policy(doc)
+    binding = phase1a_bindings_for_doc(doc, policy)[0]
+    patch_path = tmp_path / "patch.json"
+    patch_path.write_text(
+        json.dumps(
+            {
+                "expectedDocumentHash": "sha256:" + "0" * 64,
+                "operations": [
+                    {"op": "replace", "binding": binding, "value": "x"}
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = _run_cli(str(input_path), "--patch", str(patch_path), "--output", str(input_path))
+
+    assert result.returncode == 2, (result.stdout, result.stderr)
+    assert "stale_document" in result.stderr
+    assert result.stdout == ""
+    # A real OS-level process rejection must leave the file untouched.
     assert input_path.read_text(encoding="utf-8") == html_text
+
+
+def test_cli_subprocess_rejects_renamed_output_with_exit_one(tmp_path):
+    html_text = _structured_html()
+    input_path = tmp_path / "deck.html"
+    input_path.write_text(html_text, encoding="utf-8")
+    doc = parse_structured_html(html_text)["document"]
+    patch_path = _write_patch(tmp_path, doc, "irrelevant")
+    output_path = tmp_path / "deck-renamed.html"
+
+    result = _run_cli(str(input_path), "--patch", str(patch_path), "--output", str(output_path))
+
+    assert result.returncode == 1, (result.stdout, result.stderr)
+    assert "error" in result.stderr.lower()
+    assert not output_path.exists()
+
+
+def test_cli_subprocess_missing_required_argument_exits_nonzero():
+    script = SCRIPTS / "edit_document.py"
+    result = subprocess.run(
+        [sys.executable, str(script), "--patch", "x.json"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode != 0
+    assert "--output" in result.stderr or "required" in result.stderr.lower()
