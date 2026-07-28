@@ -170,6 +170,62 @@ def test_patch_rejects_derived_field_binding():
         )
 
 
+def test_patch_rejects_operation_targeting_fragment_partitions():
+    doc = _base_doc()
+    with pytest.raises(ContractError):
+        apply_patch_operations(
+            doc,
+            [
+                {
+                    "op": "replace",
+                    "binding": "fragmentPartitions",
+                    "value": {"version": 1, "policyRef": {}, "families": []},
+                }
+            ],
+            expected_document_hash=document_hash(doc),
+        )
+
+
+def test_patch_result_rejects_tampered_fragment_partitions_via_schema_reconciliation():
+    doc = _base_doc()
+    policy = resolve_editor_policy(doc)
+    binding = phase1a_bindings_for_doc(doc, policy)[0]
+    updated = apply_patch_operations(
+        doc,
+        [{"op": "replace", "binding": binding, "value": "fine edit"}],
+        expected_document_hash=document_hash(doc),
+    )
+    tampered = copy.deepcopy(updated)
+    # Directly corrupt a fragment family's signature digest -- this must
+    # never be something a patch (or a hand-edited file) can slip past
+    # validate_editor_doc's existing _fragment_reconciles check.
+    families = tampered["fragmentPartitions"]["families"]
+    if families:
+        families[0]["signatureDigest"] = "sha256:" + "0" * 64
+        with pytest.raises(ContractError):
+            apply_patch_operations(
+                tampered,
+                [{"op": "replace", "binding": binding, "value": "second edit"}],
+                expected_document_hash=document_hash(tampered),
+            )
+
+
+def test_patch_preserves_unknown_extensions_field_across_save():
+    doc = _base_doc()
+    doc = copy.deepcopy(doc)
+    doc["extensions"] = {"x.vendor.note": {"nested": ["value", 1, True, None]}}
+    policy = resolve_editor_policy(doc)
+    binding = phase1a_bindings_for_doc(doc, policy)[0]
+    updated = apply_patch_operations(
+        doc,
+        [{"op": "replace", "binding": binding, "value": "edited with extensions"}],
+        expected_document_hash=document_hash(doc),
+    )
+    assert updated["extensions"] == {
+        "x.vendor.note": {"nested": ["value", 1, True, None]}
+    }
+
+
 def test_stale_expected_document_hash_is_rejected_before_any_write():
     doc = _base_doc()
     policy = resolve_editor_policy(doc)
