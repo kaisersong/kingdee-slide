@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import hashlib
 import html
 from pathlib import Path
 
@@ -14,6 +16,29 @@ from kingdee_slide.validation.structure import deck_structure, structure_sha256
 from .layouts import RENDERERS
 from .runtime import RUNTIME_JS
 from .styles import render_styles
+
+
+_STRUCTURED_RUNTIME_JS = (
+    Path(__file__).resolve().parent.parent / "editor" / "runtime.js"
+).read_text(encoding="utf-8")
+_STRUCTURED_RUNTIME_CSS = (
+    Path(__file__).resolve().parent.parent / "editor" / "styles.css"
+).read_text(encoding="utf-8")
+_STRUCTURED_RUNTIME_JS_SHA256_B64 = base64.b64encode(
+    hashlib.sha256(_STRUCTURED_RUNTIME_JS.encode("utf-8")).digest()
+).decode("ascii")
+_STRUCTURED_CSP = (
+    "default-src 'none'; "
+    f"script-src 'sha256-{_STRUCTURED_RUNTIME_JS_SHA256_B64}'; "
+    "style-src 'unsafe-inline'; "
+    "img-src 'self' data: blob:; "
+    "media-src 'self' data: blob:; "
+    "font-src 'self' data:; "
+    "connect-src 'none'; "
+    "object-src 'none'; "
+    "base-uri 'none'; "
+    "form-action 'none'"
+)
 
 
 LEGACY_SOURCE_ELIGIBILITY_ISSUE_CODES = SOURCE_ISSUE_CODES | frozenset(
@@ -235,6 +260,17 @@ def render_deck(
         else "unverified"
     )
     soup.body["data-structure-sha256"] = structured_structure_sha256(doc)
+    if soup.head is not None:
+        style_tag = soup.new_tag("style", id="kingdee-structured-styles")
+        style_tag.string = _STRUCTURED_RUNTIME_CSS
+        soup.head.append(style_tag)
+        csp_meta = soup.new_tag("meta")
+        csp_meta["http-equiv"] = "Content-Security-Policy"
+        csp_meta["content"] = _STRUCTURED_CSP
+        soup.head.insert(0, csp_meta)
+    runtime_script = soup.new_tag("script", id="kingdee-structured-runtime")
+    runtime_script.string = _STRUCTURED_RUNTIME_JS
+    soup.body.append(runtime_script)
     html_text = str(soup)
     assert_snapshot_matches_doc(html_text, doc)
     return html_text

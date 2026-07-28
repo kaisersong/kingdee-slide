@@ -731,6 +731,10 @@ def snapshot_from_html(html_text: str) -> StaticSnapshot:
             and node.has_attr("data-kd-fallback-root")
         ):
             allowed = {"id"}
+        elif node.name == "style" and node.get("id") == "kingdee-structured-styles":
+            allowed = {"id"}
+        elif node.name == "script" and node.get("id") == "kingdee-structured-runtime":
+            allowed = {"id"}
         elif (
             node.name == "main"
             and "deck-viewport" in node.get("class", [])
