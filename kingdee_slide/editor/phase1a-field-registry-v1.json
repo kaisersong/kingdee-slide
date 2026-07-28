@@ -45,9 +45,15 @@
           "text",
           "description"
         ]
+      },
+      "metrics": {
+        "itemFields": [
+          "value",
+          "label"
+        ]
       }
     },
     "notes": "locked"
   },
-  "registryDigest": "sha256:a4172069fa9a8f5a7bbf60fc74f7bedeb60a2f379d66d42070d6a6b5abecb3ea"
+  "registryDigest": "sha256:11816d8fd6137f37cf5ca59edf7a9f14fd06275fc0d37b5ce47e70594473226f"
 }

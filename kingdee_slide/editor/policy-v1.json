@@ -12,7 +12,7 @@
       "snapshotContractDigest": "sha256:b04941b309186697bb0c1861fd16ad2b6ee4553acd5b203d037247a7d797a565",
       "policyRef": {
         "id": "kingdee-editor-policy-v1",
-        "digest": "sha256:1f53314bdde2bbfbf2522c58bd1e3be01674f48da80ee4713def7458f20382e1"
+        "digest": "sha256:40a05ef9631fe55e9c40276f50c2069dca7b8ad9ce774fdec96956cb439aa1b0"
       },
       "permissionLevels": [
         "locked",
@@ -156,7 +156,7 @@
           "level": "constrained"
         },
         "metrics-data-v1": {
-          "level": "data-only"
+          "level": "constrained"
         },
         "bar-chart-data-v1": {
           "level": "data-only"
@@ -192,7 +192,7 @@
           "level": "agent-only"
         }
       },
-      "entryDigest": "sha256:4086d22b3fce2727f192d59f5c59935ab2398b7d321d8755b4ffc99ae2fd9f77"
+      "entryDigest": "sha256:02ce775d807bc4f7324b92d7962a1eee6702b092fdc312a0a0a3e7c8e099c84f"
     },
     {
       "schemaVersion": 1,
@@ -204,7 +204,7 @@
       "snapshotContractDigest": "sha256:b04941b309186697bb0c1861fd16ad2b6ee4553acd5b203d037247a7d797a565",
       "policyRef": {
         "id": "kingdee-editor-policy-v1",
-        "digest": "sha256:de41ef94569e2a2aee072dd5b1112348d839bada4d75d67fe4348d501d800d35"
+        "digest": "sha256:da7b83f40104fdb6c1ac40e7594445eba93fc1f2576c73ea4bc420c13e4e2d8a"
       },
       "permissionLevels": [
         "locked",
@@ -348,7 +348,7 @@
           "level": "constrained"
         },
         "metrics-data-v1": {
-          "level": "data-only"
+          "level": "constrained"
         },
         "bar-chart-data-v1": {
           "level": "data-only"
@@ -384,7 +384,7 @@
           "level": "agent-only"
         }
       },
-      "entryDigest": "sha256:14174c05f349170e57d6bab7ab3c4d63087167e970a484224f23d23bae7284d8"
+      "entryDigest": "sha256:1b24c5c3ae245c98075897740755a7d2d570371bcb90b9fb554e236117d03876"
     },
     {
       "schemaVersion": 1,
@@ -396,7 +396,7 @@
       "snapshotContractDigest": "sha256:b04941b309186697bb0c1861fd16ad2b6ee4553acd5b203d037247a7d797a565",
       "policyRef": {
         "id": "kingdee-editor-policy-v1",
-        "digest": "sha256:1f53314bdde2bbfbf2522c58bd1e3be01674f48da80ee4713def7458f20382e1"
+        "digest": "sha256:40a05ef9631fe55e9c40276f50c2069dca7b8ad9ce774fdec96956cb439aa1b0"
       },
       "permissionLevels": [
         "locked",
@@ -540,7 +540,7 @@
           "level": "constrained"
         },
         "metrics-data-v1": {
-          "level": "data-only"
+          "level": "constrained"
         },
         "bar-chart-data-v1": {
           "level": "data-only"
@@ -576,7 +576,7 @@
           "level": "agent-only"
         }
       },
-      "entryDigest": "sha256:faacd3ff873a6411c821856d9a3f8d1dbfc848e40f9a3051746da476de1e590d"
+      "entryDigest": "sha256:053a09bab066e5772a58a6c5878aa3d0b011960afb8a31cdf76f4a98e94d03af"
     },
     {
       "schemaVersion": 1,
@@ -588,7 +588,7 @@
       "snapshotContractDigest": "sha256:b04941b309186697bb0c1861fd16ad2b6ee4553acd5b203d037247a7d797a565",
       "policyRef": {
         "id": "kingdee-editor-policy-v1",
-        "digest": "sha256:de41ef94569e2a2aee072dd5b1112348d839bada4d75d67fe4348d501d800d35"
+        "digest": "sha256:da7b83f40104fdb6c1ac40e7594445eba93fc1f2576c73ea4bc420c13e4e2d8a"
       },
       "permissionLevels": [
         "locked",
@@ -732,7 +732,7 @@
           "level": "constrained"
         },
         "metrics-data-v1": {
-          "level": "data-only"
+          "level": "constrained"
         },
         "bar-chart-data-v1": {
           "level": "data-only"
@@ -768,7 +768,7 @@
           "level": "agent-only"
         }
       },
-      "entryDigest": "sha256:6874742d0e5ef7ada4c76d45f2c3d24de2ba179c41148a0e85914db5fd12412c"
+      "entryDigest": "sha256:99d2eb019706dbc0eddd99818e18aea17a2ffdd38951104d875a3218a18c30bd"
     }
   ]
 }

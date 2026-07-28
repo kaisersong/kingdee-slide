@@ -254,6 +254,7 @@ def _load_phase1a_registry() -> dict[str, Any]:
                 "itemFields": ["title"],
                 "bodyPrecedence": ["text", "description"],
             },
+            "metrics": {"itemFields": ["value", "label"]},
         },
         "notes": "locked",
     }
@@ -344,6 +345,18 @@ def phase1a_bindings_for_doc(
                         result.append(
                             f"{component['binding']}.items.{item['id']}.{body}"
                         )
+            elif component["type"] == "metrics":
+                for item in data.get("items", []):
+                    if not isinstance(item, Mapping):
+                        continue
+                    for field in rules["components"]["metrics"][
+                        "itemFields"
+                    ]:
+                        if field in item:
+                            result.append(
+                                f"{component['binding']}.items."
+                                f"{item['id']}.{field}"
+                            )
 
     visual_bindings = bindings_for_doc(doc)
     visual = tuple(binding["path"] for binding in visual_bindings)

@@ -527,6 +527,28 @@
     this.updateStatus();
   };
 
+  /* Mirrors kingdee_slide.renderer.components._render_metrics's derived
+   * font-size tier exactly (0.56 width unit per ASCII character, 1.0 per
+   * non-ASCII character, tier thresholds 8.2/10.2), so a live edit's
+   * visual sizing never drifts from what the saved/re-rendered file will
+   * actually show. */
+  function recomputeMetricGridFontSize(grid) {
+    var values = Array.prototype.slice.call(
+      grid.querySelectorAll('.metric-value')
+    ).map(function (node) { return node.textContent || ''; });
+    var longest = values.reduce(function (max, value) {
+      var width = 0;
+      for (var index = 0; index < value.length; index += 1) {
+        width += value.charCodeAt(index) < 128 ? 0.56 : 1.0;
+      }
+      return Math.max(max, width);
+    }, 0);
+    var size = longest <= 8.2 ? 58 : longest <= 10.2 ? 50 : 40;
+    grid.className = grid.className.replace(/\bmetric-size-\d+\b/, '').trim();
+    grid.classList.add('metric-size-' + size);
+    grid.setAttribute('data-metric-font-size', String(size));
+  }
+
   EditSession.prototype.onInput = function (node) {
     var current = readNodeText(node);
     var last = this.history.length
@@ -545,6 +567,10 @@
       });
     }
     this.markChanged(node, current);
+    if (node.classList.contains('metric-value')) {
+      var grid = node.closest('.metric-grid');
+      if (grid) recomputeMetricGridFontSize(grid);
+    }
     if (!this.firstEditDone) this.downgradeOnFirstEdit();
     this.updateStatus();
   };
@@ -578,6 +604,10 @@
     var entry = this.history[this.historyIndex];
     entry.node.textContent = entry.before;
     this.markChanged(entry.node, entry.before);
+    if (entry.node.classList.contains('metric-value')) {
+      var undoGrid = entry.node.closest('.metric-grid');
+      if (undoGrid) recomputeMetricGridFontSize(undoGrid);
+    }
     this.historyIndex -= 1;
     this.updateStatus();
   };
@@ -588,6 +618,10 @@
     var entry = this.history[this.historyIndex];
     entry.node.textContent = entry.after;
     this.markChanged(entry.node, entry.after);
+    if (entry.node.classList.contains('metric-value')) {
+      var redoGrid = entry.node.closest('.metric-grid');
+      if (redoGrid) recomputeMetricGridFontSize(redoGrid);
+    }
     this.updateStatus();
   };
 

@@ -651,11 +651,11 @@ def _expected_production_policy_rules(scenario: str) -> dict[str, dict[str, str]
     component_levels = {
         **{
             component_type: "constrained"
-            for component_type in ("statement", "bullet-list", "info-cards")
+            for component_type in ("statement", "bullet-list", "info-cards", "metrics")
         },
         **{
             component_type: "data-only"
-            for component_type in ("metrics", "bar-chart", "donut-chart")
+            for component_type in ("bar-chart", "donut-chart")
         },
         **{
             component_type: "agent-only"

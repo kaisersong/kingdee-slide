@@ -208,13 +208,29 @@ def test_phase1a_editable_subset_is_an_ordered_visual_binding_subset():
         for component in slide["components"]
         if component["type"] == "metrics"
     }
+    chart_component_bindings = {
+        component["binding"]
+        for slide in doc["slides"]
+        for component in slide["components"]
+        if component["type"] in {"bar-chart", "donut-chart"}
+    }
 
     assert editable
     assert tuple(path for path in visual if path in set(editable)) == editable
+    # Task 11A promoted metrics value/label to Phase 1A; bar-chart and
+    # donut-chart remain data-only until their own adapters are
+    # independently admitted (Task 11B/11C), matching the plan's
+    # one-adapter-at-a-time governance.
+    if metrics_component_bindings:
+        assert any(
+            path.startswith(f"{component_binding}.")
+            for component_binding in metrics_component_bindings
+            for path in editable
+        )
     assert all(
         not any(
             path.startswith(f"{component_binding}.")
-            for component_binding in metrics_component_bindings
+            for component_binding in chart_component_bindings
         )
         for path in editable
     )

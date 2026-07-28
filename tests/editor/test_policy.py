@@ -796,11 +796,11 @@ def test_production_policy_payload_is_the_exact_approved_v1_contract():
     expected_component_levels = {
         **{
             f"{component_type}-data-v1": "constrained"
-            for component_type in ("statement", "bullet-list", "info-cards")
+            for component_type in ("statement", "bullet-list", "info-cards", "metrics")
         },
         **{
             f"{component_type}-data-v1": "data-only"
-            for component_type in ("metrics", "bar-chart", "donut-chart")
+            for component_type in ("bar-chart", "donut-chart")
         },
         **{
             f"{component_type}-data-v1": "agent-only"

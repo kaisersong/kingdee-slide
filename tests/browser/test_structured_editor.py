@@ -269,6 +269,28 @@ def test_integrity_error_document_exposes_no_edit_or_save_entry_point(tmp_path):
         browser.close()
 
 
+def test_metric_grid_font_size_tier_recomputes_live_while_editing(tmp_path):
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path)
+        # The metrics component lives on a non-first slide; navigate there
+        # before it becomes visible/interactable.
+        page.locator(".nav-dot").nth(3).click()
+        page.wait_for_timeout(150)
+        page.click("[data-kd-edit-toggle]")
+        grid = page.locator(".metric-grid").first
+        original_size = grid.get_attribute("data-metric-font-size")
+        assert original_size == "58"
+
+        value_node = grid.locator(".metric-value").first
+        _replace_text(page, value_node, "一个非常非常长的新数值超过八点二")
+        assert grid.get_attribute("data-metric-font-size") in {"50", "40"}
+
+        page.keyboard.press("Control+z")
+        page.wait_for_timeout(150)
+        assert grid.get_attribute("data-metric-font-size") == "58"
+        browser.close()
+
+
 def test_ctrl_s_downloads_a_downgraded_file_that_reopens_cleanly_and_navigates(
     tmp_path,
 ):
