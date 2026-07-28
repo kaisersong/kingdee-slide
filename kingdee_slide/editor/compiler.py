@@ -692,7 +692,7 @@ def _projection_deck(doc: EditorDoc) -> KingdeeDeck:
                         id=restored.id,
                         kind=restored.kind,
                         data=restored.data,
-                        source_refs=(),
+                        source_refs=tuple(component["sourceRefs"]),
                     )
                     for component in slide["components"]
                     for restored in (_restore_component(component, assets),)
@@ -703,7 +703,9 @@ def _projection_deck(doc: EditorDoc) -> KingdeeDeck:
             )
             for slide in doc["slides"]
         ),
-        source_trace=(),
+        source_trace=tuple(
+            editor_doc_to_source_trace(source) for source in doc["sources"]
+        ),
     )
 
 
