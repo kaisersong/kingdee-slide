@@ -62,3 +62,325 @@ body.presenting .kd-structured-save {
   outline: 1px dashed rgba(42, 113, 236, 0.7);
   outline-offset: 3px;
 }
+[data-kd-binding][contenteditable="true"].kd-field-selected,
+[id^="kd-locked\3A "].kd-field-selected {
+  outline: 2px solid #2a71ec;
+  outline-offset: 3px;
+  background: rgba(234, 242, 255, 0.34);
+}
+
+/*
+ * Context inspector panel (approved design:
+ * docs/superpowers/specs/2026-07-24-editor-doc-ui-prototype-design.md
+ * section 5.3). Built and mounted entirely by runtime.js at boot, exactly
+ * like `.nav-dots` / `.progress-bar` -- the Python renderer never emits
+ * this markup, so a saved/reopened file always gets one clean copy from
+ * a fresh boot() rather than a serialized live instance.
+ */
+[data-kd-editor-root] {
+  position: fixed;
+  z-index: 29;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: none;
+  width: 360px;
+  flex-direction: column;
+  overflow: hidden;
+  border-left: 1px solid #d9e0ea;
+  background: #ffffff;
+  color: #10223f;
+  font: 13px/1.45 "Microsoft YaHei", "微软雅黑", system-ui, sans-serif;
+}
+body.kd-editing[data-kd-panel-open] .deck-viewport {
+  right: 360px;
+}
+body.kd-editing[data-kd-panel-open] [data-kd-editor-root] {
+  display: flex;
+}
+@media (max-width: 768px) {
+  body.kd-editing[data-kd-panel-open] .deck-viewport {
+    right: 0;
+    bottom: 46vh;
+  }
+}
+.kd-editor-heading {
+  flex: none;
+  padding: 16px 16px 12px;
+  border-bottom: 1px solid #d9e0ea;
+}
+.kd-editor-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.kd-editor-heading-row h2 {
+  margin: 0;
+  overflow: hidden;
+  font-size: 15px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kd-editor-kind {
+  flex: none;
+  color: #5f6f88;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .02em;
+}
+.kd-editor-binding {
+  display: block;
+  margin-top: 7px;
+  overflow: hidden;
+  color: #5f6f88;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kd-editor-tabs {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(3, 1fr);
+  min-height: 44px;
+  border-bottom: 1px solid #d9e0ea;
+}
+.kd-editor-tabs button {
+  position: relative;
+  min-height: 44px;
+  padding: 0 6px;
+  border: 0;
+  color: #5f6f88;
+  background: #ffffff;
+  cursor: pointer;
+  font: 700 13px/1 "Microsoft YaHei", "微软雅黑", system-ui, sans-serif;
+}
+.kd-editor-tabs button[aria-selected="true"] {
+  color: #2a71ec;
+}
+.kd-editor-tabs button[aria-selected="true"]::after {
+  position: absolute;
+  right: 16px;
+  bottom: -1px;
+  left: 16px;
+  height: 3px;
+  background: #2a71ec;
+  content: "";
+}
+.kd-editor-panel-body {
+  min-height: 0;
+  padding: 16px;
+  overflow: auto;
+}
+.kd-editor-section {
+  padding: 0 0 16px;
+  border-bottom: 1px solid #d9e0ea;
+}
+.kd-editor-section + .kd-editor-section {
+  padding-top: 16px;
+}
+.kd-editor-section:last-child {
+  border-bottom: 0;
+}
+.kd-editor-section h3 {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 800;
+}
+.kd-editor-field {
+  margin-bottom: 12px;
+}
+.kd-editor-field:last-child {
+  margin-bottom: 0;
+}
+.kd-editor-field-label {
+  display: flex;
+  margin-bottom: 5px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: #42536d;
+  font-size: 11px;
+  font-weight: 700;
+}
+.kd-editor-field-limit {
+  color: #8794a8;
+  font-weight: 600;
+}
+.kd-editor-readonly {
+  display: block;
+  min-height: 36px;
+  padding: 8px 9px;
+  overflow: auto;
+  border: 1px solid #d9e0ea;
+  border-radius: 5px;
+  color: #10223f;
+  background: #f7f9fc;
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.kd-editor-constraints {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: #5f6f88;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.kd-editor-source-block {
+  padding: 10px;
+  border: 1px solid #d9e0ea;
+  border-radius: 5px;
+  background: #f7f9fc;
+}
+.kd-editor-source-id {
+  color: #10223f;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 800;
+}
+.kd-editor-source-excerpt {
+  margin: 8px 0 0;
+  color: #42536d;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.kd-editor-source-state {
+  display: block;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid #d9e0ea;
+  color: #198754;
+  font-size: 11px;
+  font-weight: 700;
+}
+.kd-editor-source-state.is-pending {
+  color: #a9660d;
+}
+.kd-editor-validation-row {
+  display: flex;
+  min-height: 36px;
+  padding: 8px 9px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  border: 1px solid #d9e0ea;
+  border-radius: 5px;
+  background: #ffffff;
+  font-size: 11px;
+}
+.kd-editor-validation-row:last-child {
+  margin-bottom: 0;
+}
+.kd-editor-validation-row .kd-editor-validation-result {
+  flex: none;
+  color: #198754;
+  font-weight: 800;
+}
+.kd-editor-validation-row.is-pending .kd-editor-validation-result {
+  color: #a9660d;
+}
+.kd-editor-locked-view {
+  display: grid;
+  min-height: 200px;
+  place-items: center;
+  text-align: center;
+}
+.kd-editor-locked-view-inner {
+  max-width: 260px;
+}
+.kd-editor-lock-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  margin: 0 auto 12px;
+  place-items: center;
+  border: 1px solid #d9e0ea;
+  border-radius: 50%;
+  background: #f7f9fc;
+  font-size: 18px;
+}
+.kd-editor-locked-view h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.kd-editor-locked-view p {
+  margin: 8px 0 0;
+  color: #5f6f88;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.kd-editor-policy-code {
+  display: block;
+  margin-top: 10px;
+  color: #8794a8;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+}
+.kd-editor-empty {
+  display: grid;
+  min-height: 200px;
+  padding: 16px;
+  place-items: center;
+  color: #5f6f88;
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: center;
+}
+.kd-editor-diagnostic {
+  padding: 10px;
+  border: 1px solid #efb7b1;
+  border-radius: 5px;
+  color: #7f211b;
+  background: #fff0ee;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.kd-editor-diagnostic strong {
+  display: block;
+  font-size: 12px;
+}
+.kd-editor-diagnostic code {
+  display: block;
+  margin-top: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  word-break: break-all;
+}
+@media (max-width: 768px) {
+  [data-kd-editor-root] {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    max-height: 46vh;
+    border-left: 0;
+    border-top: 1px solid #d9e0ea;
+  }
+  .kd-editor-tabs button,
+  .kd-structured-edit-toggle,
+  .kd-structured-save {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-kd-editor-root],
+  [data-kd-editor-root] * {
+    transition-duration: 0s !important;
+    animation-duration: 0s !important;
+  }
+}
+body[data-export-progress="false"] .kd-structured-badge,
+body[data-export-progress="false"] .kd-structured-edit-toggle,
+body[data-export-progress="false"] .kd-structured-save,
+body[data-export-progress="false"] [data-kd-editor-root] {
+  display: none !important;
+}

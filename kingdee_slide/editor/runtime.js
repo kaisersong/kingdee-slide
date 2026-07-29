@@ -378,9 +378,26 @@
     var index = 0;
 
     function fit() {
-      var scale = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+      var panelOpen = (
+        document.body.classList.contains('kd-editing') &&
+        document.body.hasAttribute('data-kd-panel-open')
+      );
+      var availableWidth = window.innerWidth;
+      var availableHeight = window.innerHeight;
+      if (panelOpen) {
+        if (window.innerWidth <= 768) {
+          /* Mobile: the inspector becomes a bottom sheet capped at 46vh
+           * (editor/styles.css's matching `@media (max-width: 768px)`
+           * rule) rather than a right-side dock. */
+          availableHeight = window.innerHeight * 0.54;
+        } else {
+          availableWidth = window.innerWidth - 360;
+        }
+      }
+      var scale = Math.min(availableWidth / 1280, availableHeight / 720);
       document.documentElement.style.setProperty('--deck-scale', String(scale));
     }
+    window.__kdRefit = fit;
 
     function show(next) {
       index = Math.max(0, Math.min(next, slides.length - 1));
@@ -440,6 +457,446 @@
   }
 
   /* ---------------------------------------------------------------------
+   * Context inspector panel (approved design:
+   * docs/superpowers/specs/2026-07-24-editor-doc-ui-prototype-design.md).
+   * Desktop: 360px fixed right dock. Narrow viewports: bottom sheet (see
+   * the `@media (max-width: 768px)` rule in editor/styles.css). The panel
+   * is read-only chrome built by this runtime, exactly like `.nav-dots` /
+   * `.progress-bar` -- it never becomes a second source of truth for a
+   * field's value. Selecting a field puts a live-updating mirror of its
+   * canvas `contenteditable` text (plus binding/source/validation
+   * metadata) in the panel; typing still only ever happens directly on
+   * the canvas node, matching the rest of Task 6B's single-DOM-node
+   * write model.
+   * ------------------------------------------------------------------- */
+
+  function getEditorDocData() {
+    var script = document.getElementById('kingdee-doc');
+    if (!script) return null;
+    try {
+      return JSON.parse(script.textContent);
+    } catch (error) {
+      return null;
+    }
+  }
+
+  var BINDABLE_FIELD_SEGMENT = /^[a-z][a-z0-9_-]{0,63}$/;
+  var STABLE_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+
+  /* Tolerant JS mirror of kingdee_slide.editor.source_map.source_binding_map:
+   * same owner-scope expansion (slide sourceRefs -> that slide's title/
+   * subtitle bindings only; component sourceRefs -> that component's
+   * registered leaf bindings), but never throws -- malformed or
+   * unexpected shapes just contribute nothing to the map, since this is
+   * read-only display, not a validation boundary. */
+  function iterComponentLeafBindings(data, componentBinding) {
+    var out = [];
+    if (!data || typeof data !== 'object') return out;
+    Object.keys(data).forEach(function (field) {
+      if (field === 'emphasis') return;
+      var nested = data[field];
+      var isContainer = nested !== null && typeof nested === 'object';
+      if (!isContainer) {
+        if (BINDABLE_FIELD_SEGMENT.test(field)) {
+          out.push(componentBinding + '.' + field);
+        }
+        return;
+      }
+      if (field !== 'items' || !Array.isArray(nested)) return;
+      nested.forEach(function (item) {
+        if (!item || typeof item !== 'object') return;
+        var itemId = item.id;
+        if (typeof itemId !== 'string' || !STABLE_ID.test(itemId)) return;
+        Object.keys(item).forEach(function (leaf) {
+          if (leaf === 'id') return;
+          var leafValue = item[leaf];
+          if (leafValue !== null && typeof leafValue === 'object') return;
+          if (BINDABLE_FIELD_SEGMENT.test(leaf)) {
+            out.push(componentBinding + '.items.' + itemId + '.' + leaf);
+          }
+        });
+      });
+    });
+    return out;
+  }
+
+  function sourceBindingMap(doc) {
+    var map = {};
+    if (!doc || typeof doc !== 'object') return map;
+    var sourceIds = {};
+    (Array.isArray(doc.sources) ? doc.sources : []).forEach(function (source) {
+      if (source && typeof source.id === 'string') sourceIds[source.id] = true;
+    });
+
+    function registerOwner(refs, bindings) {
+      if (!Array.isArray(refs) || !refs.length || !bindings.length) return;
+      var validRefs = refs.filter(function (ref) {
+        return typeof ref === 'string' && sourceIds[ref];
+      });
+      if (!validRefs.length) return;
+      bindings.forEach(function (binding) {
+        map[binding] = validRefs.slice();
+      });
+    }
+
+    (Array.isArray(doc.slides) ? doc.slides : []).forEach(function (slide) {
+      if (!slide || typeof slide !== 'object') return;
+      var slideBindings = [];
+      if (slide.title && typeof slide.title.binding === 'string') {
+        slideBindings.push(slide.title.binding);
+      }
+      if (slide.subtitle && typeof slide.subtitle.binding === 'string') {
+        slideBindings.push(slide.subtitle.binding);
+      }
+      registerOwner(slide.sourceRefs, slideBindings);
+      (Array.isArray(slide.components) ? slide.components : []).forEach(function (component) {
+        if (!component || typeof component.binding !== 'string') return;
+        var bindings = iterComponentLeafBindings(component.data, component.binding);
+        registerOwner(component.sourceRefs, bindings);
+      });
+    });
+    return map;
+  }
+
+  function sourceRecordById(doc, sourceId) {
+    var records = doc && Array.isArray(doc.sources) ? doc.sources : [];
+    for (var index = 0; index < records.length; index += 1) {
+      if (records[index] && records[index].id === sourceId) return records[index];
+    }
+    return null;
+  }
+
+  var LOCKED_FIELD_REASONS = {
+    logo: { title: '\u91d1\u8776 Logo', reason: '\u54c1\u724c\u6807\u8bc6\u7531 brand contract \u56fa\u5b9a\u751f\u6210\uff0c\u6d4f\u89c8\u5668\u4e0d\u53ef\u7f16\u8f91\u3002', policy: 'brand-logo-locked' },
+    copyright: { title: '\u7248\u6743\u9875\u811a', reason: '\u7248\u6743\u9875\u811a\u5c5e\u4e8e\u96c6\u56e2\u6807\u51c6\u6a21\u677f\u4fdd\u62a4\u533a\u57df\u3002', policy: 'footer-copyright-locked' },
+    classification: { title: '\u5bc6\u7ea7\u6807\u8bc6\u4e0e\u9875\u7801', reason: '\u5206\u7c7b\u6807\u8bc6\u548c\u9875\u7801\u7531\u54c1\u724c\u3001\u6cd5\u5f8b\u548c\u9875\u9762\u987a\u5e8f\u5951\u7ea6\u751f\u6210\u3002', policy: 'classification-page-number-locked' },
+    'sys.legal': { title: '\u6cd5\u5f8b\u58f0\u660e\u9875', reason: '\u6cd5\u5f8b\u58f0\u660e\u5185\u5bb9\u5168\u90e8\u9501\u5b9a\uff0c\u4e0d\u5f00\u653e\u7ed9\u5e38\u89c4\u7f16\u8f91\u3002', policy: 'legal-locked' },
+    notes: { title: '\u5907\u6ce8', reason: '\u5907\u6ce8\u4e0d\u5c55\u793a\u5728\u753b\u9762\u4e0a\uff0c\u4ec5\u4f5c\u4e3a\u975e\u53ef\u89c1\u6743\u5a01\u6ce8\u91ca\u3002', policy: 'notes-locked' },
+  };
+
+  function lockedFieldReason(key) {
+    return LOCKED_FIELD_REASONS[key] || {
+      title: key,
+      reason: '\u8be5\u5b57\u6bb5\u5c5e\u4e8e\u9501\u5b9a\u533a\u57df\uff0c\u6d4f\u89c8\u5668\u4e0d\u63d0\u4f9b\u7f16\u8f91\u5165\u53e3\u3002',
+      policy: 'locked',
+    };
+  }
+
+  function EditorPanel() {
+    this.root = null;
+    this.tabs = { content: null, source: null, validation: null };
+    this.panels = { content: null, source: null, validation: null };
+    this.titleNode = null;
+    this.kindNode = null;
+    this.bindingNode = null;
+    this.activeTab = 'content';
+  }
+
+  EditorPanel.prototype.mount = function () {
+    if (this.root) return this.root;
+    var root = document.createElement('aside');
+    root.id = 'kingdee-editor';
+    root.setAttribute('data-kd-editor-root', 'true');
+    root.setAttribute('aria-label', '\u5b57\u6bb5\u68c0\u67e5\u5668');
+
+    var heading = document.createElement('div');
+    heading.className = 'kd-editor-heading';
+    var headingRow = document.createElement('div');
+    headingRow.className = 'kd-editor-heading-row';
+    this.titleNode = document.createElement('h2');
+    this.kindNode = document.createElement('span');
+    this.kindNode.className = 'kd-editor-kind';
+    headingRow.appendChild(this.titleNode);
+    headingRow.appendChild(this.kindNode);
+    this.bindingNode = document.createElement('code');
+    this.bindingNode.className = 'kd-editor-binding';
+    heading.appendChild(headingRow);
+    heading.appendChild(this.bindingNode);
+
+    var tabs = document.createElement('div');
+    tabs.className = 'kd-editor-tabs';
+    tabs.setAttribute('role', 'tablist');
+    tabs.setAttribute('aria-label', '\u5b57\u6bb5\u89c6\u56fe');
+    var labels = { content: '\u5185\u5bb9', source: '\u6765\u6e90', validation: '\u6821\u9a8c' };
+    var self = this;
+    ['content', 'source', 'validation'].forEach(function (name) {
+      var tab = document.createElement('button');
+      tab.type = 'button';
+      tab.id = 'kd-editor-tab-' + name;
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-controls', 'kd-editor-panel-' + name);
+      tab.setAttribute('aria-selected', name === 'content' ? 'true' : 'false');
+      tab.tabIndex = name === 'content' ? 0 : -1;
+      tab.textContent = labels[name];
+      tab.addEventListener('click', function () { self.activateTab(name); });
+      tab.addEventListener('keydown', function (event) {
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        event.preventDefault();
+        var order = ['content', 'source', 'validation'];
+        var index = order.indexOf(name);
+        var next = order[(index + (event.key === 'ArrowRight' ? 1 : order.length - 1)) % order.length];
+        self.activateTab(next);
+        self.tabs[next].focus();
+      });
+      tabs.appendChild(tab);
+      self.tabs[name] = tab;
+    });
+
+    var bodyContent = document.createElement('section');
+    bodyContent.id = 'kd-editor-panel-content';
+    bodyContent.className = 'kd-editor-panel-body';
+    bodyContent.setAttribute('role', 'tabpanel');
+    bodyContent.setAttribute('aria-labelledby', 'kd-editor-tab-content');
+    var bodySource = document.createElement('section');
+    bodySource.id = 'kd-editor-panel-source';
+    bodySource.className = 'kd-editor-panel-body';
+    bodySource.setAttribute('role', 'tabpanel');
+    bodySource.setAttribute('aria-labelledby', 'kd-editor-tab-source');
+    bodySource.hidden = true;
+    var bodyValidation = document.createElement('section');
+    bodyValidation.id = 'kd-editor-panel-validation';
+    bodyValidation.className = 'kd-editor-panel-body';
+    bodyValidation.setAttribute('role', 'tabpanel');
+    bodyValidation.setAttribute('aria-labelledby', 'kd-editor-tab-validation');
+    bodyValidation.hidden = true;
+    this.panels = { content: bodyContent, source: bodySource, validation: bodyValidation };
+
+    root.appendChild(heading);
+    root.appendChild(tabs);
+    root.appendChild(bodyContent);
+    root.appendChild(bodySource);
+    root.appendChild(bodyValidation);
+    document.body.appendChild(root);
+    this.root = root;
+    return root;
+  };
+
+  EditorPanel.prototype.activateTab = function (name) {
+    this.activeTab = name;
+    var self = this;
+    ['content', 'source', 'validation'].forEach(function (tabName) {
+      var active = tabName === name;
+      self.tabs[tabName].setAttribute('aria-selected', active ? 'true' : 'false');
+      self.tabs[tabName].tabIndex = active ? 0 : -1;
+      self.panels[tabName].hidden = !active;
+    });
+  };
+
+  function escapeText(value) {
+    return String(value == null ? '' : value);
+  }
+
+  EditorPanel.prototype.showEmpty = function () {
+    this.mount();
+    this.titleNode.textContent = '\u672a\u9009\u4e2d\u5b57\u6bb5';
+    this.kindNode.textContent = '';
+    this.bindingNode.textContent = '';
+    var empty = document.createElement('p');
+    empty.className = 'kd-editor-empty';
+    empty.textContent = '\u5728\u753b\u9762\u4e2d\u70b9\u51fb\u4e00\u4e2a\u5b57\u6bb5\u4ee5\u67e5\u770b\u5185\u5bb9\u3001\u6765\u6e90\u548c\u6821\u9a8c\u4fe1\u606f\u3002';
+    this.panels.content.innerHTML = '';
+    this.panels.content.appendChild(empty);
+    this.panels.source.innerHTML = '';
+    this.panels.validation.innerHTML = '';
+  };
+
+  EditorPanel.prototype.showDiagnostic = function (binding) {
+    this.mount();
+    this.titleNode.textContent = '\u5b8c\u6574\u6027\u68c0\u67e5\u5931\u8d25';
+    this.kindNode.textContent = '';
+    this.bindingNode.textContent = binding || '';
+    var diagnostic = document.createElement('div');
+    diagnostic.className = 'kd-editor-diagnostic';
+    var strong = document.createElement('strong');
+    strong.textContent = '\u6587\u6863\u7ed3\u6784\u4e0e\u9875\u9762\u5feb\u7167\u4e0d\u4e00\u81f4';
+    var code = document.createElement('code');
+    code.textContent = 'editor_doc_snapshot_mismatch';
+    diagnostic.appendChild(strong);
+    diagnostic.appendChild(code);
+    ['content', 'source', 'validation'].forEach(function (name) {
+      this.panels[name].innerHTML = '';
+    }, this);
+    this.panels.content.appendChild(diagnostic);
+  };
+
+  EditorPanel.prototype.showLocked = function (key) {
+    this.mount();
+    var info = lockedFieldReason(key);
+    this.titleNode.textContent = info.title;
+    this.kindNode.textContent = 'LOCKED';
+    this.bindingNode.textContent = 'locked:' + key;
+
+    var lockedView = document.createElement('div');
+    lockedView.className = 'kd-editor-locked-view';
+    var inner = document.createElement('div');
+    inner.className = 'kd-editor-locked-view-inner';
+    var icon = document.createElement('div');
+    icon.className = 'kd-editor-lock-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = '\ud83d\udd12';
+    var h3 = document.createElement('h3');
+    h3.textContent = info.title;
+    var p = document.createElement('p');
+    p.textContent = info.reason;
+    var code = document.createElement('code');
+    code.className = 'kd-editor-policy-code';
+    code.textContent = info.policy;
+    inner.appendChild(icon);
+    inner.appendChild(h3);
+    inner.appendChild(p);
+    inner.appendChild(code);
+    lockedView.appendChild(inner);
+    this.panels.content.innerHTML = '';
+    this.panels.content.appendChild(lockedView);
+
+    var sourceLocked = document.createElement('div');
+    sourceLocked.className = 'kd-editor-locked-view';
+    var sourceInner = document.createElement('div');
+    sourceInner.className = 'kd-editor-locked-view-inner';
+    var sourceP = document.createElement('p');
+    sourceP.textContent = '\u9501\u5b9a\u5b57\u6bb5\u4e0d\u5f00\u653e\u6765\u6e90\u8ffd\u8e2a\u5c55\u793a\u3002';
+    sourceInner.appendChild(sourceP);
+    sourceLocked.appendChild(sourceInner);
+    this.panels.source.innerHTML = '';
+    this.panels.source.appendChild(sourceLocked);
+
+    this.panels.validation.innerHTML = '';
+    var row = this.buildValidationRow('\u9501\u5b9a\u4fdd\u62a4', '\u9501\u5b9a\u5b57\u6bb5\u4e0d\u53c2\u4e0e\u6821\u9a8c', false);
+    this.panels.validation.appendChild(row);
+  };
+
+  EditorPanel.prototype.buildValidationRow = function (title, detail, pending) {
+    var row = document.createElement('div');
+    row.className = 'kd-editor-validation-row' + (pending ? ' is-pending' : '');
+    var copy = document.createElement('span');
+    copy.textContent = title + (detail ? '\uff1a' + detail : '');
+    var result = document.createElement('span');
+    result.className = 'kd-editor-validation-result';
+    result.textContent = pending ? '\u5f85\u590d\u6838' : '\u901a\u8fc7';
+    row.appendChild(copy);
+    row.appendChild(result);
+    return row;
+  };
+
+  EditorPanel.prototype.showField = function (descriptor) {
+    this.mount();
+    this.titleNode.textContent = descriptor.title;
+    this.kindNode.textContent = descriptor.kind;
+    this.bindingNode.textContent = descriptor.binding;
+
+    var contentSection = document.createElement('div');
+    contentSection.className = 'kd-editor-section';
+    var h3 = document.createElement('h3');
+    h3.textContent = descriptor.title;
+    var field = document.createElement('div');
+    field.className = 'kd-editor-field';
+    var label = document.createElement('div');
+    label.className = 'kd-editor-field-label';
+    var labelText = document.createElement('span');
+    labelText.textContent = '\u5f53\u524d\u5185\u5bb9';
+    var limit = document.createElement('span');
+    limit.className = 'kd-editor-field-limit';
+    limit.textContent = descriptor.value.length + ' \u5b57\u7b26';
+    label.appendChild(labelText);
+    label.appendChild(limit);
+    var readonly = document.createElement('div');
+    readonly.className = 'kd-editor-readonly';
+    readonly.setAttribute('aria-readonly', 'true');
+    readonly.textContent = descriptor.value;
+    field.appendChild(label);
+    field.appendChild(readonly);
+    contentSection.appendChild(h3);
+    contentSection.appendChild(field);
+
+    var constraintsSection = document.createElement('div');
+    constraintsSection.className = 'kd-editor-section';
+    var constraintsHeading = document.createElement('h3');
+    constraintsHeading.textContent = '\u5b57\u6bb5\u7ea6\u675f';
+    var list = document.createElement('ul');
+    list.className = 'kd-editor-constraints';
+    ['\u5728\u753b\u9762\u4e0a\u76f4\u63a5\u70b9\u51fb\u5e76\u8f93\u5165\u4ee5\u4fee\u6539\u6b64\u5b57\u6bb5\u3002', '\u9762\u677f\u53ea\u955c\u50cf\u5f53\u524d\u503c\uff0c\u4e0d\u63d0\u4f9b\u7b2c\u4e8c\u4e2a\u8f93\u5165\u5165\u53e3\u3002', '\u6d4f\u89c8\u5668\u4fee\u6539\u540e\u4fdd\u6301\u201c\u5f85\u91cd\u65b0\u9a8c\u8bc1\u201d\u3002'].forEach(function (text) {
+      var li = document.createElement('li');
+      li.textContent = text;
+      list.appendChild(li);
+    });
+    constraintsSection.appendChild(constraintsHeading);
+    constraintsSection.appendChild(list);
+
+    this.panels.content.innerHTML = '';
+    this.panels.content.appendChild(contentSection);
+    this.panels.content.appendChild(constraintsSection);
+
+    this.panels.source.innerHTML = '';
+    if (descriptor.sources && descriptor.sources.length) {
+      descriptor.sources.forEach(function (source) {
+        var section = document.createElement('div');
+        section.className = 'kd-editor-section';
+        var heading = document.createElement('h3');
+        heading.textContent = '\u6765\u6e90\u8ffd\u8e2a';
+        var block = document.createElement('div');
+        block.className = 'kd-editor-source-block';
+        var id = document.createElement('div');
+        id.className = 'kd-editor-source-id';
+        id.textContent = source.id;
+        var excerpt = document.createElement('p');
+        excerpt.className = 'kd-editor-source-excerpt';
+        excerpt.textContent = source.sourceExcerpt || '';
+        var state = document.createElement('span');
+        state.className = 'kd-editor-source-state' + (descriptor.changed ? ' is-pending' : '');
+        state.textContent = descriptor.changed
+          ? '\u4fee\u6539\u540e\u5f85\u6765\u6e90\u590d\u6838'
+          : '\u6765\u6e90\u5df2\u9a8c\u8bc1';
+        block.appendChild(id);
+        block.appendChild(excerpt);
+        block.appendChild(state);
+        section.appendChild(heading);
+        section.appendChild(block);
+        this.panels.source.appendChild(section);
+      }, this);
+    } else {
+      var noSource = document.createElement('p');
+      noSource.className = 'kd-editor-empty';
+      noSource.textContent = '\u6b64\u5b57\u6bb5\u6ca1\u6709\u5173\u8054\u7684\u6765\u6e90\u8bb0\u5f55\u3002';
+      this.panels.source.appendChild(noSource);
+    }
+    var permissionSection = document.createElement('div');
+    permissionSection.className = 'kd-editor-section';
+    var permissionHeading = document.createElement('h3');
+    permissionHeading.textContent = '\u6765\u6e90\u6743\u9650';
+    var permissionList = document.createElement('ul');
+    permissionList.className = 'kd-editor-constraints';
+    ['\u6d4f\u89c8\u5668\u4e0d\u80fd\u7f16\u8f91\u3001\u5220\u9664\u6216\u65b0\u5efa source ref\u3002', '\u6b63\u5f0f\u5347\u7ea7\u9700\u8981\u63d0\u4f9b\u652f\u6301\u65b0\u503c\u7684\u66f4\u65b0\u6765\u6e90\u3002'].forEach(function (text) {
+      var li = document.createElement('li');
+      li.textContent = text;
+      permissionList.appendChild(li);
+    });
+    permissionSection.appendChild(permissionHeading);
+    permissionSection.appendChild(permissionList);
+    this.panels.source.appendChild(permissionSection);
+
+    this.panels.validation.innerHTML = '';
+    this.panels.validation.appendChild(
+      this.buildValidationRow('\u5b57\u6bb5\u89c4\u5219', '\u7c7b\u578b\u548c\u57fa\u672c\u683c\u5f0f\u68c0\u67e5\u901a\u8fc7', false)
+    );
+    this.panels.validation.appendChild(
+      this.buildValidationRow(
+        '\u6765\u6e90\u8986\u76d6',
+        descriptor.changed ? '\u4fee\u6539\u5b57\u6bb5\u7b49\u5f85\u6b63\u5f0f\u6765\u6e90\u590d\u6838' : '\u6240\u6709\u5b57\u6bb5\u6765\u6e90\u5df2\u9a8c\u8bc1',
+        descriptor.changed
+      )
+    );
+    this.panels.validation.appendChild(
+      this.buildValidationRow(
+        '\u6587\u6863\u72b6\u6001',
+        descriptor.editorState === 'verified' ? '\u5df2\u9a8c\u8bc1' : '\u5f85\u91cd\u65b0\u9a8c\u8bc1',
+        descriptor.editorState !== 'verified'
+      )
+    );
+
+    this.activateTab(this.activeTab);
+  };
+
+  /* ---------------------------------------------------------------------
    * Task 6B: Phase 1A browser write transaction.
    *
    * Scope: direct text edits to the same fields Phase 1A already exposes
@@ -479,8 +936,9 @@
     return node.textContent;
   }
 
-  function EditSession(badge) {
+  function EditSession(badge, panel) {
     this.badge = badge;
+    this.panel = panel;
     this.editing = false;
     this.firstEditDone = (
       document.body.getAttribute('data-editor-state') !== 'verified'
@@ -489,6 +947,8 @@
     this.historyIndex = -1;
     this.changedBindings = {};
     this.originalValues = new Map();
+    this.selectedNode = null;
+    this.selectedLockedKey = null;
   }
 
   EditSession.prototype.blocked = function () {
@@ -499,6 +959,12 @@
     if (this.blocked()) return;
     if (this.editing) this.stop();
     else this.start();
+  };
+
+  EditSession.prototype.lockedNodes = function () {
+    return Array.prototype.slice.call(
+      document.querySelectorAll('[id^="kd-locked\\:"]')
+    );
   };
 
   EditSession.prototype.start = function () {
@@ -514,17 +980,108 @@
       node.addEventListener('input', function () {
         self.onInput(node);
       });
+      node.addEventListener('focus', function () {
+        self.selectNode(node);
+      });
+      node.addEventListener('click', function () {
+        self.selectNode(node);
+      });
     });
+    this.lockedNodes().forEach(function (node) {
+      node.addEventListener('click', function () {
+        self.selectLocked(node);
+      });
+    });
+    document.body.setAttribute('data-kd-panel-open', 'true');
+    this.refreshPanel();
     this.updateStatus();
+    if (typeof window.__kdRefit === 'function') window.__kdRefit();
   };
 
   EditSession.prototype.stop = function () {
     this.editing = false;
     document.body.classList.remove('kd-editing');
+    document.body.removeAttribute('data-kd-panel-open');
+    this.selectedNode = null;
+    this.selectedLockedKey = null;
     editableBindingNodes().forEach(function (node) {
       node.setAttribute('contenteditable', 'false');
+      node.classList.remove('kd-field-selected');
+    });
+    this.lockedNodes().forEach(function (node) {
+      node.classList.remove('kd-field-selected');
     });
     this.updateStatus();
+    if (typeof window.__kdRefit === 'function') window.__kdRefit();
+  };
+
+  EditSession.prototype.selectNode = function (node) {
+    if (this.blocked()) return;
+    this.selectedNode = node;
+    this.selectedLockedKey = null;
+    editableBindingNodes().forEach(function (candidate) {
+      candidate.classList.toggle('kd-field-selected', candidate === node);
+    });
+    this.lockedNodes().forEach(function (candidate) {
+      candidate.classList.remove('kd-field-selected');
+    });
+    this.refreshPanel();
+  };
+
+  EditSession.prototype.selectLocked = function (node) {
+    if (this.blocked()) return;
+    var pair = decodePairId(node.id, 'kd-locked');
+    this.selectedNode = null;
+    this.selectedLockedKey = pair ? pair.key : node.id;
+    editableBindingNodes().forEach(function (candidate) {
+      candidate.classList.remove('kd-field-selected');
+    });
+    this.lockedNodes().forEach(function (candidate) {
+      candidate.classList.toggle('kd-field-selected', candidate === node);
+    });
+    this.refreshPanel();
+  };
+
+  EditSession.prototype.fieldDescriptor = function () {
+    var node = this.selectedNode;
+    if (!node) return null;
+    var binding = node.getAttribute('data-kd-binding') || '';
+    var policyRef = node.getAttribute('data-kd-policy') || '';
+    var doc = getEditorDocData();
+    var map = doc ? sourceBindingMap(doc) : {};
+    var sourceIds = map[binding] || [];
+    var sources = sourceIds.map(function (id) {
+      return sourceRecordById(doc, id);
+    }).filter(Boolean);
+    var changed = Object.prototype.hasOwnProperty.call(this.changedBindings, binding);
+    var kindLabel = policyRef.replace(/-v1$/, '').replace(/-data$/, '').toUpperCase();
+    return {
+      title: node.getAttribute('aria-label') || binding,
+      kind: kindLabel || 'FIELD',
+      binding: binding,
+      value: readNodeText(node) || '',
+      sources: sources,
+      changed: changed,
+      editorState: document.body.getAttribute('data-editor-state') || 'verified',
+    };
+  };
+
+  EditSession.prototype.refreshPanel = function () {
+    if (!this.panel) return;
+    if (this.blocked()) {
+      this.panel.showDiagnostic(this.selectedNode ? this.selectedNode.getAttribute('data-kd-binding') : '');
+      return;
+    }
+    if (this.selectedLockedKey) {
+      this.panel.showLocked(this.selectedLockedKey);
+      return;
+    }
+    var descriptor = this.fieldDescriptor();
+    if (!descriptor) {
+      this.panel.showEmpty();
+      return;
+    }
+    this.panel.showField(descriptor);
   };
 
   /* Mirrors kingdee_slide.renderer.components._render_metrics's derived
@@ -584,6 +1141,7 @@
     }
     if (!this.firstEditDone) this.downgradeOnFirstEdit();
     this.updateStatus();
+    this.refreshPanel();
   };
 
   EditSession.prototype.lastKnownValue = function (node) {
@@ -620,6 +1178,7 @@
       if (undoGrid) recomputeMetricGridFontSize(undoGrid);
     }
     this.historyIndex -= 1;
+    this.selectNode(entry.node);
     this.updateStatus();
   };
 
@@ -633,6 +1192,7 @@
       var redoGrid = entry.node.closest('.metric-grid');
       if (redoGrid) recomputeMetricGridFontSize(redoGrid);
     }
+    this.selectNode(entry.node);
     this.updateStatus();
   };
 
@@ -673,6 +1233,7 @@
       '[data-kd-structured-badge]',
       '[data-kd-edit-toggle]',
       '[data-kd-save]',
+      '[data-kd-editor-root]',
       '.nav-dots',
       '.progress-bar',
     ].forEach(function (selector) {
@@ -680,6 +1241,11 @@
         function (node) { node.remove(); }
       );
     });
+    Array.prototype.slice.call(
+      clone.querySelectorAll('.kd-field-selected')
+    ).forEach(function (node) { node.classList.remove('kd-field-selected'); });
+    var cloneBody = clone.querySelector('body');
+    if (cloneBody) cloneBody.removeAttribute('data-kd-panel-open');
     var docScript = clone.querySelector('script#kingdee-doc');
     if (!docScript) {
       return Promise.resolve('<!doctype html>\n' + clone.outerHTML);
@@ -742,7 +1308,8 @@
   };
 
   function setupEditTransaction(badge) {
-    var session = new EditSession(badge);
+    var panel = new EditorPanel();
+    var session = new EditSession(badge, panel);
     var toggle = document.createElement('button');
     toggle.type = 'button';
     toggle.className = 'kd-structured-edit-toggle';

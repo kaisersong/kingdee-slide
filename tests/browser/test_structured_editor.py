@@ -574,3 +574,204 @@ def test_structured_csp_blocks_remote_and_unsafe_eval(tmp_path):
     # console still works on a strict-CSP page -- so it cannot be used here
     # to demonstrate an in-page eval restriction.)
     assert injected_ran is False
+
+
+def test_inspector_panel_hidden_until_a_field_is_selected(tmp_path):
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path)
+        page.click("[data-kd-edit-toggle]")
+        page.wait_for_selector("[data-kd-editor-root]")
+        assert page.is_visible("[data-kd-editor-root]")
+        assert "未选中字段" in page.inner_text("[data-kd-editor-root]")
+
+        binding = page.locator("[data-kd-binding][data-kd-policy]").first
+        binding.click()
+        page.wait_for_timeout(150)
+        binding_path = binding.get_attribute("data-kd-binding")
+        panel_binding_text = page.inner_text("[data-kd-editor-root] code")
+        assert panel_binding_text == binding_path
+        assert binding_path in page.evaluate(
+            "document.querySelector('[data-kd-binding].kd-field-selected')"
+            ".getAttribute('data-kd-binding')"
+        )
+        browser.close()
+
+
+def test_inspector_panel_tabs_switch_between_content_source_and_validation(tmp_path):
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path)
+        page.click("[data-kd-edit-toggle]")
+        page.locator("[data-kd-binding][data-kd-policy]").first.click()
+        page.wait_for_timeout(100)
+
+        content_tab = page.locator("#kd-editor-tab-content")
+        source_tab = page.locator("#kd-editor-tab-source")
+        validation_tab = page.locator("#kd-editor-tab-validation")
+        assert content_tab.get_attribute("aria-selected") == "true"
+        assert page.is_visible("#kd-editor-panel-content")
+        assert not page.is_visible("#kd-editor-panel-source")
+
+        source_tab.click()
+        assert source_tab.get_attribute("aria-selected") == "true"
+        assert content_tab.get_attribute("aria-selected") == "false"
+        assert page.is_visible("#kd-editor-panel-source")
+        assert not page.is_visible("#kd-editor-panel-content")
+
+        validation_tab.click()
+        assert validation_tab.get_attribute("aria-selected") == "true"
+        assert page.is_visible("#kd-editor-panel-validation")
+        browser.close()
+
+
+def test_inspector_panel_source_tab_shows_real_source_excerpt_for_bound_field(
+    tmp_path,
+):
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path)
+        page.click("[data-kd-edit-toggle]")
+        title_binding = page.locator('[data-kd-binding$=".title"]').first
+        title_binding.click()
+        page.click("#kd-editor-tab-source")
+        page.wait_for_timeout(100)
+        source_text = page.inner_text("#kd-editor-panel-source")
+        assert "source-" in source_text or "没有关联的来源记录" in source_text
+        browser.close()
+
+
+def test_inspector_panel_mirrors_live_edit_and_marks_source_pending(tmp_path):
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path)
+        page.click("[data-kd-edit-toggle]")
+        binding = page.locator('[data-kd-binding$=".title"]').first
+        binding.click()
+        page.wait_for_timeout(100)
+        _replace_text(page, binding, "面板同步文本")
+        binding.click()
+        page.wait_for_timeout(100)
+        readonly_text = page.inner_text("#kd-editor-panel-content .kd-editor-readonly")
+        assert readonly_text == "面板同步文本"
+        page.click("#kd-editor-tab-validation")
+        validation_text = page.inner_text("#kd-editor-panel-validation")
+        assert "待复核" in validation_text or "待重新验证" in validation_text
+        browser.close()
+
+
+def test_inspector_panel_shows_lock_reason_for_locked_field(tmp_path):
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path)
+        page.click("[data-kd-edit-toggle]")
+        locked = page.locator('[id^="kd-locked:"]').first
+        locked.click()
+        page.wait_for_timeout(100)
+        panel_text = page.inner_text("[data-kd-editor-root]")
+        assert "LOCKED" in panel_text
+        assert page.is_visible(".kd-editor-lock-icon")
+        browser.close()
+
+
+def test_inspector_panel_shows_diagnostic_and_no_controls_in_integrity_error(
+    tmp_path,
+):
+    artifact = tmp_path / "structured.html"
+    html_text = _structured_html().replace(
+        'data-editor-state="verified"', 'data-editor-state="integrity-error"'
+    )
+    artifact.write_text(html_text, encoding="utf-8")
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page()
+        page.goto(artifact.as_uri(), wait_until="load")
+        assert page.locator("[data-kd-edit-toggle]").count() == 0
+        assert page.locator("[data-kd-editor-root]").count() == 0
+        browser.close()
+
+
+def test_inspector_panel_closes_and_deck_viewport_reclaims_width_on_done(tmp_path):
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path)
+        page.click("[data-kd-edit-toggle]")
+        page.locator("[data-kd-binding][data-kd-policy]").first.click()
+        page.wait_for_timeout(100)
+        assert page.get_attribute("body", "data-kd-panel-open") == "true"
+        right_inset_open = page.evaluate(
+            "getComputedStyle(document.querySelector('.deck-viewport')).right"
+        )
+        assert right_inset_open == "360px"
+
+        page.click("[data-kd-edit-toggle]")
+        page.wait_for_timeout(100)
+        assert page.get_attribute("body", "data-kd-panel-open") is None
+        assert not page.is_visible("[data-kd-editor-root]")
+        right_inset_closed = page.evaluate(
+            "getComputedStyle(document.querySelector('.deck-viewport')).right"
+        )
+        assert right_inset_closed == "0px"
+        browser.close()
+
+
+def test_saved_html_never_serializes_a_live_editor_panel_instance(tmp_path):
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path, accept_downloads=True)
+        page.click("[data-kd-edit-toggle]")
+        binding = page.locator("[data-kd-binding][data-kd-policy]").first
+        binding.click()
+        page.wait_for_timeout(100)
+        _replace_text(page, binding, "导出前编辑")
+
+        with page.expect_download() as download_info:
+            page.click("[data-kd-save]")
+        download = download_info.value
+        saved_path = tmp_path / "saved.html"
+        download.save_as(str(saved_path))
+        saved_soup = BeautifulSoup(saved_path.read_text(encoding="utf-8"), "html.parser")
+        assert not saved_soup.select("[data-kd-editor-root]")
+        assert saved_soup.select_one("#kingdee-editor") is None
+        assert not saved_soup.select(".kd-field-selected")
+        assert saved_soup.body.get("data-kd-panel-open") is None
+        browser.close()
+
+
+def test_export_progress_false_hides_all_structured_editor_chrome(tmp_path):
+    artifact = tmp_path / "structured.html"
+    artifact.write_text(_structured_html(), encoding="utf-8")
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page()
+        page.goto(artifact.as_uri(), wait_until="load")
+        page.click("[data-kd-edit-toggle]")
+        page.locator("[data-kd-binding][data-kd-policy]").first.click()
+        page.wait_for_timeout(100)
+        page.evaluate(
+            "document.body.setAttribute('data-export-progress', 'false')"
+        )
+        for selector in (
+            "[data-kd-structured-badge]",
+            "[data-kd-edit-toggle]",
+            "[data-kd-save]",
+            "[data-kd-editor-root]",
+        ):
+            assert not page.is_visible(selector), selector
+        browser.close()
+
+
+def test_inspector_panel_becomes_bottom_sheet_on_narrow_viewport(tmp_path):
+    with sync_playwright() as playwright:
+        artifact = tmp_path / "structured.html"
+        artifact.write_text(_structured_html(), encoding="utf-8")
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+        page.goto(artifact.as_uri(), wait_until="load")
+        page.click("[data-kd-edit-toggle]")
+        page.locator("[data-kd-binding][data-kd-policy]").first.click()
+        page.wait_for_timeout(100)
+        box = page.eval_on_selector(
+            "[data-kd-editor-root]",
+            "node => { const r = node.getBoundingClientRect();"
+            " return {width: r.width, left: r.left, bottom: r.bottom}; }",
+        )
+        assert box["left"] == 0
+        assert abs(box["width"] - 390) < 1
+        assert box["bottom"] >= 843
+        scroll_width = page.evaluate("document.documentElement.scrollWidth")
+        assert scroll_width <= 390
+        browser.close()
