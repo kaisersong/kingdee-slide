@@ -354,6 +354,69 @@ body.kd-editing[data-kd-panel-open] [data-kd-editor-root] {
   font-size: 11px;
   word-break: break-all;
 }
+.kd-editor-action-button {
+  display: inline-flex;
+  min-height: 34px;
+  padding: 0 12px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 6px;
+  border: 1px solid rgba(42, 113, 236, 0.32);
+  border-radius: 5px;
+  color: #1771eb;
+  background: #eaf2ff;
+  cursor: pointer;
+  font: 700 12px/1 "Microsoft YaHei", "微软雅黑", system-ui, sans-serif;
+}
+.kd-editor-action-button.kd-editor-action-danger {
+  border-color: rgba(220, 38, 38, 0.32);
+  color: #c9362b;
+  background: #fff0ee;
+}
+.kd-editor-insert-input,
+.kd-editor-insert-textarea {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 8px 9px;
+  border: 1px solid #d9e0ea;
+  border-radius: 5px;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.kd-editor-insert-textarea {
+  min-height: 64px;
+  resize: vertical;
+}
+.kd-editor-file-input {
+  display: block;
+  margin-top: 6px;
+  font-size: 11px;
+}
+.kd-editor-style-color {
+  width: 100%;
+  height: 34px;
+  padding: 2px;
+  border: 1px solid #d9e0ea;
+  border-radius: 5px;
+  background: #ffffff;
+}
+.kd-editor-style-size,
+.kd-editor-style-family,
+.kd-editor-style-weight {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 8px;
+  border: 1px solid #d9e0ea;
+  border-radius: 5px;
+  background: #ffffff;
+  font-size: 12px;
+}
+.kd-inserted-svg svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
 @media (max-width: 768px) {
   [data-kd-editor-root] {
     top: auto;

@@ -582,6 +582,132 @@
     };
   }
 
+  /* ---------------------------------------------------------------------
+   * Rich component editing (delete component / insert image or SVG after
+   * a component / text styling) -- deliberately scoped narrower than
+   * xiaok-desktop's general-purpose HTML editor per
+   * docs/design/2026-07-30-structured-editor-rich-component-editing.md:
+   * only reaches components whose kind is already Phase 1A/1B-editable
+   * (never locked/agent-only content), never fetches a remote resource,
+   * and every mutation still only ever downgrades verification state --
+   * there is still no code path that can re-claim "verified".
+   * ------------------------------------------------------------------- */
+
+  var EDITABLE_COMPONENT_KINDS = {
+    statement: true,
+    'bullet-list': true,
+    'info-cards': true,
+    metrics: true,
+    'bar-chart': true,
+    'donut-chart': true,
+  };
+
+  /* Must match kingdee_slide.media.INLINE_IMAGE_MAX_BYTES exactly -- the
+   * same 512 KiB ceiling the generator itself enforces for inline images,
+   * so a browser-inserted image never gets a laxer budget than a
+   * generator-authored one. */
+  var INLINE_IMAGE_MAX_BYTES = 512 * 1024;
+
+  function closestEditableComponent(node) {
+    if (!node) return null;
+    var component = node.closest('[data-component-role]');
+    if (!component) return null;
+    var kind = component.getAttribute('data-component-role') || '';
+    return EDITABLE_COMPONENT_KINDS[kind] ? component : null;
+  }
+
+  function dataUriByteLength(dataUri) {
+    var comma = dataUri.indexOf(',');
+    if (comma === -1) return Infinity;
+    var payload = dataUri.slice(comma + 1);
+    var isBase64 = /;base64/i.test(dataUri.slice(0, comma));
+    if (!isBase64) return decodeURIComponent(payload).length;
+    var padding = payload.endsWith('==') ? 2 : payload.endsWith('=') ? 1 : 0;
+    return Math.floor((payload.length * 3) / 4) - padding;
+  }
+
+  /* Pure-JS SVG sanitizer (no DOMPurify or other dependency, matching the
+   * runtime's zero-dependency, offline-only budget). Mirrors
+   * xiaok-desktop's html-editor rule set: only an `<svg ...>...</svg>`
+   * fragment is accepted; `<script>`, `<foreignObject>`, every `on*=`
+   * event attribute, and every `javascript:` URL are stripped before the
+   * markup is ever inserted into the live document. This is
+   * defense-in-depth, not the only line of defense -- the page's own CSP
+   * (`script-src` with no `'unsafe-inline'`) already blocks inline
+   * `<script>` and `on*=` handlers from ever executing. */
+  function sanitizeSvgFragment(rawMarkup) {
+    var trimmed = String(rawMarkup || '').trim();
+    if (!/^<svg[\s>]/i.test(trimmed) || !/<\/svg>\s*$/i.test(trimmed)) {
+      return null;
+    }
+    var parser = new DOMParser();
+    var parsed = parser.parseFromString(trimmed, 'image/svg+xml');
+    if (parsed.querySelector('parsererror')) return null;
+    var root = parsed.documentElement;
+    if (!root || root.nodeName.toLowerCase() !== 'svg') return null;
+
+    var JAVASCRIPT_URL = /^\s*javascript:/i;
+    (function sanitizeNode(node) {
+      Array.prototype.slice.call(node.querySelectorAll('script, foreignObject')).forEach(
+        function (bad) { bad.remove(); }
+      );
+      var walker = [node].concat(
+        Array.prototype.slice.call(node.querySelectorAll('*'))
+      );
+      walker.forEach(function (element) {
+        Array.prototype.slice.call(element.attributes).forEach(function (attr) {
+          var name = attr.name.toLowerCase();
+          if (name.indexOf('on') === 0) {
+            element.removeAttribute(attr.name);
+            return;
+          }
+          if (
+            (name === 'href' || name === 'xlink:href' || name === 'src') &&
+            JAVASCRIPT_URL.test(attr.value)
+          ) {
+            element.removeAttribute(attr.name);
+          }
+        });
+      });
+    })(root);
+
+    if (root.querySelector('script')) return null;
+    return root.outerHTML;
+  }
+
+  function readFileAsDataUri(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () { resolve(String(reader.result || '')); };
+      reader.onerror = function () { reject(reader.error); };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function readFileAsText(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () { resolve(String(reader.result || '')); };
+      reader.onerror = function () { reject(reader.error); };
+      reader.readAsText(file);
+    });
+  }
+
+  /* `<input type="color">` requires a `#rrggbb` value; inline style reads
+   * back as `rgb(r, g, b)` (or is empty). This only feeds the picker's
+   * displayed value -- it is never used to decide what gets written. */
+  function rgbToHex(value) {
+    if (!value) return '';
+    if (/^#[0-9a-f]{6}$/i.test(value)) return value;
+    var match = /^rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(value);
+    if (!match) return '';
+    function hex(part) {
+      return Number(part).toString(16).padStart(2, '0');
+    }
+    return '#' + hex(match[1]) + hex(match[2]) + hex(match[3]);
+  }
+
+
   function EditorPanel() {
     this.root = null;
     this.tabs = { content: null, source: null, validation: null };
@@ -719,6 +845,47 @@
     this.panels.content.appendChild(diagnostic);
   };
 
+  EditorPanel.prototype.showInserted = function (session) {
+    this.mount();
+    var node = session.selectedInsertedNode;
+    var kind = node && node.getAttribute('data-kd-inserted') === 'svg' ? 'SVG' : 'IMAGE';
+    this.titleNode.textContent = '\u5df2\u63d2\u5165\u5185\u5bb9';
+    this.kindNode.textContent = kind;
+    this.bindingNode.textContent = '';
+
+    var section = document.createElement('div');
+    section.className = 'kd-editor-section';
+    var heading = document.createElement('h3');
+    heading.textContent = '\u5df2\u63d2\u5165\u5185\u5bb9';
+    var note = document.createElement('p');
+    note.className = 'kd-editor-empty';
+    note.textContent = '\u8fd9\u662f\u672c\u6b21\u4f1a\u8bdd\u65b0\u63d2\u5165\u7684\u5185\u5bb9\uff0c\u6ca1\u6709\u76f8\u5173\u6765\u6e90\u8bb0\u5f55\uff0c\u4e0d\u63d0\u4f9b\u6837\u5f0f\u7f16\u8f91\uff0c\u53ea\u80fd\u6574\u4f53\u5220\u9664\u3002';
+    var deleteButton = document.createElement('button');
+    deleteButton.type = 'button';
+    deleteButton.className = 'kd-editor-action-button kd-editor-action-danger';
+    deleteButton.textContent = '\u5220\u9664\u6b64\u5185\u5bb9';
+    deleteButton.addEventListener('click', function () {
+      session.removeSelectedComponent();
+    });
+    section.appendChild(heading);
+    section.appendChild(note);
+    section.appendChild(deleteButton);
+
+    this.panels.content.innerHTML = '';
+    this.panels.content.appendChild(section);
+    this.panels.source.innerHTML = '';
+    this.panels.source.appendChild(note.cloneNode(true));
+    this.panels.validation.innerHTML = '';
+    this.panels.validation.appendChild(
+      this.buildValidationRow(
+        '\u6587\u6863\u72b6\u6001',
+        document.body.getAttribute('data-editor-state') === 'verified' ? '\u5df2\u9a8c\u8bc1' : '\u5f85\u91cd\u65b0\u9a8c\u8bc1',
+        document.body.getAttribute('data-editor-state') !== 'verified'
+      )
+    );
+    this.activateTab(this.activeTab);
+  };
+
   EditorPanel.prototype.showLocked = function (key) {
     this.mount();
     var info = lockedFieldReason(key);
@@ -778,6 +945,250 @@
     return row;
   };
 
+  /* Text styling: color/font-size/font-family/font-weight only -- the
+   * closed allowlist ALLOWED_TEXT_STYLE_PROPERTIES also enforced on the
+   * EditSession side, so this is not a general CSS-injection surface.
+   * Available for any selected editable binding (title/subtitle included,
+   * not just component-internal text), matching the design memo's
+   * decision to key eligibility off "already editable", not off a
+   * narrower per-component subset. */
+  EditorPanel.prototype.buildStyleSection = function (descriptor) {
+    var section = document.createElement('div');
+    section.className = 'kd-editor-section';
+    var heading = document.createElement('h3');
+    heading.textContent = '\u6587\u5b57\u6837\u5f0f';
+    section.appendChild(heading);
+
+    var session = descriptor.session;
+    var node = session ? session.selectedNode : null;
+    var current = node ? node.style : {};
+
+    function styleRow(labelText, inputEl) {
+      var row = document.createElement('div');
+      row.className = 'kd-editor-field';
+      var label = document.createElement('div');
+      label.className = 'kd-editor-field-label';
+      var span = document.createElement('span');
+      span.textContent = labelText;
+      label.appendChild(span);
+      row.appendChild(label);
+      row.appendChild(inputEl);
+      return row;
+    }
+
+    var colorInput = document.createElement('input');
+    colorInput.type = 'color';
+    colorInput.className = 'kd-editor-style-color';
+    colorInput.value = rgbToHex(current.color) || '#10223f';
+    colorInput.disabled = !node;
+    colorInput.addEventListener('input', function () {
+      if (session) session.applyTextStyle({ color: colorInput.value });
+    });
+
+    var sizeInput = document.createElement('input');
+    sizeInput.type = 'number';
+    sizeInput.className = 'kd-editor-style-size';
+    sizeInput.min = '8';
+    sizeInput.max = '200';
+    sizeInput.placeholder = 'px';
+    sizeInput.disabled = !node;
+    var currentSize = parseInt(current.fontSize, 10);
+    if (!isNaN(currentSize)) sizeInput.value = String(currentSize);
+    sizeInput.addEventListener('change', function () {
+      var value = sizeInput.value ? sizeInput.value + 'px' : '';
+      if (session) session.applyTextStyle({ fontSize: value });
+    });
+
+    var familySelect = document.createElement('select');
+    familySelect.className = 'kd-editor-style-family';
+    familySelect.disabled = !node;
+    [
+      ['', '\u9ed8\u8ba4\u5b57\u4f53'],
+      ['"Microsoft YaHei", "\u5fae\u8f6f\u96c5\u9ed1", sans-serif', '\u96c5\u9ed1'],
+      ['"PingFang SC", sans-serif', '\u82f9\u65b9'],
+      ['serif', '\u4e32\u5b57 (serif)'],
+      ['monospace', '\u7b49\u5bbd (monospace)'],
+    ].forEach(function (pair) {
+      var option = document.createElement('option');
+      option.value = pair[0];
+      option.textContent = pair[1];
+      familySelect.appendChild(option);
+    });
+    familySelect.value = current.fontFamily || '';
+    familySelect.addEventListener('change', function () {
+      if (session) session.applyTextStyle({ fontFamily: familySelect.value });
+    });
+
+    var weightSelect = document.createElement('select');
+    weightSelect.className = 'kd-editor-style-weight';
+    weightSelect.disabled = !node;
+    [
+      ['', '\u9ed8\u8ba4\u7c97\u7ec6'],
+      ['400', '\u5e38\u89c4'],
+      ['600', '\u4e2d\u7c97'],
+      ['700', '\u52a0\u7c97'],
+      ['800', '\u7279\u7c97'],
+    ].forEach(function (pair) {
+      var option = document.createElement('option');
+      option.value = pair[0];
+      option.textContent = pair[1];
+      weightSelect.appendChild(option);
+    });
+    weightSelect.value = current.fontWeight || '';
+    weightSelect.addEventListener('change', function () {
+      if (session) session.applyTextStyle({ fontWeight: weightSelect.value });
+    });
+
+    section.appendChild(styleRow('\u989c\u8272', colorInput));
+    section.appendChild(styleRow('\u5b57\u53f7', sizeInput));
+    section.appendChild(styleRow('\u5b57\u4f53', familySelect));
+    section.appendChild(styleRow('\u7c97\u7ec6', weightSelect));
+    return section;
+  };
+
+  /* Structure controls (delete / insert image / insert SVG) only render
+   * when `descriptor.component` resolved -- i.e. the selected field lives
+   * inside a component whose *kind* is itself Phase 1A/1B-editable
+   * (EDITABLE_COMPONENT_KINDS). Locked/agent-only components never reach
+   * this code path since `closestEditableComponent` returns null for
+   * them; there is no separate "unlock" toggle to bypass that. */
+  EditorPanel.prototype.buildStructureSection = function (descriptor) {
+    var section = document.createElement('div');
+    section.className = 'kd-editor-section';
+    var heading = document.createElement('h3');
+    heading.textContent = '\u7ec4\u4ef6\u7ed3\u6784';
+    section.appendChild(heading);
+
+    var session = descriptor.session;
+    var status = document.createElement('p');
+    status.className = 'kd-editor-empty';
+    status.hidden = true;
+
+    function showStatus(message) {
+      status.textContent = message;
+      status.hidden = false;
+    }
+
+    var deleteButton = document.createElement('button');
+    deleteButton.type = 'button';
+    deleteButton.className = 'kd-editor-action-button kd-editor-action-danger';
+    deleteButton.textContent = '\u5220\u9664\u6b64\u7ec4\u4ef6';
+    deleteButton.addEventListener('click', function () {
+      if (!session) return;
+      var result = session.removeSelectedComponent();
+      if (!result.ok) {
+        showStatus('\u5220\u9664\u5931\u8d25\uff0c\u8bf7\u91cd\u65b0\u9009\u62e9\u753b\u9762\u4e2d\u7684\u5185\u5bb9\u540e\u91cd\u8bd5\u3002');
+      }
+    });
+    section.appendChild(deleteButton);
+
+    var imageUrlInput = document.createElement('input');
+    imageUrlInput.type = 'text';
+    imageUrlInput.className = 'kd-editor-insert-input';
+    imageUrlInput.placeholder = 'data:image/... (\u4ec5\u652f\u6301 data URI\uff0c\u4e0d\u652f\u6301\u8fdc\u7a0b\u56fe\u7247)';
+    var imageUrlButton = document.createElement('button');
+    imageUrlButton.type = 'button';
+    imageUrlButton.className = 'kd-editor-action-button';
+    imageUrlButton.textContent = '\u63d2\u5165\u56fe\u7247';
+    imageUrlButton.addEventListener('click', function () {
+      if (!session) return;
+      var result = session.insertImageAfterSelected(imageUrlInput.value.trim(), '');
+      if (!result.ok) {
+        showStatus(
+          result.error === 'image-exceeds-inline-size-limit'
+            ? '\u56fe\u7247\u8d85\u8fc7 512 KiB \u5185\u8054\u4e0a\u9650\uff0c\u672a\u63d2\u5165\u3002'
+            : result.error === 'only-data-uri-images-are-allowed'
+              ? '\u53ea\u652f\u6301 data:image/... \u672c\u5730\u56fe\u7247\uff0c\u4e0d\u652f\u6301\u8fdc\u7a0b\u56fe\u7247\u94fe\u63a5\u3002'
+              : '\u63d2\u5165\u5931\u8d25\uff0c\u8bf7\u91cd\u65b0\u9009\u62e9\u753b\u9762\u4e2d\u7684\u5185\u5bb9\u540e\u91cd\u8bd5\u3002'
+        );
+      } else {
+        imageUrlInput.value = '';
+      }
+    });
+
+    var imageFileInput = document.createElement('input');
+    imageFileInput.type = 'file';
+    imageFileInput.accept = 'image/*';
+    imageFileInput.className = 'kd-editor-file-input';
+    imageFileInput.addEventListener('change', function () {
+      var file = imageFileInput.files && imageFileInput.files[0];
+      imageFileInput.value = '';
+      if (!file || !session) return;
+      if (file.size > INLINE_IMAGE_MAX_BYTES) {
+        showStatus('\u56fe\u7247\u8d85\u8fc7 512 KiB \u5185\u8054\u4e0a\u9650\uff0c\u672a\u63d2\u5165\u3002');
+        return;
+      }
+      readFileAsDataUri(file).then(function (dataUri) {
+        var result = session.insertImageAfterSelected(dataUri, file.name);
+        if (!result.ok) {
+          showStatus('\u63d2\u5165\u5931\u8d25\uff0c\u8bf7\u91cd\u65b0\u9009\u62e9\u753b\u9762\u4e2d\u7684\u5185\u5bb9\u540e\u91cd\u8bd5\u3002');
+        }
+      });
+    });
+
+    var imageRow = document.createElement('div');
+    imageRow.className = 'kd-editor-field';
+    var imageLabel = document.createElement('div');
+    imageLabel.className = 'kd-editor-field-label';
+    var imageLabelText = document.createElement('span');
+    imageLabelText.textContent = '\u63d2\u5165\u56fe\u7247\uff08\u5f53\u524d\u7ec4\u4ef6\u4e4b\u540e\uff09';
+    imageLabel.appendChild(imageLabelText);
+    imageRow.appendChild(imageLabel);
+    imageRow.appendChild(imageUrlInput);
+    imageRow.appendChild(imageUrlButton);
+    imageRow.appendChild(imageFileInput);
+    section.appendChild(imageRow);
+
+    var svgTextarea = document.createElement('textarea');
+    svgTextarea.className = 'kd-editor-insert-textarea';
+    svgTextarea.placeholder = '<svg ...>...</svg>';
+    var svgButton = document.createElement('button');
+    svgButton.type = 'button';
+    svgButton.className = 'kd-editor-action-button';
+    svgButton.textContent = '\u63d2\u5165 SVG';
+    svgButton.addEventListener('click', function () {
+      if (!session) return;
+      var result = session.insertSvgAfterSelected(svgTextarea.value);
+      if (!result.ok) {
+        showStatus('SVG \u65e0\u6cd5\u89e3\u6790\u6216\u542b\u4e0d\u5141\u8bb8\u7684\u5185\u5bb9\uff0c\u672a\u63d2\u5165\u3002');
+      } else {
+        svgTextarea.value = '';
+      }
+    });
+
+    var svgFileInput = document.createElement('input');
+    svgFileInput.type = 'file';
+    svgFileInput.accept = '.svg,image/svg+xml';
+    svgFileInput.className = 'kd-editor-file-input';
+    svgFileInput.addEventListener('change', function () {
+      var file = svgFileInput.files && svgFileInput.files[0];
+      svgFileInput.value = '';
+      if (!file || !session) return;
+      readFileAsText(file).then(function (text) {
+        var result = session.insertSvgAfterSelected(text);
+        if (!result.ok) {
+          showStatus('SVG \u65e0\u6cd5\u89e3\u6790\u6216\u542b\u4e0d\u5141\u8bb8\u7684\u5185\u5bb9\uff0c\u672a\u63d2\u5165\u3002');
+        }
+      });
+    });
+
+    var svgRow = document.createElement('div');
+    svgRow.className = 'kd-editor-field';
+    var svgLabel = document.createElement('div');
+    svgLabel.className = 'kd-editor-field-label';
+    var svgLabelText = document.createElement('span');
+    svgLabelText.textContent = '\u63d2\u5165 SVG\uff08\u5f53\u524d\u7ec4\u4ef6\u4e4b\u540e\uff09';
+    svgLabel.appendChild(svgLabelText);
+    svgRow.appendChild(svgLabel);
+    svgRow.appendChild(svgTextarea);
+    svgRow.appendChild(svgButton);
+    svgRow.appendChild(svgFileInput);
+    section.appendChild(svgRow);
+
+    section.appendChild(status);
+    return section;
+  };
+
   EditorPanel.prototype.showField = function (descriptor) {
     this.mount();
     this.titleNode.textContent = descriptor.title;
@@ -824,6 +1235,10 @@
 
     this.panels.content.innerHTML = '';
     this.panels.content.appendChild(contentSection);
+    this.panels.content.appendChild(this.buildStyleSection(descriptor));
+    if (descriptor.component) {
+      this.panels.content.appendChild(this.buildStructureSection(descriptor));
+    }
     this.panels.content.appendChild(constraintsSection);
 
     this.panels.source.innerHTML = '';
@@ -949,6 +1364,7 @@
     this.originalValues = new Map();
     this.selectedNode = null;
     this.selectedLockedKey = null;
+    this.selectedInsertedNode = null;
   }
 
   EditSession.prototype.blocked = function () {
@@ -964,6 +1380,12 @@
   EditSession.prototype.lockedNodes = function () {
     return Array.prototype.slice.call(
       document.querySelectorAll('[id^="kd-locked\\:"]')
+    );
+  };
+
+  EditSession.prototype.insertedNodes = function () {
+    return Array.prototype.slice.call(
+      document.querySelectorAll('[data-kd-inserted]')
     );
   };
 
@@ -992,10 +1414,22 @@
         self.selectLocked(node);
       });
     });
+    this.bindInsertedNodeSelection(this.insertedNodes());
     document.body.setAttribute('data-kd-panel-open', 'true');
     this.refreshPanel();
     this.updateStatus();
     if (typeof window.__kdRefit === 'function') window.__kdRefit();
+  };
+
+  EditSession.prototype.bindInsertedNodeSelection = function (nodes) {
+    var self = this;
+    nodes.forEach(function (node) {
+      if (node.__kdSelectionBound) return;
+      node.__kdSelectionBound = true;
+      node.addEventListener('click', function () {
+        self.selectInserted(node);
+      });
+    });
   };
 
   EditSession.prototype.stop = function () {
@@ -1004,6 +1438,7 @@
     document.body.removeAttribute('data-kd-panel-open');
     this.selectedNode = null;
     this.selectedLockedKey = null;
+    this.selectedInsertedNode = null;
     editableBindingNodes().forEach(function (node) {
       node.setAttribute('contenteditable', 'false');
       node.classList.remove('kd-field-selected');
@@ -1011,20 +1446,32 @@
     this.lockedNodes().forEach(function (node) {
       node.classList.remove('kd-field-selected');
     });
+    this.insertedNodes().forEach(function (node) {
+      node.classList.remove('kd-field-selected');
+    });
     this.updateStatus();
     if (typeof window.__kdRefit === 'function') window.__kdRefit();
+  };
+
+  EditSession.prototype.clearSelectionHighlight = function () {
+    editableBindingNodes().forEach(function (candidate) {
+      candidate.classList.remove('kd-field-selected');
+    });
+    this.lockedNodes().forEach(function (candidate) {
+      candidate.classList.remove('kd-field-selected');
+    });
+    this.insertedNodes().forEach(function (candidate) {
+      candidate.classList.remove('kd-field-selected');
+    });
   };
 
   EditSession.prototype.selectNode = function (node) {
     if (this.blocked()) return;
     this.selectedNode = node;
     this.selectedLockedKey = null;
-    editableBindingNodes().forEach(function (candidate) {
-      candidate.classList.toggle('kd-field-selected', candidate === node);
-    });
-    this.lockedNodes().forEach(function (candidate) {
-      candidate.classList.remove('kd-field-selected');
-    });
+    this.selectedInsertedNode = null;
+    this.clearSelectionHighlight();
+    node.classList.add('kd-field-selected');
     this.refreshPanel();
   };
 
@@ -1032,13 +1479,20 @@
     if (this.blocked()) return;
     var pair = decodePairId(node.id, 'kd-locked');
     this.selectedNode = null;
+    this.selectedInsertedNode = null;
     this.selectedLockedKey = pair ? pair.key : node.id;
-    editableBindingNodes().forEach(function (candidate) {
-      candidate.classList.remove('kd-field-selected');
-    });
-    this.lockedNodes().forEach(function (candidate) {
-      candidate.classList.toggle('kd-field-selected', candidate === node);
-    });
+    this.clearSelectionHighlight();
+    node.classList.add('kd-field-selected');
+    this.refreshPanel();
+  };
+
+  EditSession.prototype.selectInserted = function (node) {
+    if (this.blocked()) return;
+    this.selectedNode = null;
+    this.selectedLockedKey = null;
+    this.selectedInsertedNode = node;
+    this.clearSelectionHighlight();
+    node.classList.add('kd-field-selected');
     this.refreshPanel();
   };
 
@@ -1063,6 +1517,7 @@
       sources: sources,
       changed: changed,
       editorState: document.body.getAttribute('data-editor-state') || 'verified',
+      component: closestEditableComponent(node),
     };
   };
 
@@ -1076,12 +1531,176 @@
       this.panel.showLocked(this.selectedLockedKey);
       return;
     }
+    if (this.selectedInsertedNode) {
+      this.panel.showInserted(this);
+      return;
+    }
     var descriptor = this.fieldDescriptor();
     if (!descriptor) {
       this.panel.showEmpty();
       return;
     }
+    descriptor.session = this;
     this.panel.showField(descriptor);
+  };
+
+  /* Structural edits (component removal/insertion) and style-only edits
+   * deliberately do NOT synthesize a fake `changedBindings` entry: that
+   * provenance array's `binding` field must resolve to exactly one
+   * registered EditorDoc leaf binding (kingdee_slide/editor/schema.py's
+   * `leaf_binding_owners` check) -- component removal deletes bindings
+   * entirely, inserted images/SVG never had a binding to begin with, and
+   * a style-only edit to an existing binding does not change that
+   * binding's bound *value* (schema-tracked dimension). Inventing a
+   * binding string outside that registry would make the saved file fail
+   * to reparse. The downgrade itself (verified -> validation-required,
+   * clearing the three hashes) is the correct and sufficient signal --
+   * it already means "no longer exactly what the generator produced". */
+  EditSession.prototype.recordStructuralChange = function () {
+    if (!this.firstEditDone) this.downgradeOnFirstEdit();
+    this.updateStatus();
+  };
+
+  function allFragmentPartitionComponentIds(doc) {
+    var partitions = doc && doc.fragmentPartitions;
+    var families = partitions && Array.isArray(partitions.families) ? partitions.families : [];
+    var ids = {};
+    families.forEach(function (family) {
+      (Array.isArray(family.fragments) ? family.fragments : []).forEach(function (fragment) {
+        if (fragment.componentId) ids[fragment.componentId] = true;
+      });
+      if (family.familyKind === 'multi-component' && Array.isArray(family.inputMemberIds)) {
+        family.inputMemberIds.forEach(function (id) { ids[id] = true; });
+      }
+    });
+    return Object.keys(ids);
+  }
+
+  function anyFragmentPartitionComponentIsMissingFromDom(doc) {
+    return allFragmentPartitionComponentIds(doc).some(function (id) {
+      return !document.querySelector('[data-component-id="' + id + '"]');
+    });
+  }
+
+  EditSession.prototype.removeSelectedComponent = function () {
+    if (this.blocked()) return { ok: false, error: 'session-blocked' };
+    if (this.selectedInsertedNode) {
+      var insertedNode = this.selectedInsertedNode;
+      if (!insertedNode.parentNode) return { ok: false, error: 'nothing-selected' };
+      var insertedParent = insertedNode.parentNode;
+      var insertedNextSibling = insertedNode.nextSibling;
+      insertedParent.removeChild(insertedNode);
+      this.pushHistory({
+        type: 'remove-component',
+        parent: insertedParent,
+        nextSibling: insertedNextSibling,
+        node: insertedNode,
+      });
+      this.selectedInsertedNode = null;
+      this.recordStructuralChange();
+      this.refreshPanel();
+      return { ok: true };
+    }
+    var component = this.selectedNode ? closestEditableComponent(this.selectedNode) : null;
+    if (!component || !component.parentNode) {
+      return { ok: false, error: 'no-eligible-component-selected' };
+    }
+    /* Every component in an identity.version=1 structured document is
+     * always registered in at least one fragmentPartitions family
+     * (multi-component tracks full per-slide component membership even
+     * when a slide never actually needed splitting; single-collection
+     * additionally tracks any items/steps-bearing component) -- this is
+     * unconditional provenance bookkeeping, not something that only
+     * exists for content that was actually split. fragmentPartitions is
+     * generation-time, browser-immutable structural authority (the
+     * design's own invariant: "浏览器不可编辑...不能从当前 DOM 自动补写"),
+     * so removal is allowed to proceed live (preview, undo/redo, delete a
+     * freshly-inserted item) but -- exactly like inserted images/SVG --
+     * blocks save until undone. See save()'s guard, which is the single
+     * authority for this, not a separate flag threaded through undo/redo. */
+    var parent = component.parentNode;
+    var nextSibling = component.nextSibling;
+    parent.removeChild(component);
+    this.pushHistory({
+      type: 'remove-component',
+      parent: parent,
+      nextSibling: nextSibling,
+      node: component,
+    });
+    this.selectedNode = null;
+    this.recordStructuralChange();
+    this.refreshPanel();
+    return { ok: true };
+  };
+
+  EditSession.prototype.insertAfterSelectedComponent = function (fragmentNode) {
+    if (this.blocked()) return false;
+    var component = this.selectedNode ? closestEditableComponent(this.selectedNode) : null;
+    if (!component || !component.parentNode) return false;
+    var referenceNode = component.nextSibling;
+    component.parentNode.insertBefore(fragmentNode, referenceNode);
+    this.bindInsertedNodeSelection([fragmentNode]);
+    this.pushHistory({
+      type: 'insert-node',
+      parent: component.parentNode,
+      referenceNode: referenceNode,
+      node: fragmentNode,
+    });
+    this.recordStructuralChange();
+    this.selectInserted(fragmentNode);
+    return true;
+  };
+
+  EditSession.prototype.insertImageAfterSelected = function (dataUri, altText) {
+    if (!/^data:image\//i.test(dataUri)) {
+      return { ok: false, error: 'only-data-uri-images-are-allowed' };
+    }
+    if (dataUriByteLength(dataUri) > INLINE_IMAGE_MAX_BYTES) {
+      return { ok: false, error: 'image-exceeds-inline-size-limit' };
+    }
+    var figure = document.createElement('figure');
+    figure.setAttribute('data-kd-inserted', 'image');
+    var img = document.createElement('img');
+    img.src = dataUri;
+    img.alt = altText || '';
+    figure.appendChild(img);
+    var inserted = this.insertAfterSelectedComponent(figure);
+    return inserted ? { ok: true } : { ok: false, error: 'no-eligible-component-selected' };
+  };
+
+  EditSession.prototype.insertSvgAfterSelected = function (rawMarkup) {
+    var sanitized = sanitizeSvgFragment(rawMarkup);
+    if (!sanitized) return { ok: false, error: 'invalid-or-unsafe-svg' };
+    var figure = document.createElement('figure');
+    figure.className = 'kd-inserted-svg';
+    figure.setAttribute('data-kd-inserted', 'svg');
+    figure.innerHTML = sanitized;
+    var inserted = this.insertAfterSelectedComponent(figure);
+    return inserted ? { ok: true } : { ok: false, error: 'no-eligible-component-selected' };
+  };
+
+  var ALLOWED_TEXT_STYLE_PROPERTIES = {
+    color: true, fontSize: true, fontFamily: true, fontWeight: true,
+  };
+
+  EditSession.prototype.applyTextStyle = function (styles) {
+    if (this.blocked() || !this.selectedNode) return false;
+    var node = this.selectedNode;
+    var changedAny = false;
+    Object.keys(styles || {}).forEach(function (property) {
+      if (!ALLOWED_TEXT_STYLE_PROPERTIES[property]) return;
+      var value = styles[property];
+      if (value) {
+        node.style[property] = value;
+      } else {
+        node.style[property] = '';
+      }
+      changedAny = true;
+    });
+    if (!changedAny) return false;
+    this.recordStructuralChange();
+    this.refreshPanel();
+    return true;
   };
 
   /* Mirrors kingdee_slide.renderer.components._render_metrics's derived
@@ -1171,6 +1790,20 @@
   EditSession.prototype.undo = function () {
     if (this.blocked() || this.historyIndex < 0) return;
     var entry = this.history[this.historyIndex];
+    if (entry.type === 'remove-component') {
+      entry.parent.insertBefore(entry.node, entry.nextSibling);
+      this.historyIndex -= 1;
+      this.refreshPanel();
+      this.updateStatus();
+      return;
+    }
+    if (entry.type === 'insert-node') {
+      if (entry.node.parentNode) entry.node.parentNode.removeChild(entry.node);
+      this.historyIndex -= 1;
+      this.refreshPanel();
+      this.updateStatus();
+      return;
+    }
     entry.node.textContent = entry.before;
     this.markChanged(entry.node, entry.before);
     if (entry.node.classList.contains('metric-value')) {
@@ -1186,6 +1819,18 @@
     if (this.blocked() || this.historyIndex >= this.history.length - 1) return;
     this.historyIndex += 1;
     var entry = this.history[this.historyIndex];
+    if (entry.type === 'remove-component') {
+      if (entry.node.parentNode) entry.node.parentNode.removeChild(entry.node);
+      this.refreshPanel();
+      this.updateStatus();
+      return;
+    }
+    if (entry.type === 'insert-node') {
+      entry.parent.insertBefore(entry.node, entry.referenceNode);
+      this.refreshPanel();
+      this.updateStatus();
+      return;
+    }
     entry.node.textContent = entry.after;
     this.markChanged(entry.node, entry.after);
     if (entry.node.classList.contains('metric-value')) {
@@ -1256,6 +1901,35 @@
     } catch (error) {
       return Promise.resolve('<!doctype html>\n' + clone.outerHTML);
     }
+    /* A deleted component must also disappear from the embedded
+     * EditorDoc, not just the live DOM -- reconcile_editor_doc_and_dom's
+     * strict component-count check (kingdee_slide/editor/reconcile.py)
+     * would otherwise reject the saved file as "StaticSnapshot does not
+     * match EditorDoc" the moment anyone tries to reopen or CLI-revalidate
+     * it. Driven off *current* DOM component ids (not a history replay),
+     * so it is correct regardless of how many deletes/undos happened in
+     * this session. */
+    var slideSectionsById = {};
+    Array.prototype.slice.call(clone.querySelectorAll('section.slide')).forEach(
+      function (section) {
+        if (section.id) slideSectionsById[section.id] = section;
+      }
+    );
+    doc.slides = (doc.slides || []).map(function (slide) {
+      var section = slideSectionsById[slide.id];
+      if (!section || !Array.isArray(slide.components)) return slide;
+      var existingComponentIds = {};
+      Array.prototype.slice.call(section.querySelectorAll('[data-component-id]')).forEach(
+        function (node) {
+          existingComponentIds[node.getAttribute('data-component-id')] = true;
+        }
+      );
+      var keptComponents = slide.components.filter(function (component) {
+        return existingComponentIds[component.id];
+      });
+      if (keptComponents.length === slide.components.length) return slide;
+      return Object.assign({}, slide, { components: keptComponents });
+    });
     var entries = Object.keys(this.changedBindings).map(function (path) {
       return { path: path, changed: this.changedBindings[path] };
     }, this);
@@ -1291,8 +1965,36 @@
     });
   };
 
+  /* Inserted images/SVG deliberately have no EditorDoc representation
+   * (see the design memo) -- there is currently no schema-safe way to
+   * carry them through save. Rather than either (a) silently dropping
+   * them from the saved file, which would contradict what "插入" just
+   * told the user happened, or (b) saving a file that fails to reparse,
+   * save is a hard block with a clear, honest message until inserted
+   * content is either removed or a follow-up gives it a real EditorDoc
+   * representation. Preview/undo/redo/select-then-delete all still work
+   * live in the browser session regardless of this save restriction.
+   *
+   * The same restriction applies to deleted components: every component
+   * in an identity.version=1 structured document is unconditionally
+   * registered in a fragmentPartitions family (see
+   * removeSelectedComponent's comment), so removing any component makes
+   * the file unable to reopen/reparse until the deletion is undone. */
   EditSession.prototype.save = function () {
     if (this.blocked()) return;
+    if (this.insertedNodes().length > 0) {
+      this.badge.textContent = '\u63d2\u5165\u7684\u56fe\u7247/SVG\u65e0\u6cd5\u968f\u5f53\u524d\u4fdd\u5b58\u5199\u5165\uff0c\u8bf7\u5148\u5220\u9664\u63d2\u5165\u5185\u5bb9\u540e\u91cd\u8bd5';
+      this.badge.className = 'kd-structured-badge kd-structured-badge-warning';
+      this.badge.removeAttribute('title');
+      return;
+    }
+    var currentDoc = getEditorDocData();
+    if (currentDoc && anyFragmentPartitionComponentIsMissingFromDom(currentDoc)) {
+      this.badge.textContent = '\u5220\u9664\u7684\u7ec4\u4ef6\u65e0\u6cd5\u968f\u5f53\u524d\u4fdd\u5b58\u5199\u5165\uff0c\u8bf7\u5148\u64a4\u9500\u5220\u9664\u540e\u91cd\u8bd5';
+      this.badge.className = 'kd-structured-badge kd-structured-badge-warning';
+      this.badge.removeAttribute('title');
+      return;
+    }
     this.exportHtml().then(function (html) {
       var blob = new Blob([html], { type: 'text/html' });
       var url = URL.createObjectURL(blob);

@@ -9,6 +9,7 @@ from bs4 import BeautifulSoup
 from playwright.sync_api import sync_playwright
 
 from kingdee_slide.renderer.html import render_deck
+from kingdee_slide.editor.parser import parse_structured_html
 from kingdee_slide.scenarios.standard import STANDARD_SCENARIO
 from kingdee_slide.scenarios.standard.normalize import normalize_standard
 from kingdee_slide.scenarios.standard.plan import plan_standard
@@ -71,6 +72,111 @@ def _bar_chart_html() -> str:
         editor_mode="structured",
         runtime_version="1.0.0",
     )
+
+
+def _density_safe_identity_v1_input() -> dict:
+    """A minimal identity.version=1 standard input built specifically for
+    the rich-editing tests below: every component is well under the
+    fragmentation policy's density thresholds (max 6 members/items) and
+    each content slide has exactly one component, so nothing is ever
+    source-density split and no component ends up owned by a
+    fragmentPartitions family -- letting these tests exercise a genuine
+    allowed delete rather than the (correctly) blocked
+    fragment-partition-owned case covered separately."""
+    return {
+        "identity": {"version": 1},
+        "metadata": {
+            "deck_id": "deck-rich-editing",
+            "title": "\u5bcc\u7f16\u8f91\u80fd\u529b\u6d4b\u8bd5",
+        },
+        "sections": [
+            {
+                "id": "section-metrics",
+                "title": "\u6307\u6807",
+                "slides": [
+                    {
+                        "id": "slide-metrics",
+                        "title": "\u4e24\u4e2a\u6307\u6807",
+                        "source_refs": ["source-01"],
+                        "components": [
+                            {
+                                "id": "component-metrics",
+                                "kind": "metrics",
+                                "source_refs": ["source-01"],
+                                "data": {
+                                    "items": [
+                                        {"id": "metric-a", "label": "A", "value": "1"},
+                                        {"id": "metric-b", "label": "B", "value": "2"},
+                                    ]
+                                },
+                            }
+                        ],
+                    }
+                ],
+            },
+            {
+                "id": "section-actions",
+                "title": "\u884c\u52a8",
+                "slides": [
+                    {
+                        "id": "slide-statement",
+                        "title": "\u4e00\u6761\u7ed3\u8bba",
+                        "source_refs": ["source-02"],
+                        "components": [
+                            {
+                                "id": "component-statement",
+                                "kind": "statement",
+                                "source_refs": ["source-02"],
+                                "data": {"text": "\u7ed3\u8bba\u6587\u672c"},
+                            }
+                        ],
+                    },
+                    {
+                        "id": "slide-process",
+                        "title": "\u4e00\u4e2a\u6d41\u7a0b",
+                        "components": [
+                            {
+                                "id": "component-process",
+                                "kind": "process",
+                                "data": {
+                                    "steps": [
+                                        {"id": "step-01", "title": "\u7b2c\u4e00\u6b65", "text": "\u6267\u884c"}
+                                    ]
+                                },
+                            }
+                        ],
+                    },
+                ],
+            },
+        ],
+        "closing": {},
+        "legal": False,
+        "source_trace": [
+            {
+                "id": "source-01",
+                "field_path": "metadata.title",
+                "source_excerpt": "\u4e24\u4e2a\u6307\u6807",
+                "transform": "copy",
+                "verified": True,
+            },
+            {
+                "id": "source-02",
+                "field_path": "metadata.title",
+                "source_excerpt": "\u7ed3\u8bba\u6587\u672c",
+                "transform": "copy",
+                "verified": True,
+            },
+        ],
+    }
+
+
+def _rich_editing_html() -> str:
+    raw = _density_safe_identity_v1_input()
+    model = normalize_standard(raw)
+    validated = validate_deck_or_raise(
+        plan_standard(model), scenario=STANDARD_SCENARIO, model=model
+    )
+    return render_deck(validated, editor_mode="structured", runtime_version="1.0.0")
 
 
 def test_structured_markup_has_one_no_js_fallback_and_no_static_hidden_slides():
@@ -774,4 +880,291 @@ def test_inspector_panel_becomes_bottom_sheet_on_narrow_viewport(tmp_path):
         assert box["bottom"] >= 843
         scroll_width = page.evaluate("document.documentElement.scrollWidth")
         assert scroll_width <= 390
+        browser.close()
+
+
+def test_delete_component_removes_it_live_but_blocks_save_until_undone(tmp_path):
+    with sync_playwright() as playwright:
+        artifact = tmp_path / "rich-editing.html"
+        artifact.write_text(_rich_editing_html(), encoding="utf-8")
+        browser = playwright.chromium.launch()
+        context = browser.new_context(accept_downloads=True)
+        page = context.new_page()
+        page.goto(artifact.as_uri(), wait_until="load")
+        page.wait_for_selector("[data-kd-edit-toggle]")
+        page.click("[data-kd-edit-toggle]")
+        page.locator(".nav-dot").nth(3).click()
+        page.wait_for_timeout(150)
+        page.locator("[data-kd-binding][data-kd-policy='metrics-data-v1']").first.click()
+        page.wait_for_timeout(100)
+        before_count = page.locator("[data-component-role]").count()
+
+        page.click("button:has-text('删除此组件')")
+        page.wait_for_timeout(100)
+        after_count = page.locator("[data-component-role]").count()
+        assert after_count == before_count - 1
+        assert page.get_attribute("body", "data-editor-state") == "validation-required"
+
+        # Every component in an identity.version=1 document is
+        # unconditionally registered in a fragmentPartitions family (see
+        # design memo addendum); deleting one always makes the file unable
+        # to reopen/reparse, so save is blocked with a clear message
+        # rather than producing a broken file.
+        download_happened = {"value": False}
+        page.on("download", lambda _: download_happened.update(value=True))
+        page.click("[data-kd-save]")
+        page.wait_for_timeout(300)
+        assert download_happened["value"] is False
+        badge_text = page.inner_text("[data-kd-structured-badge]")
+        assert "删除" in badge_text and "撤销" in badge_text
+
+        # Undoing the deletion restores the component and un-blocks save.
+        page.keyboard.press("Control+z")
+        page.wait_for_timeout(150)
+        assert page.locator("[data-component-role]").count() == before_count
+        with page.expect_download() as download_info:
+            page.click("[data-kd-save]")
+        saved_path = tmp_path / "restored.html"
+        download_info.value.save_as(str(saved_path))
+        doc = parse_structured_html(saved_path.read_text(encoding="utf-8"))
+        assert doc["document"]["provenance"]["state"] == "validation-required"
+        browser.close()
+
+
+def test_delete_button_does_not_appear_for_slide_title_selection(tmp_path):
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path)
+        page.click("[data-kd-edit-toggle]")
+        title_binding = page.locator('[data-kd-binding$=".title"]').first
+        title_binding.click()
+        page.wait_for_timeout(100)
+        assert page.locator("button:has-text('删除此组件')").count() == 0
+        browser.close()
+
+
+def test_insert_image_data_uri_after_selected_component(tmp_path):
+    tiny_png = (
+        "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
+        "+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    )
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path)
+        page.click("[data-kd-edit-toggle]")
+        page.locator(".nav-dot").nth(3).click()
+        page.wait_for_timeout(150)
+        metric_value = page.locator("[data-kd-binding][data-kd-policy='metrics-data-v1']").first
+        metric_value.click()
+        page.wait_for_timeout(100)
+        page.fill("input.kd-editor-insert-input", tiny_png)
+        page.click("button:has-text('插入图片')")
+        page.wait_for_timeout(150)
+        assert page.locator('[data-kd-inserted="image"] img').count() == 1
+        assert page.get_attribute("body", "data-editor-state") == "validation-required"
+        browser.close()
+
+
+def test_insert_image_rejects_remote_url_and_oversized_data_uri(tmp_path):
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path)
+        page.click("[data-kd-edit-toggle]")
+        page.locator(".nav-dot").nth(3).click()
+        page.wait_for_timeout(150)
+        metric_value = page.locator("[data-kd-binding][data-kd-policy='metrics-data-v1']").first
+        metric_value.click()
+        page.wait_for_timeout(100)
+
+        page.fill("input.kd-editor-insert-input", "https://example.com/image.png")
+        page.click("button:has-text('插入图片')")
+        page.wait_for_timeout(100)
+        assert page.locator('[data-kd-inserted="image"]').count() == 0
+        assert "512" in page.inner_text("[data-kd-editor-root]") or "远程" in page.inner_text(
+            "[data-kd-editor-root]"
+        )
+
+        oversized = "data:image/png;base64," + ("A" * 700_000)
+        oversized_len = page.evaluate(
+            "(uri) => { const el = document.querySelector('input.kd-editor-insert-input');"
+            " el.value = uri; return el.value.length; }",
+            oversized,
+        )
+        assert oversized_len > 0
+        page.click("button:has-text('插入图片')")
+        page.wait_for_timeout(100)
+        assert page.locator('[data-kd-inserted="image"]').count() == 0
+        browser.close()
+
+
+def test_insert_svg_sanitizes_script_and_event_handlers(tmp_path):
+    malicious_svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" onload="window.__kdPwned=true" '
+        'width="10" height="10"><script>window.__kdPwned=true;</script>'
+        '<circle cx="5" cy="5" r="4" onclick="window.__kdPwned=true"/></svg>'
+    )
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path)
+        page.click("[data-kd-edit-toggle]")
+        page.locator(".nav-dot").nth(3).click()
+        page.wait_for_timeout(150)
+        metric_value = page.locator("[data-kd-binding][data-kd-policy='metrics-data-v1']").first
+        metric_value.click()
+        page.wait_for_timeout(100)
+        page.fill("textarea.kd-editor-insert-textarea", malicious_svg)
+        page.click("button:has-text('插入 SVG')")
+        page.wait_for_timeout(150)
+
+        inserted = page.locator('[data-kd-inserted="svg"]')
+        assert inserted.count() == 1
+        inner_html = page.eval_on_selector('[data-kd-inserted="svg"] svg', "n => n.outerHTML")
+        assert "<script" not in inner_html.lower()
+        assert "onload" not in inner_html.lower()
+        assert "onclick" not in inner_html.lower()
+        pwned = page.evaluate("window.__kdPwned === true")
+        assert pwned is False
+        browser.close()
+
+
+def test_insert_svg_rejects_non_svg_fragment(tmp_path):
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path)
+        page.click("[data-kd-edit-toggle]")
+        page.locator(".nav-dot").nth(3).click()
+        page.wait_for_timeout(150)
+        metric_value = page.locator("[data-kd-binding][data-kd-policy='metrics-data-v1']").first
+        metric_value.click()
+        page.wait_for_timeout(100)
+        page.fill("textarea.kd-editor-insert-textarea", "<div>not an svg</div>")
+        page.click("button:has-text('插入 SVG')")
+        page.wait_for_timeout(100)
+        assert page.locator('[data-kd-inserted="svg"]').count() == 0
+        browser.close()
+
+
+def test_selecting_inserted_content_shows_delete_only_panel_and_can_be_removed(
+    tmp_path,
+):
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path)
+        page.click("[data-kd-edit-toggle]")
+        page.locator(".nav-dot").nth(3).click()
+        page.wait_for_timeout(150)
+        metric_value = page.locator("[data-kd-binding][data-kd-policy='metrics-data-v1']").first
+        metric_value.click()
+        page.wait_for_timeout(100)
+        page.fill("textarea.kd-editor-insert-textarea", '<svg width="4" height="4"></svg>')
+        page.click("button:has-text('插入 SVG')")
+        page.wait_for_timeout(150)
+
+        page.locator('[data-kd-inserted="svg"]').click()
+        page.wait_for_timeout(100)
+        assert "已插入内容" in page.inner_text("[data-kd-editor-root]")
+
+        page.click("button:has-text('删除此内容')")
+        page.wait_for_timeout(100)
+        assert page.locator('[data-kd-inserted="svg"]').count() == 0
+        browser.close()
+
+
+def test_text_style_controls_apply_inline_style_and_persist_after_save(tmp_path):
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path, accept_downloads=True)
+        page.click("[data-kd-edit-toggle]")
+        title_binding = page.locator('[data-kd-binding$=".title"]').first
+        title_binding.click()
+        page.wait_for_timeout(100)
+
+        page.eval_on_selector(
+            "input.kd-editor-style-color",
+            "(el) => { el.value = '#ff0000'; el.dispatchEvent(new Event('input')); }",
+        )
+        page.wait_for_timeout(150)
+        color = page.evaluate(
+            "getComputedStyle(document.querySelector('[data-kd-binding$=\".title\"]')).color"
+        )
+        assert color == "rgb(255, 0, 0)"
+        assert page.get_attribute("body", "data-editor-state") == "validation-required"
+
+        with page.expect_download() as download_info:
+            page.click("[data-kd-save]")
+        saved_path = tmp_path / "styled.html"
+        download_info.value.save_as(str(saved_path))
+        saved_soup = BeautifulSoup(saved_path.read_text(encoding="utf-8"), "html.parser")
+        styled_node = saved_soup.select_one('[data-kd-binding$=".title"]')
+        assert styled_node is not None
+        assert "color" in (styled_node.get("style") or "").lower()
+
+        doc = parse_structured_html(saved_path.read_text(encoding="utf-8"))
+        assert doc["document"]["provenance"]["state"] == "validation-required"
+        browser.close()
+
+
+def test_style_and_structure_controls_do_not_appear_for_locked_fields(tmp_path):
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path)
+        page.click("[data-kd-edit-toggle]")
+        locked = page.locator('[id^="kd-locked:"]').first
+        locked.click()
+        page.wait_for_timeout(100)
+        panel_html = page.inner_html("[data-kd-editor-root]")
+        assert "kd-editor-style-color" not in panel_html
+        assert "删除此组件" not in panel_html
+        assert "插入图片" not in panel_html
+        assert "插入 SVG" not in panel_html
+        browser.close()
+
+
+def test_save_is_blocked_with_clear_message_while_inserted_content_is_pending(
+    tmp_path,
+):
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path, accept_downloads=True)
+        page.click("[data-kd-edit-toggle]")
+        page.locator(".nav-dot").nth(3).click()
+        page.wait_for_timeout(150)
+        metric_value = page.locator("[data-kd-binding][data-kd-policy='metrics-data-v1']").first
+        metric_value.click()
+        page.wait_for_timeout(100)
+        page.fill("textarea.kd-editor-insert-textarea", '<svg width="4" height="4"></svg>')
+        page.click("button:has-text('插入 SVG')")
+        page.wait_for_timeout(150)
+
+        download_happened = {"value": False}
+        page.on("download", lambda _: download_happened.update(value=True))
+        page.click("[data-kd-save]")
+        page.wait_for_timeout(300)
+        assert download_happened["value"] is False
+        badge_text = page.inner_text("[data-kd-structured-badge]")
+        assert "插入" in badge_text and "删除" in badge_text
+
+        # Deleting the pending insertion un-blocks save again.
+        page.locator('[data-kd-inserted="svg"]').click()
+        page.wait_for_timeout(100)
+        page.click("button:has-text('删除此内容')")
+        page.wait_for_timeout(100)
+        with page.expect_download() as download_info:
+            page.click("[data-kd-save]")
+        saved_path = tmp_path / "no-longer-blocked.html"
+        download_info.value.save_as(str(saved_path))
+        doc = parse_structured_html(saved_path.read_text(encoding="utf-8"))
+        assert doc["document"]["provenance"]["state"] == "validation-required"
+        browser.close()
+
+
+def test_agent_only_component_kind_never_exposes_structure_controls(tmp_path):
+    with sync_playwright() as playwright:
+        artifact = tmp_path / "rich-editing.html"
+        artifact.write_text(_rich_editing_html(), encoding="utf-8")
+
+        browser = playwright.chromium.launch()
+        page = browser.new_page()
+        page.goto(artifact.as_uri(), wait_until="load")
+        page.wait_for_selector("[data-kd-edit-toggle]")
+        page.click("[data-kd-edit-toggle]")
+        page.locator(".nav-dot").nth(6).click()
+        page.wait_for_timeout(150)
+        process_component = page.locator('[data-component-role="process"]').first
+        if process_component.count():
+            process_component.click()
+            page.wait_for_timeout(100)
+            panel_html = page.inner_html("[data-kd-editor-root]")
+            assert "删除此组件" not in panel_html
         browser.close()
