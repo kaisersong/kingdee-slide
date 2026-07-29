@@ -528,10 +528,21 @@
   };
 
   /* Mirrors kingdee_slide.renderer.components._render_metrics's derived
-   * font-size tier exactly (0.56 width unit per ASCII character, 1.0 per
-   * non-ASCII character, tier thresholds 8.2/10.2), so a live edit's
-   * visual sizing never drifts from what the saved/re-rendered file will
-   * actually show. */
+   * font-size tier exactly (per-character glyph-width weights and
+   * 3.32/3.85 tier thresholds, calibrated against real rendered glyph
+   * widths -- see kingdee_slide.renderer.components._metric_value_char_weight),
+   * so a live edit's visual sizing never drifts from what the
+   * saved/re-rendered file will actually show. */
+  function metricValueCharWeight(character) {
+    if (/\p{Nd}/u.test(character)) return 0.60;
+    if (character === '%') return 0.996;
+    if (character === ',' || character === '.') return 0.275;
+    var code = character.charCodeAt(0);
+    if (code < 128 && /[a-zA-Z]/.test(character)) return 0.679;
+    if (code < 128) return 0.56;
+    return 1.0;
+  }
+
   function recomputeMetricGridFontSize(grid) {
     var values = Array.prototype.slice.call(
       grid.querySelectorAll('.metric-value')
@@ -539,11 +550,11 @@
     var longest = values.reduce(function (max, value) {
       var width = 0;
       for (var index = 0; index < value.length; index += 1) {
-        width += value.charCodeAt(index) < 128 ? 0.56 : 1.0;
+        width += metricValueCharWeight(value.charAt(index));
       }
       return Math.max(max, width);
     }, 0);
-    var size = longest <= 8.2 ? 58 : longest <= 10.2 ? 50 : 40;
+    var size = longest <= 3.32 ? 58 : longest <= 3.85 ? 50 : 40;
     grid.className = grid.className.replace(/\bmetric-size-\d+\b/, '').trim();
     grid.classList.add('metric-size-' + size);
     grid.setAttribute('data-metric-font-size', String(size));
