@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
+import stat
 import tempfile
 import uuid
 from collections.abc import Callable, Mapping
@@ -18,6 +20,9 @@ from kingdee_slide.delivery import (
 )
 from kingdee_slide.io import load_structured, write_json_atomic
 from kingdee_slide.pipeline import generate_file, validate_artifact_file
+from kingdee_slide.source_registry import (
+    require_safe_relative_source_file_name,
+)
 from kingdee_slide.validation.issues import Issue, ValidationReport
 
 
@@ -63,19 +68,44 @@ def _source_paths_from_input(
     *,
     scenario_id: str,
 ) -> dict[str, Path]:
-    if explicit is not None:
-        return {
-            str(source_id): Path(path).expanduser()
-            for source_id, path in explicit.items()
-        }
     payload = load_structured(input_path)
     if not isinstance(payload, Mapping):
         raise ValueError("release input root must be an object")
     registry = payload.get("source_registry")
     if not isinstance(registry, list) or not registry:
         if scenario_id == "meeting-report":
-            return {"meeting-input": input_path}
+            result = {"meeting-input": input_path}
+            for raw_source_id, raw_path in (explicit or {}).items():
+                source_id = str(raw_source_id)
+                if source_id == "meeting-input":
+                    raise ValueError(
+                        "explicit sources must not replace the meeting-input snapshot"
+                    )
+                candidate = Path(raw_path).expanduser()
+                if candidate.is_symlink() or not candidate.is_file():
+                    raise ValueError(
+                        f"explicit meeting source is missing: {source_id}"
+                    )
+                result[source_id] = candidate
+            return result
         raise ValueError("release input must declare source_registry")
+    explicit_paths = (
+        {
+            str(source_id): Path(path).expanduser()
+            for source_id, path in explicit.items()
+        }
+        if explicit is not None
+        else None
+    )
+    registry_ids = {
+        str(item.get("id", "")).strip()
+        for item in registry
+        if isinstance(item, Mapping)
+    }
+    if explicit_paths is not None and set(explicit_paths) != registry_ids:
+        raise ValueError(
+            "explicit source ids must exactly match source_registry ids"
+        )
     result: dict[str, Path] = {}
     for item in registry:
         if not isinstance(item, Mapping):
@@ -85,8 +115,15 @@ def _source_paths_from_input(
         expected_hash = str(item.get("sha256", "")).strip().lower()
         if not source_id or not file_name:
             raise ValueError("source_registry requires id and file_name")
-        candidate = Path(file_name).expanduser()
-        if not candidate.is_absolute():
+        require_safe_relative_source_file_name(file_name)
+        if source_id in result:
+            raise ValueError(f"source_registry id is duplicated: {source_id}")
+        candidate = (
+            explicit_paths[source_id]
+            if explicit_paths is not None
+            else Path(file_name).expanduser()
+        )
+        if explicit_paths is None and not candidate.is_absolute():
             candidate = input_path.parent / candidate
         if candidate.is_symlink() or not candidate.is_file():
             raise ValueError(f"registered source is missing: {source_id}")
@@ -95,6 +132,65 @@ def _source_paths_from_input(
             raise ValueError(f"registered source hash mismatch: {source_id}")
         result[source_id] = candidate
     return result
+
+
+def _declared_source_hashes(input_path: Path) -> dict[str, str]:
+    payload = load_structured(input_path)
+    if not isinstance(payload, Mapping):
+        raise ValueError("release input root must be an object")
+    registry = payload.get("source_registry")
+    if not isinstance(registry, list):
+        return {}
+    return {
+        str(item.get("id", "")).strip(): str(item.get("sha256", "")).strip().lower()
+        for item in registry
+        if isinstance(item, Mapping) and str(item.get("id", "")).strip()
+    }
+
+
+def _copy_verified_snapshot(
+    source: Path,
+    target: Path,
+    *,
+    expected_sha256: str,
+) -> Path:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(
+        source,
+        os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0),
+    )
+    with os.fdopen(descriptor, "rb") as source_handle:
+        if not stat.S_ISREG(os.fstat(source_handle.fileno()).st_mode):
+            raise ValueError(f"source snapshot is not a regular file: {source.name}")
+        with target.open("xb") as target_handle:
+            shutil.copyfileobj(source_handle, target_handle)
+            target_handle.flush()
+            os.fsync(target_handle.fileno())
+    if _sha256(target) != expected_sha256:
+        raise ValueError(f"source changed while snapshotting: {source.name}")
+    return target
+
+
+def _snapshot_sources(
+    stage_root: Path,
+    sources: Mapping[str, Path],
+    declared_hashes: Mapping[str, str],
+) -> dict[str, Path]:
+    snapshots: dict[str, Path] = {}
+    for index, (source_id, source) in enumerate(sources.items(), start=1):
+        expected_hash = declared_hashes.get(source_id) or _sha256(source)
+        target = (
+            stage_root
+            / "source-snapshots"
+            / f"source-{index:03d}"
+            / source.name
+        )
+        snapshots[source_id] = _copy_verified_snapshot(
+            source,
+            target,
+            expected_sha256=expected_hash,
+        )
+    return snapshots
 
 
 def _browser_payload(result: Any) -> dict[str, Any]:
@@ -151,11 +247,13 @@ def generate_release(
             run_id=current_run_id,
         )
     try:
+        input_sha256 = _sha256(source)
         registered_sources = _source_paths_from_input(
             source,
             source_paths,
             scenario_id=scenario_id,
         )
+        declared_source_hashes = _declared_source_hashes(source)
         if browser_qa_runner is None:
             from kingdee_slide.validation.browser import run_browser_qa
 
@@ -175,6 +273,17 @@ def generate_release(
         )
 
     try:
+        input_suffix = source.suffix if source.suffix else ".data"
+        input_snapshot = _copy_verified_snapshot(
+            source,
+            stage_root / f"input-snapshot{input_suffix}",
+            expected_sha256=input_sha256,
+        )
+        registered_source_snapshots = _snapshot_sources(
+            stage_root,
+            registered_sources,
+            declared_source_hashes,
+        )
         staged_artifact = stage_root / output.name
         generate_report_path = stage_root / "generate-report.json"
         browser_report_path = stage_root / "browser-report.json"
@@ -199,10 +308,11 @@ def generate_release(
 
         generated = generate_file(
             scenario_id,
-            source,
+            input_snapshot,
             staged_artifact,
             strict=True,
             report_path=generate_report_path,
+            media_source_root=source.parent,
             browser_runner=audited_browser,
         )
         if not generated.ok:
@@ -232,6 +342,12 @@ def generate_release(
             return ReleaseResult(
                 final_validation.report,
                 browser_report=_browser_payload(latest_browser_result),
+                run_id=current_run_id,
+            )
+        if _sha256(source) != input_sha256:
+            return _failure(
+                "delivery_input_changed",
+                "release input changed while generation was running",
                 run_id=current_run_id,
             )
 
@@ -266,8 +382,8 @@ def generate_release(
         bundle = stage_delivery_bundle(
             stage_root=stage_root / "bundle",
             artifact_path=staged_artifact,
-            input_path=source,
-            source_paths=registered_sources,
+            input_path=input_snapshot,
+            source_paths=registered_source_snapshots,
             report_paths={
                 "generate": generate_report_path,
                 "browser": browser_report_path,
@@ -275,6 +391,7 @@ def generate_release(
             },
             screenshot_paths=screenshot_paths,
             run_id=current_run_id,
+            media_source_root=source.parent,
         )
         installed: DeliveryResult = install_delivery_bundle(bundle, output)
         if not installed.ok:
@@ -283,12 +400,29 @@ def generate_release(
                 browser_report=browser_payload,
                 run_id=current_run_id,
             )
+        if installed.manifest_path is None:
+            return _failure(
+                "delivery_manifest_missing",
+                "installed delivery did not return its evidence manifest",
+                run_id=current_run_id,
+            )
+        installed_manifest = json.loads(
+            installed.manifest_path.read_text(encoding="utf-8")
+        )
+        installed_browser_entry = installed_manifest["reports"]["browser"]
+        installed_browser_path = (
+            installed.manifest_path.parent
+            / installed_browser_entry["path"]
+        )
+        installed_browser_payload = json.loads(
+            installed_browser_path.read_text(encoding="utf-8")
+        )
         return ReleaseResult(
             installed.report,
             output_path=installed.output_path,
             manifest_path=installed.manifest_path,
-            browser_report=browser_payload,
-            run_id=current_run_id,
+            browser_report=installed_browser_payload,
+            run_id=installed.run_id,
         )
     except (
         OSError,

@@ -29,6 +29,18 @@ def test_deck_round_trips_with_typed_page_roles_and_trace():
     assert KingdeeDeck.from_dict(deck.to_dict()) == deck
 
 
+def test_legacy_deck_wire_does_not_gain_structured_identity_fields():
+    deck = KingdeeDeck(
+        deck_id="legacy-shape",
+        scenario="standard",
+        metadata={},
+        slides=(Slide(id="slide-legacy", role="cover", title="旧稿"),),
+    )
+
+    assert "identity_version" not in deck.to_dict()
+    assert "fragment_partitions" not in deck.to_dict()
+
+
 def test_slide_rejects_unknown_role():
     with pytest.raises(ContractError, match="unknown page role"):
         Slide(id="slide-01", role="hero", title="不允许的角色")

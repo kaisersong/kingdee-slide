@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from kingdee_slide.provenance import repository_head  # noqa: E402
+from kingdee_slide.delivery import verify_delivery_bundle  # noqa: E402
 from kingdee_slide.validation.brand import validate_brand_html  # noqa: E402
 from kingdee_slide.validation.browser import (  # noqa: E402
     DEFAULT_VIEWPORTS,
@@ -68,6 +69,23 @@ ALLOWED_TYPE_STRATEGIES = {
 }
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 RUNTIME_FIELDS = frozenset(BrowserRuntimeResult().to_dict())
+GEOMETRY_AUDIT_STATES = ("normal", "editing", "presenting")
+STATE_MEASUREMENT_FIELDS = frozenset(
+    {
+        "state",
+        "viewport",
+        "overflow",
+        "overlap",
+        "safe_area_violation",
+        "framed_in_viewport",
+        "visible",
+        "text_length",
+        "collisions",
+    }
+)
+ISSUE_FIELDS = frozenset(
+    {"code", "message", "severity", "slide_id", "details"}
+)
 
 
 @dataclass(frozen=True)
@@ -323,6 +341,42 @@ def _execution_by_kind(record: Mapping[str, Any], kind: str) -> list[Mapping[str
     ]
 
 
+def _installed_generate_report_path(artifact: Path) -> Path | None:
+    verified = verify_delivery_bundle(artifact)
+    if not verified.ok or verified.manifest_path is None:
+        return None
+    manifest_path = verified.manifest_path.resolve(strict=False)
+    evidence_root = manifest_path.parent
+    try:
+        manifest = _load_json(manifest_path)
+    except (OSError, json.JSONDecodeError):
+        return None
+    reports = manifest.get("reports") if isinstance(manifest, Mapping) else None
+    entry = reports.get("generate") if isinstance(reports, Mapping) else None
+    raw_path = entry.get("path") if isinstance(entry, Mapping) else None
+    if (
+        not isinstance(manifest, Mapping)
+        or not isinstance(raw_path, str)
+        or not raw_path
+        or Path(raw_path).is_absolute()
+    ):
+        return None
+    candidate = (evidence_root / raw_path).resolve(strict=False)
+    try:
+        candidate.relative_to(evidence_root.resolve(strict=False))
+    except ValueError:
+        return None
+    if candidate.is_symlink() or not candidate.is_file():
+        return None
+    if (
+        entry.get("bytes") != candidate.stat().st_size
+        or entry.get("sha256")
+        != hashlib.sha256(candidate.read_bytes()).hexdigest()
+    ):
+        return None
+    return candidate
+
+
 def _command_reasons(
     record: Mapping[str, Any],
     source_file: Path,
@@ -356,7 +410,13 @@ def _command_reasons(
         input_path = _option(tokens, "--input")
         if output is None or artifact is None or _resolve_command_path(output, str(item["cwd"])) != artifact:
             reasons.append("command_artifact_mismatch")
-        if report is None or validator is None or _resolve_command_path(report, str(item["cwd"])) != validator:
+        if report is not None:
+            reasons.append("production_report_forbidden")
+        if (
+            artifact is None
+            or validator is None
+            or _installed_generate_report_path(artifact) != validator
+        ):
             reasons.append("command_validator_mismatch")
         if input_path is None or not _resolve_command_path(input_path, str(item["cwd"])).is_file():
             reasons.append("command_input_missing")
@@ -398,7 +458,30 @@ def _json_report_ok(
         payload = _load_json(path)
     except (OSError, json.JSONDecodeError):
         return None, f"{missing_reason}_invalid"
-    if not isinstance(payload, dict) or payload.get("ok") is not True:
+    if not isinstance(payload, dict):
+        return None, f"{missing_reason}_failed"
+    issues = payload.get("issues")
+    if (
+        not isinstance(issues, list)
+        or any(
+            not isinstance(issue, Mapping)
+            or set(issue) != ISSUE_FIELDS
+            or not isinstance(issue.get("code"), str)
+            or not issue["code"]
+            or not isinstance(issue.get("message"), str)
+            or not issue["message"]
+            or issue.get("severity") not in {"fatal", "warning"}
+            or (
+                issue.get("slide_id") is not None
+                and not isinstance(issue.get("slide_id"), str)
+            )
+            or not isinstance(issue.get("details"), dict)
+            for issue in issues
+        )
+    ):
+        return payload, f"{missing_reason}_invalid"
+    has_fatal = any(issue["severity"] == "fatal" for issue in issues)
+    if payload.get("ok") is not True or has_fatal:
         return payload if isinstance(payload, dict) else None, f"{missing_reason}_failed"
     return payload, None
 
@@ -425,21 +508,24 @@ def _evidence_reasons(
     *,
     prefix: str,
     expected_origin: str,
+    require_artifact_path: bool = True,
 ) -> list[str]:
     evidence = payload.get("evidence")
     if not isinstance(evidence, Mapping):
         return [f"{prefix}_provenance_missing"]
     reasons: list[str] = []
     reason_fields = {"artifact_sha256": "artifact_sha"}
-    for field in (
-        "artifact_path",
+    fields = (
         "artifact_sha256",
         "scenario",
         "deck_id",
         "deck_sha256",
         "structure_sha256",
         "git_commit",
-    ):
+    )
+    if require_artifact_path:
+        fields = ("artifact_path", *fields)
+    for field in fields:
         if str(evidence.get(field, "")) != identity[field]:
             reasons.append(f"{prefix}_{reason_fields.get(field, field)}_mismatch")
     if evidence.get("origin") != expected_origin:
@@ -478,6 +564,7 @@ def _browser_evidence_reasons(
         if not isinstance(viewport, Mapping):
             reasons.append("browser_evidence_invalid")
             continue
+        viewport_label = f"{viewport.get('width')}x{viewport.get('height')}"
         reasons.extend(_runtime_reasons(viewport.get("runtime")))
         slides = viewport.get("slides")
         if not isinstance(slides, list) or not slides:
@@ -511,6 +598,50 @@ def _browser_evidence_reasons(
                 reasons.append("browser_overlap")
             if slide.get("nonblank_pixels") is not True:
                 reasons.append("blank_slide")
+            measurements = slide.get("state_measurements")
+            if (
+                not isinstance(measurements, list)
+                or [
+                    measurement.get("state")
+                    for measurement in measurements
+                    if isinstance(measurement, Mapping)
+                ]
+                != list(GEOMETRY_AUDIT_STATES)
+                or len(measurements) != len(GEOMETRY_AUDIT_STATES)
+            ):
+                reasons.append("browser_state_matrix")
+                continue
+            for measurement in measurements:
+                if (
+                    not isinstance(measurement, Mapping)
+                    or set(measurement) != STATE_MEASUREMENT_FIELDS
+                    or measurement.get("viewport") != viewport_label
+                    or any(
+                        not isinstance(measurement.get(field), bool)
+                        for field in (
+                            "overflow",
+                            "overlap",
+                            "safe_area_violation",
+                            "framed_in_viewport",
+                            "visible",
+                        )
+                    )
+                    or not isinstance(measurement.get("text_length"), int)
+                    or isinstance(measurement.get("text_length"), bool)
+                    or not isinstance(measurement.get("collisions"), list)
+                ):
+                    reasons.append("browser_state_invalid")
+                    continue
+                if (
+                    measurement["overflow"]
+                    or measurement["overlap"]
+                    or measurement["safe_area_violation"]
+                    or not measurement["framed_in_viewport"]
+                    or not measurement["visible"]
+                    or measurement["text_length"] <= 0
+                    or measurement["collisions"]
+                ):
+                    reasons.append("browser_state_unsafe")
     if not cover_in_every_viewport:
         reasons.append("cover_browser_evidence_missing")
     screenshots = payload.get("screenshots")
@@ -561,6 +692,7 @@ def _artifact_reasons(
                 identity,
                 prefix="validator",
                 expected_origin="generate",
+                require_artifact_path=False,
             )
         )
     browser_path = _resolve_path(record.get("browser_report_path"), source_file)

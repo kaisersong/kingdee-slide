@@ -13,6 +13,7 @@ from kingdee_slide.pipeline import (
 from kingdee_slide.renderer.components import render_component
 from kingdee_slide.renderer.html import render_deck
 from kingdee_slide.scenarios.standard import STANDARD_SCENARIO
+from kingdee_slide.validation.browser import run_browser_qa
 from kingdee_slide.validation.ir import validate_deck_or_raise
 from kingdee_slide.validation.issues import Issue, ValidationReport
 
@@ -177,6 +178,97 @@ def test_long_deck_navigation_uses_a_hidden_accessible_window(tmp_path: Path):
         {"tag": "SPAN", "hidden": "true"},
         {"tag": "SPAN", "hidden": "true"},
     ]
+
+
+def test_mobile_long_deck_navigation_keeps_visible_buttons_inside_window(
+    tmp_path: Path,
+):
+    output = tmp_path / "long-deck.html"
+    output.write_text(_render_long_deck(), encoding="utf-8")
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True)
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+        page.goto(output.as_uri())
+        page.wait_for_function(
+            "() => document.querySelectorAll('.nav-dot').length === 31"
+        )
+        page.evaluate("window.kingdee.slides.show(15)")
+        geometry = page.locator(".nav-dots").evaluate(
+            """nav => {
+              const bounds = nav.getBoundingClientRect();
+              return [...nav.querySelectorAll('.nav-dot:not([hidden])')].map(
+                (node) => {
+                  const rect = node.getBoundingClientRect();
+                  return {
+                    index: Number(node.dataset.slideIndex),
+                    inside:
+                      rect.left >= bounds.left - 0.5 &&
+                      rect.right <= bounds.right + 0.5,
+                    hit:
+                      document.elementFromPoint(
+                        rect.left + rect.width / 2,
+                        rect.top + rect.height / 2
+                      ) === node,
+                    tabIndex: node.tabIndex,
+                  };
+                }
+              );
+            }"""
+        )
+        browser.close()
+
+    assert [item["index"] for item in geometry] == [0, 15, 30]
+    assert all(item["inside"] for item in geometry)
+    assert all(item["hit"] for item in geometry)
+    assert all(item["tabIndex"] == 0 for item in geometry)
+
+
+def test_browser_qa_rejects_a_long_deck_clipped_only_in_the_middle(
+    tmp_path: Path,
+):
+    output = tmp_path / "long-deck-middle-clipped.html"
+    regression = """
+const originalShowForRegression = window.kingdee.slides.show.bind(
+  window.kingdee.slides
+);
+window.kingdee.slides.show = function(index) {
+  originalShowForRegression(index);
+  if (this.index !== Math.floor(this.slides.length / 2)) return;
+  const dots = [...this.navDots.querySelectorAll('.nav-dot')];
+  this.navDots.querySelectorAll('.nav-ellipsis').forEach((node) => node.remove());
+  const visible = new Set([0, dots.length - 1]);
+  for (let position = this.index - 2; position <= this.index + 2; position += 1) {
+    visible.add(position);
+  }
+  dots.forEach((dot, position) => {
+    dot.hidden = !visible.has(position);
+    dot.tabIndex = visible.has(position) ? 0 : -1;
+  });
+  const ordered = [...visible].sort((left, right) => left - right);
+  ordered.slice(0, -1).forEach((position, orderedIndex) => {
+    if (ordered[orderedIndex + 1] - position <= 1) return;
+    const ellipsis = document.createElement('span');
+    ellipsis.className = 'nav-ellipsis';
+    ellipsis.setAttribute('aria-hidden', 'true');
+    ellipsis.textContent = '…';
+    dots[position].after(ellipsis);
+  });
+};
+"""
+    output.write_text(
+        _render_long_deck().replace("</script>", regression + "</script>", 1),
+        encoding="utf-8",
+    )
+
+    result = run_browser_qa(
+        output,
+        viewports=[(390, 844)],
+        work_dir=tmp_path / "browser",
+    )
+
+    assert not result.ok
+    assert "runtime_controls_discoverable" in result.report.codes
 
 
 def test_issue_details_are_additive_and_preserve_legacy_positional_arguments():

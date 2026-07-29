@@ -2,12 +2,16 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
+import shutil
 import tempfile
+import threading
 import zipfile
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -20,6 +24,7 @@ from kingdee_slide.delivery import verify_delivery_bundle  # noqa: E402
 
 
 PACKAGE_MANIFEST = "package-manifest.json"
+_PROCESS_ARCHIVE_LOCK = threading.Lock()
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -39,6 +44,39 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _fsync_directory(path: Path) -> None:
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+@contextmanager
+def _archive_lock(archive: Path):
+    lock_root = Path(tempfile.gettempdir()) / f"kingdee-slide-locks-{os.getuid()}"
+    lock_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if (
+        lock_root.is_symlink()
+        or not lock_root.is_dir()
+        or lock_root.stat().st_uid != os.getuid()
+    ):
+        raise OSError("archive lock directory is unsafe")
+    lock_key = hashlib.sha256(
+        os.fsencode(str(archive.resolve(strict=False)))
+    ).hexdigest()
+    lock_path = lock_root / f"{lock_key}.archive.lock"
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    with _PROCESS_ARCHIVE_LOCK:
+        descriptor = os.open(lock_path, flags, 0o600)
+        with os.fdopen(descriptor, "a+b") as handle:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
 def _load_manifest(path: Path) -> dict[str, Any]:
     payload = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
@@ -46,17 +84,51 @@ def _load_manifest(path: Path) -> dict[str, Any]:
     return payload
 
 
-def _safe_regular_files(root: Path) -> list[Path]:
-    files: list[Path] = []
-    for candidate in sorted(root.rglob("*")):
-        if candidate.is_symlink():
-            raise ValueError(f"evidence contains a symlink: {candidate}")
-        if candidate.is_dir():
-            continue
-        if not candidate.is_file():
-            raise ValueError(f"evidence entry is not a regular file: {candidate}")
+def _manifest_evidence_files(
+    root: Path,
+    manifest: dict[str, Any],
+) -> list[Path]:
+    entries: list[Any] = [manifest.get("input")]
+    sources = manifest.get("sources")
+    reports = manifest.get("reports")
+    screenshots = manifest.get("screenshots")
+    media_sources = manifest.get("media_sources")
+    if not isinstance(sources, list):
+        raise ValueError("delivery manifest sources must be an array")
+    if not isinstance(reports, dict):
+        raise ValueError("delivery manifest reports must be an object")
+    if not isinstance(screenshots, list):
+        raise ValueError("delivery manifest screenshots must be an array")
+    if not isinstance(media_sources, list):
+        raise ValueError("delivery manifest media_sources must be an array")
+    entries.extend(sources)
+    entries.extend(reports.values())
+    entries.extend(screenshots)
+    entries.extend(media_sources)
+
+    files = [root / "delivery-manifest.json"]
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ValueError("delivery manifest evidence entry is invalid")
+        raw_path = entry.get("path")
+        if (
+            not isinstance(raw_path, str)
+            or not raw_path
+            or Path(raw_path).is_absolute()
+        ):
+            raise ValueError("delivery manifest evidence path is invalid")
+        candidate = root / raw_path
+        resolved = candidate.resolve(strict=False)
+        try:
+            resolved.relative_to(root.resolve())
+        except ValueError as exc:
+            raise ValueError("delivery evidence leaves its immutable root") from exc
+        if candidate.is_symlink() or not candidate.is_file():
+            raise ValueError(f"delivery evidence is not a regular file: {raw_path}")
         files.append(candidate)
-    return files
+    if len({path.relative_to(root).as_posix() for path in files}) != len(files):
+        raise ValueError("delivery manifest contains duplicate evidence paths")
+    return sorted(files)
 
 
 def _entry(path: Path, archive_path: str) -> dict[str, Any]:
@@ -124,22 +196,33 @@ def main(argv: Sequence[str] | None = None) -> int:
     manifest_path = verification.manifest_path
     evidence_root = manifest_path.parent
     temporary: Path | None = None
+    verification_root: Path | None = None
+    backup: Path | None = None
+    retain_backup = False
     try:
-        if archive.resolve(strict=False) == artifact.resolve(strict=False):
+        archive_resolved = archive.resolve(strict=False)
+        if archive_resolved == artifact.resolve(strict=False):
             raise ValueError("archive output must not alias the delivered HTML")
-        try:
-            archive.resolve(strict=False).relative_to(evidence_root.resolve())
-        except ValueError:
-            pass
-        else:
-            raise ValueError("archive output must not be inside immutable evidence")
+        protected_sidecars = (
+            artifact.parent / f"{artifact.stem}.evidence",
+            artifact.parent / f"{artifact.stem}.assets",
+        )
+        for protected_sidecar in protected_sidecars:
+            try:
+                archive_resolved.relative_to(
+                    protected_sidecar.resolve(strict=False)
+                )
+            except ValueError:
+                continue
+            raise ValueError(
+                "archive output must not be inside immutable delivery sidecars"
+            )
         if archive.is_symlink() or (archive.exists() and not archive.is_file()):
             raise ValueError("archive output must be a regular file")
 
         delivery_manifest = _load_manifest(manifest_path)
         artifact_sha256 = str(delivery_manifest["artifact_sha256"])
         run_id = str(delivery_manifest["run_id"])
-        archive.parent.mkdir(parents=True, exist_ok=True)
 
         artifact_member = artifact.name
         if artifact_member == PACKAGE_MANIFEST:
@@ -153,19 +236,71 @@ def main(argv: Sequence[str] | None = None) -> int:
                 source,
                 f"{evidence_prefix}/{source.relative_to(evidence_root).as_posix()}",
             )
-            for source in _safe_regular_files(evidence_root)
+            for source in _manifest_evidence_files(
+                evidence_root,
+                delivery_manifest,
+            )
         )
+        media_entries = delivery_manifest.get("media", [])
+        if not isinstance(media_entries, list):
+            raise ValueError("delivery manifest media must be an array")
+        media_prefix = f"{artifact.stem}.assets"
+        media_files: list[tuple[Path, str]] = []
+        for entry in media_entries:
+            if not isinstance(entry, dict):
+                raise ValueError("delivery manifest media entry is invalid")
+            raw_path = entry.get("path")
+            if (
+                not isinstance(raw_path, str)
+                or not raw_path
+                or Path(raw_path).is_absolute()
+            ):
+                raise ValueError("delivery manifest media path is invalid")
+            source = (evidence_root / raw_path).resolve(strict=False)
+            try:
+                member = source.relative_to(artifact.parent.resolve(strict=False))
+            except ValueError as exc:
+                raise ValueError(
+                    "delivery media leaves the artifact directory"
+                ) from exc
+            if not member.parts or member.parts[0] != media_prefix:
+                raise ValueError("delivery media leaves the named sidecar")
+            if source.is_symlink() or not source.is_file():
+                raise ValueError(f"delivery media is not a regular file: {member}")
+            media_files.append((source, member.as_posix()))
+        if len({member for _, member in media_files}) != len(media_files):
+            raise ValueError("delivery manifest contains duplicate media paths")
+        package_files.extend(sorted(media_files, key=lambda item: item[1]))
+        if any(
+            archive_resolved == source.resolve(strict=False)
+            for source, _ in package_files
+        ):
+            raise ValueError("archive output must not overwrite delivery content")
+        if media_files:
+            media_root = (
+                artifact.parent / media_prefix
+            ).resolve(strict=False)
+            try:
+                archive_resolved.relative_to(media_root)
+            except ValueError:
+                pass
+            else:
+                raise ValueError(
+                    "archive output must not be inside immutable media"
+                )
         package_manifest = {
             "schema_version": 1,
             "run_id": run_id,
             "artifact_path": artifact_member,
             "artifact_sha256": artifact_sha256,
             "evidence_path": evidence_prefix,
+            "media_path": media_prefix if media_files else "",
             "files": [
                 _entry(source, member) for source, member in package_files
             ],
         }
 
+        archive.parent.mkdir(parents=True, exist_ok=True)
         descriptor, temporary_name = tempfile.mkstemp(
             prefix=f".{archive.name}.",
             suffix=".tmp",
@@ -193,13 +328,57 @@ def main(argv: Sequence[str] | None = None) -> int:
         with temporary.open("rb") as handle:
             os.fsync(handle.fileno())
         _verify_archive(temporary, package_manifest)
-        os.replace(temporary, archive)
-        temporary = None
-        directory = os.open(archive.parent, os.O_RDONLY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        verification_root = Path(
+            tempfile.mkdtemp(
+                prefix=f".{archive.stem}.verify-",
+                dir=archive.parent,
+            )
+        )
+        with zipfile.ZipFile(temporary) as package:
+            package.extractall(verification_root)
+        packaged_verification = verify_delivery_bundle(
+            verification_root / artifact_member
+        )
+        if not packaged_verification.ok:
+            raise ValueError(
+                "packaged delivery failed verification: "
+                + ", ".join(packaged_verification.report.codes)
+            )
+        shutil.rmtree(verification_root)
+        verification_root = None
+        with _archive_lock(archive):
+            if archive.is_symlink() or (
+                archive.exists() and not archive.is_file()
+            ):
+                raise ValueError("archive output must be a regular file")
+            if archive.exists():
+                descriptor, backup_name = tempfile.mkstemp(
+                    prefix=f".{archive.name}.",
+                    suffix=".backup",
+                    dir=archive.parent,
+                )
+                os.close(descriptor)
+                backup = Path(backup_name)
+                shutil.copy2(archive, backup)
+                with backup.open("rb") as handle:
+                    os.fsync(handle.fileno())
+                _fsync_directory(archive.parent)
+            os.replace(temporary, archive)
+            temporary = None
+            try:
+                _fsync_directory(archive.parent)
+            except OSError:
+                try:
+                    if backup is not None:
+                        os.replace(backup, archive)
+                        backup = None
+                    else:
+                        archive.unlink(missing_ok=True)
+                    _fsync_directory(archive.parent)
+                except OSError:
+                    retain_backup = backup is not None
+                    raise
+                raise
 
         payload = {
             "ok": True,
@@ -228,6 +407,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
+        if verification_root is not None:
+            shutil.rmtree(verification_root, ignore_errors=True)
+        if backup is not None and not retain_backup:
+            try:
+                backup.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 if __name__ == "__main__":

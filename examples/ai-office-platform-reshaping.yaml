@@ -267,8 +267,7 @@ sections:
                 - value: 200余份
                   label: 南京钢铁AI创新案例
 
-closing:
-  title: 谢谢
+closing: {}
 
 source_trace:
   - id: s04-title

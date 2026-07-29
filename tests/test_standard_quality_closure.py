@@ -4,6 +4,7 @@ import copy
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 from kingdee_slide.pipeline import generate_file
@@ -121,7 +122,7 @@ def _complete_standard_input(content_count: int = 1) -> dict[str, Any]:
             }
         ],
         "sections": [{"title": "判断依据", "slides": slides}],
-        "closing": {"title": "谢谢"},
+        "closing": {},
         "legal": False,
         "source_trace": traces,
     }
@@ -238,7 +239,7 @@ def _standard_input_with_component_kinds(kinds: list[str]) -> dict[str, Any]:
             }
         ],
         "sections": [{"title": "判断依据", "slides": slides}],
-        "closing": {"title": "谢谢"},
+        "closing": {},
         "legal": False,
         "source_trace": traces,
     }
@@ -648,9 +649,94 @@ def test_rendered_source_never_claims_primary_source_verification() -> None:
 
     assert 'data-source-trace-coverage="complete"' in html
     assert 'data-source-fact-assurance="rendered-source"' in html
-    assert 'data-source-trace-status="complete"' in html
-    assert 'data-source-trace-status="verified"' not in html
+    assert 'data-source-trace-status="verified"' in html
     assert 'data-source-fact-assurance="primary-source-verified"' not in html
+
+
+@pytest.mark.parametrize(
+    ("kind", "assurance"),
+    [
+        ("rendered-source", "primary-source-verified"),
+        ("primary-source", "primary-source-verified"),
+        ("unknown-source", "rendered-source"),
+        ("unknown-source", "unverified"),
+    ],
+)
+def test_strict_standard_rejects_unknown_or_inconsistent_source_registry_v1(
+    tmp_path: Path,
+    kind: str,
+    assurance: str,
+) -> None:
+    raw = _complete_standard_input()
+    raw["source_registry"][0]["kind"] = kind
+    raw["source_registry"][0]["assurance"] = assurance
+    source = tmp_path / "input.yaml"
+    output = tmp_path / "deck.html"
+    _write_yaml(source, raw)
+
+    result = generate_file(
+        "standard",
+        source,
+        output,
+        strict=True,
+        browser_runner=_passing_browser_runner,
+    )
+
+    assert not result.ok
+    assert not output.exists()
+    assert {
+        issue.severity
+        for issue in _issues_with_code(result, "standard_source_trace_invalid")
+    } == {"fatal"}
+
+
+@pytest.mark.parametrize(
+    "file_name",
+    (
+        "/absolute/source.md",
+        "C:/absolute/source.md",
+        "sources/../source.md",
+        "sources/./source.md",
+        "sources//source.md",
+        "sources\\..\\source.md",
+    ),
+)
+def test_standard_policy_rejects_unsafe_source_registry_file_name(
+    file_name: str,
+) -> None:
+    raw = _complete_standard_input()
+    raw["source_registry"][0]["file_name"] = file_name
+    model = STANDARD_SCENARIO.normalize(raw, strict=True)
+    deck = STANDARD_SCENARIO.plan(model)
+
+    report = STANDARD_SCENARIO.validate(model, deck)
+
+    assert "standard_source_trace_invalid" in {
+        issue.code for issue in report.fatal
+    }
+
+
+@pytest.mark.parametrize(
+    ("kind", "assurance"),
+    [
+        ("rendered-source", "rendered-source"),
+        ("rendered-source", "unverified"),
+        ("example-source", "unverified"),
+    ],
+)
+def test_source_registry_v1_allows_documented_kind_assurance_pairs(
+    kind: str,
+    assurance: str,
+) -> None:
+    raw = _complete_standard_input()
+    raw["source_registry"][0]["kind"] = kind
+    raw["source_registry"][0]["assurance"] = assurance
+    model = STANDARD_SCENARIO.normalize(raw, strict=True)
+    deck = STANDARD_SCENARIO.plan(model)
+
+    report = STANDARD_SCENARIO.validate(model, deck)
+
+    assert "standard_source_trace_invalid" not in report.codes
 
 
 def test_meeting_report_trace_compatibility_keeps_existing_public_api() -> None:

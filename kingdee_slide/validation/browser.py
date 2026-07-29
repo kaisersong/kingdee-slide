@@ -22,6 +22,21 @@ from .issues import Issue, ValidationReport
 
 INSTALL_COMMAND = "python3 -m playwright install chromium"
 DEFAULT_VIEWPORTS = ((1280, 720), (1440, 900), (1920, 1080), (390, 844))
+GEOMETRY_AUDIT_STATES = ("normal", "editing", "presenting")
+_STRETCHED_SURFACE_DENSITY_POLICY = {
+    "version": "stretched-surface-density-v1",
+    "surface_occupancy_min": 0.85,
+    "semantic_occupancy_max": 0.04,
+    "surface_to_semantic_ratio_min": 16.0,
+    "component_roles": frozenset(
+        {
+            "info-cards",
+            "metrics",
+            "process",
+            "quote",
+        }
+    ),
+}
 
 
 @dataclass
@@ -57,6 +72,7 @@ class BrowserSlideResult:
     collisions: tuple[dict[str, Any], ...] = ()
     cjk_heading_widows: tuple[dict[str, Any], ...] = ()
     oversized_assets: tuple[dict[str, Any], ...] = ()
+    state_measurements: tuple[dict[str, Any], ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -82,6 +98,16 @@ class BrowserSlideResult:
             "surface_to_semantic_ratio": self.surface_to_semantic_ratio,
             "empty_grid_slots": self.empty_grid_slots,
             "collisions": [dict(collision) for collision in self.collisions],
+            "state_measurements": [
+                {
+                    **dict(measurement),
+                    "collisions": [
+                        dict(collision)
+                        for collision in measurement.get("collisions", ())
+                    ],
+                }
+                for measurement in self.state_measurements
+            ],
             "cjk_heading_widows": [
                 dict(widow) for widow in self.cjk_heading_widows
             ],
@@ -200,13 +226,27 @@ class BrowserQAReport:
 
 
 MEASURE_SLIDE_JS = r"""
-(index) => {
+(payload) => {
+  const index = typeof payload === 'number' ? payload : payload.index;
+  const state = typeof payload === 'number' ? 'normal' : payload.state;
   const slides = [...document.querySelectorAll('section.slide')];
   if (window.kingdee?.slides?.show) window.kingdee.slides.show(index);
   else slides.forEach((slide, position) => slide.classList.toggle('active', position === index));
   const slide = slides[index];
   const slideRect = slide.getBoundingClientRect();
   const canvasScale = slideRect.width / Math.max(1, slide.offsetWidth);
+  const slideStyle = getComputedStyle(slide);
+  const isEffectivelyVisible = (node) => {
+    let opacity = 1;
+    for (let current = node; current; current = current.parentElement) {
+      const style = getComputedStyle(current);
+      if (style.display === 'none' || style.visibility === 'hidden') return false;
+      const layerOpacity = parseFloat(style.opacity || '1');
+      opacity *= Number.isFinite(layerOpacity) ? layerOpacity : 1;
+      if (opacity <= .01) return false;
+    }
+    return true;
+  };
   const stableSelector = (node) => {
     if (node.id) return `#${CSS.escape(node.id)}`;
     if (node.matches('[data-component-role]')) {
@@ -234,7 +274,7 @@ MEASURE_SLIDE_JS = r"""
   const content = slide.querySelector('.content-area');
   const components = [...slide.querySelectorAll('[data-component-role]')];
   const componentRoles = components.map((node) => node.dataset.componentRole || '');
-  const computedFontFamily = getComputedStyle(slide).fontFamily || '';
+  const computedFontFamily = slideStyle.fontFamily || '';
   const coverFields = Object.fromEntries(
     [...slide.querySelectorAll('[data-cover-field]')].map((node) => [
       node.dataset.coverField || '',
@@ -512,7 +552,8 @@ MEASURE_SLIDE_JS = r"""
   ];
   const runtimeRegionNodes = [
     ...document.querySelectorAll(
-      '.nav-dots, .edit-actions, #present-btn, #present-exit, .progress-bar'
+      '.nav-dots, .edit-actions, #present-btn, #present-exit, ' +
+      '#present-counter, .progress-bar'
     )
   ];
   const regions = [
@@ -551,6 +592,7 @@ MEASURE_SLIDE_JS = r"""
         kind: left.runtime || right.runtime
           ? 'runtime_control_overlap'
           : 'content_element_overlap',
+        state,
         viewport: `${innerWidth}x${innerHeight}`,
         selectors: [stableSelector(left.node), stableSelector(right.node)],
         rects: {
@@ -669,7 +711,11 @@ MEASURE_SLIDE_JS = r"""
       }
     }
   }
-  const visible = getComputedStyle(slide).visibility !== 'hidden' && slideRect.width > 0 && slideRect.height > 0;
+  const visible = (
+    isEffectivelyVisible(slide) &&
+    slideRect.width > 0 &&
+    slideRect.height > 0
+  );
   const framed = slideRect.left >= -1 && slideRect.top >= -1 && slideRect.right <= innerWidth + 1 && slideRect.bottom <= innerHeight + 1;
   const mediaFailures = [];
   const oversizedAssets = [];
@@ -728,6 +774,7 @@ MEASURE_SLIDE_JS = r"""
     }
   }
   return {
+    state,
     slideId: slide.id,
     role: slide.dataset.role || '',
     titleLineCount: titleLines,
@@ -762,6 +809,25 @@ MEASURE_SLIDE_JS = r"""
     rect: {x: slideRect.x, y: slideRect.y, width: slideRect.width, height: slideRect.height},
     textLength: slide.innerText.trim().length
   };
+}
+"""
+
+
+SET_GEOMETRY_AUDIT_STATE_JS = r"""
+(state) => {
+  const body = document.body;
+  body.classList.remove('editing', 'presenting', 'present-controls-visible');
+  for (const node of document.querySelectorAll('.editable')) {
+    node.removeAttribute('contenteditable');
+  }
+  if (state === 'editing') {
+    body.classList.add('editing');
+    for (const node of document.querySelectorAll('.editable')) {
+      node.setAttribute('contenteditable', 'true');
+    }
+  } else if (state === 'presenting') {
+    body.classList.add('presenting', 'present-controls-visible');
+  }
 }
 """
 
@@ -937,7 +1003,22 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
     reload_page()
     first_visible = bool(
         page.evaluate(
-            "() => { const s=document.querySelector('.slide.active'); if(!s) return false; const r=s.getBoundingClientRect(); return getComputedStyle(s).visibility !== 'hidden' && r.width > 0 && r.height > 0 && s.innerText.trim().length > 0; }"
+            """() => {
+              const s = document.querySelector('.slide.active');
+              if (!s) return false;
+              let opacity = 1;
+              for (let current = s; current; current = current.parentElement) {
+                const style = getComputedStyle(current);
+                if (style.display === 'none' || style.visibility === 'hidden') {
+                  return false;
+                }
+                const layerOpacity = parseFloat(style.opacity || '1');
+                opacity *= Number.isFinite(layerOpacity) ? layerOpacity : 1;
+                if (opacity <= .01) return false;
+              }
+              const r = s.getBoundingClientRect();
+              return r.width > 0 && r.height > 0 && s.innerText.trim().length > 0;
+            }"""
         )
     )
     animation_name = str(
@@ -950,7 +1031,21 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
         first_visible
         and animation_name != "none"
         and page.evaluate(
-            "() => getComputedStyle(document.querySelector('.slide.active')).visibility !== 'hidden'"
+            """() => {
+              const s = document.querySelector('.slide.active');
+              if (!s) return false;
+              let opacity = 1;
+              for (let current = s; current; current = current.parentElement) {
+                const style = getComputedStyle(current);
+                if (style.display === 'none' || style.visibility === 'hidden') {
+                  return false;
+                }
+                const layerOpacity = parseFloat(style.opacity || '1');
+                opacity *= Number.isFinite(layerOpacity) ? layerOpacity : 1;
+                if (opacity <= .01) return false;
+              }
+              return true;
+            }"""
         )
     )
     initial = page.evaluate("() => window.kingdee.slides.index")
@@ -1099,18 +1194,36 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
             editStyle.pointerEvents !== 'none';
           const editClear = !editCollisionTargets.some((node) => intersects(edit, node));
           const dots = [...nav.querySelectorAll('.nav-dot')];
-          const visibleDots = dots.filter((button) => !button.hidden);
-          const hiddenDots = dots.filter((button) => button.hidden);
-          const visibleDotsUsable = visibleDots.length > 0 && visibleDots.every((button) => {
-            const rect = button.getBoundingClientRect(); const style = getComputedStyle(button);
-            return rect.width >= 28 && rect.height >= 28 &&
-              style.pointerEvents !== 'none' && button.tabIndex === 0;
+          const currentWindowUsable = () => {
+            const navRect = nav.getBoundingClientRect();
+            const visibleDots = dots.filter((button) => !button.hidden);
+            const hiddenDots = dots.filter((button) => button.hidden);
+            const visibleDotsUsable = visibleDots.length > 0 && visibleDots.every((button) => {
+              const rect = button.getBoundingClientRect(); const style = getComputedStyle(button);
+              const centerX = rect.left + rect.width / 2;
+              const centerY = rect.top + rect.height / 2;
+              return rect.width >= 28 && rect.height >= 28 &&
+                rect.left >= navRect.left - 1 && rect.right <= navRect.right + 1 &&
+                document.elementFromPoint(centerX, centerY) === button &&
+                style.pointerEvents !== 'none' && button.tabIndex === 0;
+            });
+            const hiddenDotsInert = hiddenDots.every((button) =>
+              button.tabIndex === -1 && button.getBoundingClientRect().width === 0
+            );
+            return visibleDotsUsable && hiddenDotsInert;
+          };
+          const originalSlideIndex = window.kingdee.slides.index;
+          const navigationWindowsUsable = [
+            0,
+            Math.floor(dots.length / 2),
+            Math.max(0, dots.length - 1)
+          ].every((index) => {
+            window.kingdee.slides.show(index);
+            return currentWindowUsable();
           });
-          const hiddenDotsInert = hiddenDots.every((button) =>
-            button.tabIndex === -1 && button.getBoundingClientRect().width === 0
-          );
+          window.kingdee.slides.show(originalSlideIndex);
           const dotsUsable = dots.length === document.querySelectorAll('.slide').length &&
-            visibleDotsUsable && hiddenDotsInert;
+            navigationWindowsUsable;
           const activeDots = dots.filter((dot) => dot.getAttribute('aria-current') === 'page');
           const cover = document.querySelector('[data-role="cover"]');
           const motion = cover ? cover.querySelector('.brand-motion') : null;
@@ -1297,7 +1410,22 @@ def _runtime_checks(browser: Any, origin: str, viewport: tuple[int, int]) -> Bro
     no_js_page.wait_for_load_state("load")
     no_js_visible = bool(
         no_js_page.evaluate(
-            "() => { const s=document.querySelector('.slide.active'); if(!s) return false; const r=s.getBoundingClientRect(); return getComputedStyle(s).visibility !== 'hidden' && r.width > 0 && r.height > 0 && s.innerText.trim().length > 0; }"
+            """() => {
+              const s = document.querySelector('.slide.active');
+              if (!s) return false;
+              let opacity = 1;
+              for (let current = s; current; current = current.parentElement) {
+                const style = getComputedStyle(current);
+                if (style.display === 'none' || style.visibility === 'hidden') {
+                  return false;
+                }
+                const layerOpacity = parseFloat(style.opacity || '1');
+                opacity *= Number.isFinite(layerOpacity) ? layerOpacity : 1;
+                if (opacity <= .01) return false;
+              }
+              const r = s.getBoundingClientRect();
+              return r.width > 0 && r.height > 0 && s.innerText.trim().length > 0;
+            }"""
         )
     )
     no_js_visible = no_js_visible and _image_is_nonblank(no_js_page.screenshot())
@@ -1485,9 +1613,46 @@ def run_browser_qa(
                 slides: list[BrowserSlideResult] = []
                 for index in range(slide_count):
                     page.evaluate(WAIT_FOR_SLIDE_MEDIA_JS, index)
-                    measured = page.evaluate(MEASURE_SLIDE_JS, index)
+                    raw_state_measurements: list[dict[str, Any]] = []
+                    for state in GEOMETRY_AUDIT_STATES:
+                        page.evaluate(SET_GEOMETRY_AUDIT_STATE_JS, state)
+                        page.evaluate(
+                            "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+                        )
+                        raw_state_measurements.append(
+                            page.evaluate(
+                                MEASURE_SLIDE_JS,
+                                {"index": index, "state": state},
+                            )
+                        )
+                    page.evaluate(SET_GEOMETRY_AUDIT_STATE_JS, "normal")
                     page.evaluate(
                         "() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))"
+                    )
+                    measured = raw_state_measurements[0]
+                    state_measurements = tuple(
+                        {
+                            "state": str(value["state"]),
+                            "viewport": f"{width}x{height}",
+                            "overflow": bool(value["overflow"]),
+                            "overlap": bool(value["overlap"]),
+                            "safe_area_violation": bool(
+                                value["safeAreaViolation"]
+                            ),
+                            "framed_in_viewport": bool(value["framed"]),
+                            "visible": bool(value["visible"]),
+                            "text_length": int(value["textLength"]),
+                            "collisions": tuple(
+                                dict(collision)
+                                for collision in value.get("collisions", ())
+                            ),
+                        }
+                        for value in raw_state_measurements
+                    )
+                    collisions = tuple(
+                        dict(collision)
+                        for measurement in state_measurements
+                        for collision in measurement["collisions"]
                     )
                     screenshot_path = None
                     if screenshots_dir:
@@ -1527,10 +1692,19 @@ def run_browser_qa(
                             for key, value in measured["coverFields"].items()
                         ),
                         component_roles=tuple(str(value) for value in measured["componentRoles"]),
-                        overflow=bool(measured["overflow"]),
-                        overlap=bool(measured["overlap"]),
-                        safe_area_violation=bool(measured["safeAreaViolation"]),
-                        framed_in_viewport=bool(measured["framed"]),
+                        overflow=any(
+                            bool(value["overflow"])
+                            for value in raw_state_measurements
+                        ),
+                        overlap=bool(collisions),
+                        safe_area_violation=any(
+                            bool(value["safeAreaViolation"])
+                            for value in raw_state_measurements
+                        ),
+                        framed_in_viewport=all(
+                            bool(value["framed"])
+                            for value in raw_state_measurements
+                        ),
                         title_balanced=bool(measured["titleBalanced"]),
                         occupancy=round(float(measured["occupancy"]), 4),
                         empty_grid_slots=int(measured["emptyGridSlots"]),
@@ -1542,9 +1716,7 @@ def run_browser_qa(
                             float(measured.get("surfaceToSemanticRatio", 0.0)),
                             4,
                         ),
-                        collisions=tuple(
-                            dict(value) for value in measured.get("collisions", ())
-                        ),
+                        collisions=collisions,
                         cjk_heading_widows=tuple(
                             dict(value)
                             for value in measured.get("cjkHeadingWidows", ())
@@ -1579,16 +1751,37 @@ def run_browser_qa(
                         media_failures=tuple(
                             str(value) for value in measured["mediaFailures"]
                         ),
+                        state_measurements=state_measurements,
                     )
                     slides.append(slide)
-                    if not measured["visible"] or not measured["textLength"]:
-                        issues.append(
-                            Issue("slide_invisible", "active slide is not meaningfully visible", slide_id=slide.slide_id)
-                        )
-                    if not slide.framed_in_viewport:
-                        issues.append(
-                            Issue("viewport_framing", "scaled slide is outside the viewport", slide_id=slide.slide_id)
-                        )
+                    for measurement in slide.state_measurements:
+                        if (
+                            not measurement["visible"]
+                            or measurement["text_length"] <= 0
+                        ):
+                            issues.append(
+                                Issue(
+                                    "slide_invisible",
+                                    "active slide is not meaningfully visible",
+                                    slide_id=slide.slide_id,
+                                    details={
+                                        "state": measurement["state"],
+                                        "viewport": measurement["viewport"],
+                                    },
+                                )
+                            )
+                        if not measurement["framed_in_viewport"]:
+                            issues.append(
+                                Issue(
+                                    "viewport_framing",
+                                    "scaled slide is outside the viewport",
+                                    slide_id=slide.slide_id,
+                                    details={
+                                        "state": measurement["state"],
+                                        "viewport": measurement["viewport"],
+                                    },
+                                )
+                            )
                     if not nonblank:
                         issues.append(
                             Issue("blank_pixels", "slide screenshot is blank", slide_id=slide.slide_id)
@@ -1681,10 +1874,19 @@ def run_browser_qa(
                         issues.append(
                             Issue("font_stack_order", "computed slide font must start with Microsoft YaHei", slide_id=slide.slide_id)
                         )
-                    if slide.overflow:
-                        issues.append(
-                            Issue("browser_overflow", "slide content overflows its geometry", slide_id=slide.slide_id)
-                        )
+                    for measurement in slide.state_measurements:
+                        if measurement["overflow"]:
+                            issues.append(
+                                Issue(
+                                    "browser_overflow",
+                                    "slide content overflows its geometry",
+                                    slide_id=slide.slide_id,
+                                    details={
+                                        "state": measurement["state"],
+                                        "viewport": measurement["viewport"],
+                                    },
+                                )
+                            )
                     for collision in slide.collisions:
                         collision_kind = str(
                             collision.get("kind", "content_element_overlap")
@@ -1766,10 +1968,19 @@ def run_browser_qa(
                                 slide_id=slide.slide_id,
                             )
                         )
-                    if slide.safe_area_violation:
-                        issues.append(
-                            Issue("safe_area_violation", "component leaves the slide safe area", slide_id=slide.slide_id)
-                        )
+                    for measurement in slide.state_measurements:
+                        if measurement["safe_area_violation"]:
+                            issues.append(
+                                Issue(
+                                    "safe_area_violation",
+                                    "component leaves the slide safe area",
+                                    slide_id=slide.slide_id,
+                                    details={
+                                        "state": measurement["state"],
+                                        "viewport": measurement["viewport"],
+                                    },
+                                )
+                            )
                     if any(
                         violation.startswith("text:")
                         for violation in slide.dark_surface_violations
@@ -1798,6 +2009,56 @@ def run_browser_qa(
                                 "occupancy_underuse",
                                 f"content occupancy {slide.occupancy:.1%} is below {threshold:.1%}",
                                 slide_id=slide.slide_id,
+                            )
+                        )
+                    stretched_policy = _STRETCHED_SURFACE_DENSITY_POLICY
+                    if (
+                        slide.role == "content"
+                        and set(slide.component_roles).intersection(
+                            stretched_policy["component_roles"]
+                        )
+                        and slide.occupancy
+                        >= stretched_policy["surface_occupancy_min"]
+                        and slide.semantic_occupancy
+                        <= stretched_policy["semantic_occupancy_max"]
+                        and slide.surface_to_semantic_ratio
+                        >= stretched_policy["surface_to_semantic_ratio_min"]
+                    ):
+                        issues.append(
+                            Issue(
+                                "stretched_surface_density",
+                                "large component surfaces contain too little measured semantic content",
+                                severity="warning",
+                                slide_id=slide.slide_id,
+                                details={
+                                    "state": "normal",
+                                    "viewport": f"{width}x{height}",
+                                    "surface_occupancy": slide.occupancy,
+                                    "semantic_occupancy": slide.semantic_occupancy,
+                                    "surface_to_semantic_ratio": (
+                                        slide.surface_to_semantic_ratio
+                                    ),
+                                    "policy_version": stretched_policy[
+                                        "version"
+                                    ],
+                                    "thresholds": {
+                                        "surface_occupancy_min": (
+                                            stretched_policy[
+                                                "surface_occupancy_min"
+                                            ]
+                                        ),
+                                        "semantic_occupancy_max": (
+                                            stretched_policy[
+                                                "semantic_occupancy_max"
+                                            ]
+                                        ),
+                                        "surface_to_semantic_ratio_min": (
+                                            stretched_policy[
+                                                "surface_to_semantic_ratio_min"
+                                            ]
+                                        ),
+                                    },
+                                },
                             )
                         )
                     if slide.empty_grid_slots:

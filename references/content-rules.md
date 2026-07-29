@@ -64,10 +64,13 @@
 source_registry:
   - id: source-doc
     kind: rendered-source
-    file_name: source.html
+    file_name: sources/source.html
     sha256: 64位小写SHA-256
     assurance: rendered-source
 ```
+
+`file_name` 相对输入文件所在目录解析，允许安全子目录；禁止绝对路径、盘符、
+`~`、反斜杠、空路径段以及 `.` / `..` 路径段。
 
 需要追溯的内容在顶层写 `source_trace`。strict standard 每条至少包含：
 
@@ -123,6 +126,6 @@ source_registry:
 
 ## 交付证据
 
-结构化输入、不可变来源、最终 HTML、可选同名 `.assets/`、三份验证报告、完整 Browser QA 与截图属于同一交付证据。正式生成先在 staging 中完成并校验 evidence，再安装 content-addressed `deck.evidence/<artifact-sha256>/`，最后才原子替换 HTML。任何报告、截图、来源、hash 或 run id 失败都不能覆盖上一版 HTML。
+结构化输入、不可变来源、最终 HTML、可选同名 `.assets/`、三份验证报告、完整 Browser QA 与截图属于同一交付证据。正式生成在 Browser QA 前先把输入与来源固化为 staging snapshot；完成校验后，把当前 media bundle 的 manifest 与每个文件也写入 delivery manifest 并绑定 hash、run id 和 artifact SHA-256。evidence 的实际文件集合必须与 manifest 精确相等，不接受额外文件或符号链接；随后安装或复用 content-addressed `deck.evidence/<artifact-sha256>/` 与媒体 bundle，最后才原子替换 HTML。任何报告、截图、来源、媒体、hash 或 run id 失败都不能覆盖上一版 HTML。
 
-只有 `scripts/verify_delivery.py deck.html` 返回 `0`，且四个视口均无容器或文字绘制溢出、文字重叠、指标换行、空白页、空网格、字号角色、深色表面、控件碰撞或媒体加载违规，才可声明完成。含 sidecar 的交付物还必须整体复制到新目录并从 `file://` 复验。ZIP 只是已验证交付物的可搬迁封装，不能替代 HTML 发布事务。
+只有 `scripts/verify_delivery.py deck.html` 返回 `0`，且四个视口均无容器或文字绘制溢出、文字重叠、指标换行、空白页、空网格、字号角色、深色表面、控件碰撞或媒体加载违规，才可声明完成。含 sidecar 的交付物还必须把 HTML、`.assets` 和 `.evidence` 整体复制到新目录并从 `file://` 复验。ZIP 只是已验证交付物的可搬迁封装，不能替代 HTML 发布事务；打包输出不能位于这三部分内部，临时 ZIP 必须解压后再次通过交付验证，才可原子替换最终 ZIP。

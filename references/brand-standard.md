@@ -57,7 +57,7 @@
 
 ## 导航与控件安全区
 
-- 总页数不超过 12 时显示全部导航；超过 12 时只显示首页、尾页、当前页前后各 2 页和不可点击、`aria-hidden="true"` 的省略号。窗口外按钮 hidden 且不可聚焦，活动页始终是唯一 `aria-current="page"`，可访问标签包含页码和页标题。
+- 总页数不超过 12 且宽度足够时显示全部导航；超过 12 时优先显示首页、尾页、当前页前后各 2 页和不可点击、`aria-hidden="true"` 的省略号。窄屏必须保留 28px 点击目标，并按导航容器真实宽度逐级缩小邻页半径；`390×844` 的长稿中段固定保留首页、当前页、尾页与两处分隔省略号。任何标记为可见的按钮必须完整位于导航容器内且中心点可命中；窗口外按钮 hidden 且不可聚焦，活动页始终是唯一 `aria-current="page"`，可访问标签包含页码和页标题。
 - 导航必须避开左下编辑按钮、右下演示按钮和页脚。`.edit-actions`、`.nav-dots`、`#present-btn`、`.progress-bar` 都进入碰撞检测。
 - Browser QA 将碰撞区分为 `content_element_overlap` 与 `runtime_control_overlap`，并记录 viewport、selector pair、双方 rect 和 overlap 尺寸。runtime control 冲突直接失败，不得触发内容拆页或布局重试。
 

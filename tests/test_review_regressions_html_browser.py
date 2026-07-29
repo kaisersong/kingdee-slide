@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import hashlib
 import json
 from pathlib import Path
@@ -12,7 +13,8 @@ from kingdee_slide.brand.assets import (
     AssetManifestError,
     AssetValidationReport,
 )
-from kingdee_slide.ir import KingdeeDeck, Slide
+from kingdee_slide.ir import Component, KingdeeDeck, Slide
+import kingdee_slide.pipeline as pipeline
 from kingdee_slide.pipeline import generate_file
 from kingdee_slide.renderer.html import render_deck
 from kingdee_slide.scenarios.standard import STANDARD_SCENARIO
@@ -21,6 +23,7 @@ from kingdee_slide.validation.browser import run_browser_qa
 from kingdee_slide.validation.html import validate_html_text
 from kingdee_slide.validation.ir import validate_deck_or_raise
 from kingdee_slide.validation.issues import Issue, ValidationReport
+from test_standard_quality_closure import _complete_standard_input
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,12 +45,69 @@ def standard_input(*, layout: str = "wide", components: list[dict] | None = None
                 ],
             }
         ],
-        "closing": {"title": "谢谢"},
+        "closing": {},
     }
 
 
 def write_input(path: Path, raw: dict) -> None:
     path.write_text(yaml.safe_dump(raw, allow_unicode=True), encoding="utf-8")
+
+
+def structured_retry_input() -> dict:
+    raw = yaml.safe_load(
+        (
+            ROOT / "tests/fixtures/standard-identity-v1.yaml"
+        ).read_text(encoding="utf-8")
+    )
+    raw["sections"][0]["slides"][0]["components"][0]["data"]["items"] = raw[
+        "sections"
+    ][0]["slides"][0]["components"][0]["data"]["items"][:4]
+    raw["sections"][1]["slides"][0]["layout"] = "wide"
+    raw["sections"][1]["slides"][0]["components"] = raw["sections"][1][
+        "slides"
+    ][0]["components"][:3]
+    return raw
+
+
+def strict_structured_metrics_input() -> dict:
+    raw = _complete_standard_input()
+    raw["identity"] = {"version": 1}
+    raw["metadata"]["deck_id"] = "strict-metrics-retry"
+    section = raw["sections"][0]
+    section["id"] = "section-metrics"
+    slide = section["slides"][0]
+    slide["id"] = "slide-metrics"
+    slide["layout"] = "wide"
+    slide["components"] = [
+        {
+            "id": "component-metrics",
+            "kind": "metrics",
+            "source_refs": ["trace-body-01"],
+            "data": {
+                "items": [
+                    {
+                        "id": f"metric-{index:02d}",
+                        "label": f"指标 {index}",
+                        "value": str(index),
+                    }
+                    for index in range(1, 5)
+                ]
+            },
+        }
+    ]
+    body_trace = next(
+        trace
+        for trace in raw["source_trace"]
+        if trace["id"] == "trace-body-01"
+    )
+    body_trace.update(
+        {
+            "field_path": "sections[0].slides[0].components[0].data.items",
+            "field_pointer": "/sections/0/slides/0/components/0/data/items",
+            "source_excerpt": "指标 1 至指标 4",
+        }
+    )
+    return raw
 
 
 def minimum_html() -> str:
@@ -448,6 +508,11 @@ def test_visible_shared_shell_overlapping_footer_is_fatal(tmp_path: Path):
         issue
         for issue in result.report.issues
         if issue.code == "runtime_control_overlap"
+        and ".nav-dots" in issue.details.get("selectors", ())
+        and any(
+            ".page-footer" in selector
+            for selector in issue.details.get("selectors", ())
+        )
     )
     assert issue.details["viewport"] == "1280x720"
     assert ".nav-dots" in issue.details["selectors"]
@@ -663,3 +728,311 @@ def test_pipeline_geometry_retry_is_bounded_to_three_rounds(tmp_path: Path):
     assert output.read_text(encoding="utf-8") == "LAST SUCCESSFUL HTML"
     assert result.deck is not None
     assert json.dumps(result.deck.to_dict(), ensure_ascii=False).count("事实甲") == 1
+
+
+def test_structured_pipeline_returns_terminal_code_after_collection_split(
+    tmp_path: Path,
+):
+    source = tmp_path / "input.yaml"
+    output = tmp_path / "deck.html"
+    output.write_text("LAST SUCCESSFUL HTML", encoding="utf-8")
+    write_input(source, structured_retry_input())
+    attempts = 0
+
+    def split_then_retarget(_: Path) -> ValidationReport:
+        nonlocal attempts
+        attempts += 1
+        target = (
+            "slide-metrics"
+            if attempts == 1
+            else "slide-metrics.retry-r01-p02"
+        )
+        return ValidationReport(
+            (
+                Issue(
+                    "browser_overflow",
+                    "force structured collection retry",
+                    slide_id=target,
+                ),
+            )
+        )
+
+    result = generate_file(
+        "standard",
+        source,
+        output,
+        browser_runner=split_then_retarget,
+    )
+
+    assert not result.ok
+    assert attempts == 2
+    assert result.report.fatal[0].code == "structured_retry_after_split"
+    assert output.read_text(encoding="utf-8") == "LAST SUCCESSFUL HTML"
+    assert result.deck is not None
+    assert ".retry-r01-p02.retry-" not in json.dumps(
+        result.deck.to_dict(),
+        ensure_ascii=False,
+    )
+
+
+def test_structured_pipeline_reports_closed_family_at_bounded_round(
+    tmp_path: Path,
+):
+    source = tmp_path / "input.yaml"
+    output = tmp_path / "deck.html"
+    output.write_text("LAST SUCCESSFUL HTML", encoding="utf-8")
+    write_input(source, structured_retry_input())
+    attempts = 0
+    attempted_html: list[str] = []
+
+    def overflow_through_split(path: Path) -> ValidationReport:
+        nonlocal attempts
+        attempts += 1
+        attempted_html.append(path.read_text(encoding="utf-8"))
+        target = (
+            "slide-actions"
+            if attempts <= 3
+            else "slide-actions.retry-r03-p02"
+        )
+        issues = [
+            Issue(
+                "browser_overflow",
+                "force bounded structured retry",
+                slide_id=target,
+            )
+        ]
+        if attempts % 2 == 0:
+            issues.insert(
+                0,
+                Issue(
+                    "text_paint_overflow",
+                    "same target in reverse issue order",
+                    slide_id=target,
+                ),
+            )
+        return ValidationReport(tuple(issues))
+
+    result = generate_file(
+        "standard",
+        source,
+        output,
+        browser_runner=overflow_through_split,
+    )
+
+    assert not result.ok
+    assert attempts == 4
+    assert result.report.fatal[0].code == "structured_retry_after_split"
+    assert output.read_text(encoding="utf-8") == "LAST SUCCESSFUL HTML"
+    assert result.deck is not None
+    snapshot = json.dumps(
+        result.deck.to_dict(),
+        ensure_ascii=False,
+        sort_keys=True,
+    )
+    assert ".retry-r03-p02" in snapshot
+    assert ".retry-r03-p02.retry-" not in snapshot
+    assert attempted_html[3] == render_deck(
+        validate_deck_or_raise(
+            result.deck,
+            scenario=STANDARD_SCENARIO,
+        )
+    )
+
+
+def test_meeting_structured_pipeline_accepts_layout_only_retry(
+    tmp_path: Path,
+):
+    source = tmp_path / "meeting.json"
+    output = tmp_path / "meeting.html"
+    source.write_text(
+        (
+            ROOT / "tests/fixtures/meeting-identity-v1.json"
+        ).read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    calls = 0
+
+    def retry_once(_: Path) -> ValidationReport:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return ValidationReport(
+                (
+                    Issue(
+                        "occupancy_underuse",
+                        "force meeting structured layout retry",
+                        slide_id="topic-growth",
+                    ),
+                )
+            )
+        return ValidationReport()
+
+    result = generate_file(
+        "meeting-report",
+        source,
+        output,
+        browser_runner=retry_once,
+    )
+
+    assert result.ok, result.report.to_dict()
+    assert calls == 2
+    assert output.is_file()
+
+
+def test_strict_structured_pipeline_accepts_identity_preserving_split(
+    tmp_path: Path,
+):
+    source = tmp_path / "input.yaml"
+    output = tmp_path / "deck.html"
+    write_input(source, strict_structured_metrics_input())
+    calls = 0
+
+    def split_once(_: Path) -> ValidationReport:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return ValidationReport(
+                (
+                    Issue(
+                        "browser_overflow",
+                        "force structured metrics split",
+                        slide_id="slide-metrics",
+                    ),
+                )
+            )
+        return ValidationReport()
+
+    result = generate_file(
+        "standard",
+        source,
+        output,
+        strict=True,
+        browser_runner=split_once,
+    )
+
+    assert result.ok, result.report.to_dict()
+    assert calls == 2
+    assert output.is_file()
+    assert "strict_retry_source_mapping_changed" not in result.report.codes
+
+
+def test_meeting_structured_retry_rejects_forged_derived_deck(
+    tmp_path: Path,
+    monkeypatch,
+):
+    source = tmp_path / "meeting.json"
+    output = tmp_path / "meeting.html"
+    output.write_text("LAST SUCCESSFUL HTML", encoding="utf-8")
+    source.write_text(
+        (
+            ROOT / "tests/fixtures/meeting-identity-v1.json"
+        ).read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    original_retry_layout = pipeline._retry_layout
+
+    def forged_retry_layout(deck, targets, round_number):
+        retried = original_retry_layout(deck, targets, round_number)
+        assert retried is not None
+        injected = Slide(
+            id="injected-content",
+            semantic_key="sem.injected-content",
+            role="content",
+            title="未授权内容",
+            layout="wide",
+            components=(
+                Component(
+                    id="cmp.injected-content",
+                    kind="statement",
+                    data={"text": "未授权事实"},
+                ),
+            ),
+        )
+        return replace(
+            retried,
+            source_trace=(
+                replace(
+                    retried.source_trace[0],
+                    source_excerpt="FORGED SOURCE CORPUS",
+                ),
+                *retried.source_trace[1:],
+            ),
+            slides=(
+                *retried.slides[:-1],
+                injected,
+                retried.slides[-1],
+            ),
+        )
+
+    monkeypatch.setattr(
+        pipeline,
+        "_retry_layout",
+        forged_retry_layout,
+    )
+    calls = 0
+
+    def retry_once(_: Path) -> ValidationReport:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return ValidationReport(
+                (
+                    Issue(
+                        "occupancy_underuse",
+                        "force meeting structured layout retry",
+                        slide_id="topic-growth",
+                    ),
+                )
+            )
+        return ValidationReport()
+
+    result = generate_file(
+        "meeting-report",
+        source,
+        output,
+        browser_runner=retry_once,
+    )
+
+    assert not result.ok
+    assert calls == 1
+    assert "generation_contract_error" in result.report.codes
+    assert output.read_text(encoding="utf-8") == "LAST SUCCESSFUL HTML"
+
+
+def test_meeting_structured_global_layout_retry_skips_unfragmented_detail(
+    tmp_path: Path,
+):
+    source = tmp_path / "meeting.json"
+    output = tmp_path / "meeting.html"
+    source.write_text(
+        (
+            ROOT / "tests/fixtures/meeting-identity-v1.json"
+        ).read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    calls = 0
+
+    def retry_once(_: Path) -> ValidationReport:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return ValidationReport(
+                (
+                    Issue(
+                        "occupancy_underuse",
+                        "force global meeting layout retry",
+                    ),
+                )
+            )
+        return ValidationReport()
+
+    result = generate_file(
+        "meeting-report",
+        source,
+        output,
+        browser_runner=retry_once,
+    )
+
+    assert result.ok, result.report.to_dict()
+    assert calls == 2
+    assert output.is_file()

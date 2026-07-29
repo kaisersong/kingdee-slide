@@ -2,10 +2,14 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 
-from kingdee_slide.ir import KingdeeDeck
+from kingdee_slide.errors import ContractError
+from kingdee_slide.ir import KingdeeDeck, validate_structured_identity
+from kingdee_slide.source_registry import (
+    is_safe_relative_source_file_name,
+)
 from kingdee_slide.validation.issues import Issue, ValidationReport
 
 from .layout_contract import (
@@ -25,6 +29,10 @@ SOURCE_ISSUE_CODES = frozenset(
     }
 )
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+SOURCE_REGISTRY_KIND_ASSURANCE_V1 = {
+    "rendered-source": frozenset({"rendered-source", "unverified"}),
+    "example-source": frozenset({"unverified"}),
+}
 
 
 def _field_path_pointer(field_path: str) -> str:
@@ -60,13 +68,13 @@ def _model_issue(
 
 
 def _registry_is_valid(entry: SourceRegistryEntry) -> bool:
+    allowed_assurances = SOURCE_REGISTRY_KIND_ASSURANCE_V1.get(entry.kind)
     return bool(
         entry.id
-        and entry.kind
-        and entry.file_name
+        and is_safe_relative_source_file_name(entry.file_name)
         and SHA256_RE.fullmatch(entry.sha256)
-        and entry.assurance
-        in {"rendered-source", "primary-source-verified", "unverified"}
+        and allowed_assurances is not None
+        and entry.assurance in allowed_assurances
     )
 
 
@@ -83,10 +91,32 @@ def _locator_is_valid(kind: str, locator: Any) -> bool:
     return isinstance(locator, dict) and bool(locator)
 
 
+def _trace_is_valid(
+    trace: Any,
+    metadata: Any,
+    registry_entry: SourceRegistryEntry | None,
+) -> bool:
+    return bool(
+        metadata is not None
+        and metadata.explicit_id
+        and metadata.explicit_verified
+        and trace.verified
+        and not trace.missing
+        and trace.source_excerpt.strip()
+        and metadata.field_pointer.startswith("/")
+        and _field_path_pointer(trace.field_path) == metadata.field_pointer
+        and registry_entry is not None
+        and _registry_is_valid(registry_entry)
+        and _locator_is_valid(registry_entry.kind, metadata.locator)
+    )
+
+
 def _json_pointer_leaf_paths(value: Any, base: str) -> tuple[str, ...]:
     if isinstance(value, dict):
         paths: list[str] = []
         for key, nested in value.items():
+            if key == "id":
+                continue
             escaped = str(key).replace("~", "~0").replace("/", "~1")
             paths.extend(_json_pointer_leaf_paths(nested, f"{base}/{escaped}"))
         return tuple(paths)
@@ -179,19 +209,7 @@ def _source_issues(model: StandardModel) -> tuple[Issue, ...]:
         registry_entry = (
             registry_by_id.get(metadata.source_id) if metadata is not None else None
         )
-        valid = bool(
-            metadata is not None
-            and metadata.explicit_id
-            and metadata.explicit_verified
-            and trace.verified
-            and not trace.missing
-            and trace.source_excerpt.strip()
-            and metadata.field_pointer.startswith("/")
-            and _field_path_pointer(trace.field_path) == metadata.field_pointer
-            and registry_entry is not None
-            and _registry_is_valid(registry_entry)
-            and _locator_is_valid(registry_entry.kind, metadata.locator)
-        )
+        valid = _trace_is_valid(trace, metadata, registry_entry)
         if valid and trace.id not in duplicate_trace_ids:
             valid_trace_ids.add(trace.id)
         else:
@@ -317,6 +335,160 @@ def source_trace_coverage(model: StandardModel) -> str:
         if any(issue.code in SOURCE_ISSUE_CODES for issue in issues)
         else "complete"
     )
+
+
+def source_trace_coverage_matrix(
+    model: StandardModel,
+    *,
+    targets: Iterable[Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
+    registry_by_id = {entry.id: entry for entry in model.source_registry}
+    metadata_by_id = {metadata.id: metadata for metadata in model.trace_metadata}
+    trace_counts = Counter(trace.id for trace in model.source_trace)
+    duplicate_trace_ids = {
+        trace_id for trace_id, count in trace_counts.items() if count > 1
+    }
+    valid_trace_ids = {
+        trace.id
+        for trace in model.source_trace
+        if trace.id not in duplicate_trace_ids
+        and _trace_is_valid(
+            trace,
+            metadata_by_id.get(trace.id),
+            (
+                registry_by_id.get(metadata_by_id[trace.id].source_id)
+                if trace.id in metadata_by_id
+                else None
+            ),
+        )
+    }
+
+    def entry(
+        *,
+        kind: str,
+        identity: str,
+        expected_paths: Iterable[str],
+        refs: Iterable[str],
+        component_base: str | None = None,
+    ) -> dict[str, Any]:
+        expected = sorted(set(expected_paths))
+        reference_ids = set(refs)
+        fields: list[dict[str, Any]] = []
+        for field_pointer in expected:
+            covering_trace_ids = sorted(
+                trace_id
+                for trace_id in reference_ids & valid_trace_ids
+                if (
+                    metadata_by_id[trace_id].field_pointer == field_pointer
+                    or (
+                        component_base is not None
+                        and _component_pointer_covers(
+                            metadata_by_id[trace_id].field_pointer,
+                            field_pointer,
+                            component_base,
+                        )
+                    )
+                )
+            )
+            fields.append(
+                {
+                    "field_pointer": field_pointer,
+                    "trace_ids": covering_trace_ids,
+                    "source_ids": sorted(
+                        {
+                            metadata_by_id[trace_id].source_id
+                            for trace_id in covering_trace_ids
+                        }
+                    ),
+                    "result": "covered" if covering_trace_ids else "uncovered",
+                }
+            )
+        complete = bool(reference_ids) and reference_ids <= valid_trace_ids and all(
+            field["result"] == "covered" for field in fields
+        )
+        return {
+            "kind": kind,
+            "identity": identity,
+            "expected_field_pointers": expected,
+            "fields": fields,
+            "result": "complete" if complete else "partial",
+        }
+
+    if targets is None:
+        fallback_targets: list[dict[str, Any]] = []
+        for section_index, section in enumerate(model.sections):
+            for slide_index, slide in enumerate(section.slides):
+                slide_identity = (
+                    f"sections[{section_index}].slides[{slide_index}]"
+                )
+                expected_slide_paths = [
+                    f"/sections/{section_index}/slides/{slide_index}/title"
+                ]
+                if slide.subtitle.strip():
+                    expected_slide_paths.append(
+                        f"/sections/{section_index}/slides/{slide_index}/subtitle"
+                    )
+                fallback_targets.append(
+                    {
+                        "kind": "slide",
+                        "identity": slide_identity,
+                        "expected_paths": expected_slide_paths,
+                        "refs": slide.source_refs,
+                    }
+                )
+                for component_index, component in enumerate(slide.components):
+                    component_base = (
+                        f"/sections/{section_index}/slides/{slide_index}"
+                        f"/components/{component_index}/data"
+                    )
+                    fallback_targets.append(
+                        {
+                            "kind": "component",
+                            "identity": (
+                                f"{slide_identity}.components["
+                                f"{component_index}]"
+                            ),
+                            "expected_paths": _json_pointer_leaf_paths(
+                                component.data,
+                                component_base,
+                            ),
+                            "refs": component.source_refs,
+                            "component_base": component_base,
+                        }
+                    )
+        targets = fallback_targets
+
+    entries: list[dict[str, Any]] = []
+    for target in targets:
+        entries.append(
+            entry(
+                kind=str(target["kind"]),
+                identity=str(target["identity"]),
+                expected_paths=target["expected_paths"],
+                refs=target["refs"],
+                component_base=(
+                    str(target["component_base"])
+                    if target.get("component_base") is not None
+                    else None
+                ),
+            )
+        )
+    source_result = source_trace_coverage(model)
+    matrix_result = (
+        source_result
+        if source_result != "complete"
+        else (
+            "complete"
+            if entries
+            and all(value["result"] == "complete" for value in entries)
+            else "partial"
+        )
+    )
+    return {
+        "schema_version": 1,
+        "result": matrix_result,
+        "entries": entries,
+    }
 
 
 def source_fact_assurance(model: StandardModel) -> str:
@@ -566,6 +738,21 @@ def validate_standard(
     model: StandardModel | None,
     deck: KingdeeDeck,
 ) -> ValidationReport:
+    if (
+        model is not None
+        and type(model.identity_version) is int
+        and model.identity_version == 1
+        and (
+            type(deck.identity_version) is not int
+            or deck.identity_version != 1
+            or deck.fragment_partitions is None
+        )
+    ):
+        raise ContractError(
+            "structured standard model requires identity_version=1 deck"
+        )
+    if deck.identity_version is not None or deck.fragment_partitions is not None:
+        validate_structured_identity(deck)
     issues: list[Issue] = []
     if deck.scenario != "standard":
         issues.append(
@@ -611,15 +798,34 @@ def validate_standard(
         issues.extend(_deck_lint_issues(model, deck))
         issues.extend(_source_issues(model))
 
-    closing = next(
-        (slide for slide in reversed(deck.slides) if slide.role == "closing"),
-        None,
-    )
-    if closing is not None and closing.components:
+    closings = [slide for slide in deck.slides if slide.role == "closing"]
+    closing = closings[0] if len(closings) == 1 else None
+    if model is not None and model.closing != {}:
         issues.append(
             Issue(
-                "standard_closing_components",
-                "standard closing must have no components",
+                "standard_closing_model",
+                "standard normalized closing must be an empty object",
+            )
+        )
+    if len(closings) != 1:
+        issues.append(
+            Issue(
+                "standard_closing_template",
+                "standard deck must contain exactly one locked template closing",
+            )
+        )
+    elif (
+        closing.title != "谢谢"
+        or closing.subtitle
+        or closing.notes
+        or closing.source_refs
+        or closing.components
+        or closing.layout
+    ):
+        issues.append(
+            Issue(
+                "standard_closing_template",
+                "standard closing must equal the locked template",
             )
         )
     legal = [slide for slide in deck.slides if slide.role == "legal"]
@@ -638,5 +844,6 @@ __all__ = [
     "SOURCE_ISSUE_CODES",
     "source_fact_assurance",
     "source_trace_coverage",
+    "source_trace_coverage_matrix",
     "validate_standard",
 ]

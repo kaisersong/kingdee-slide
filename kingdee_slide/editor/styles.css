@@ -1,0 +1,64 @@
+/*
+ * Kingdee structured-editor read-only runtime styles.
+ * Purely presentational; carries no authority data and is not part of the
+ * canonical snapshot contract.
+ */
+.kd-structured-badge {
+  position: fixed;
+  z-index: 30;
+  right: 12px;
+  bottom: 12px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font: 600 12px/1.4 "Microsoft YaHei", "PingFang SC", sans-serif;
+  color: #ffffff;
+  background: rgba(16, 34, 63, 0.72);
+  box-shadow: 0 2px 10px rgba(16, 34, 63, 0.18);
+  pointer-events: none;
+  user-select: none;
+}
+.kd-structured-badge-ok {
+  background: rgba(22, 163, 74, 0.88);
+}
+.kd-structured-badge-warning {
+  background: rgba(217, 119, 6, 0.9);
+}
+.kd-structured-badge-error {
+  background: rgba(220, 38, 38, 0.92);
+}
+body.presenting .kd-structured-badge {
+  display: none;
+}
+.kd-structured-edit-toggle,
+.kd-structured-save {
+  position: fixed;
+  z-index: 30;
+  left: 12px;
+  bottom: 12px;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid rgba(42, 113, 236, 0.24);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.94);
+  color: #5b6b82;
+  box-shadow: 0 2px 12px rgba(16, 34, 63, 0.12);
+  font: 700 16px/1 "Microsoft YaHei", "PingFang SC", sans-serif;
+  cursor: pointer;
+}
+.kd-structured-save {
+  left: 52px;
+}
+body.kd-editing .kd-structured-edit-toggle {
+  color: #ffffff;
+  border-color: #1771eb;
+  background: #1771eb;
+}
+body.presenting .kd-structured-edit-toggle,
+body.presenting .kd-structured-save {
+  display: none;
+}
+[data-kd-binding][contenteditable="true"] {
+  outline: 1px dashed rgba(42, 113, 236, 0.7);
+  outline-offset: 3px;
+}

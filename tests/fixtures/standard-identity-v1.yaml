@@ -1,0 +1,101 @@
+identity:
+  version: 1
+metadata:
+  deck_id: deck-standard-v1
+  title: 结构化标准场景
+  subtitle: stable identity fixture
+  brand_profile: kingdee-standard-v1
+sections:
+  - id: section-results
+    title: 经营结果
+    slides:
+      - id: slide-metrics
+        title: 七项经营指标
+        source_refs:
+          - source-summary
+        components:
+          - id: component-metrics
+            kind: metrics
+            source_refs:
+              - source-summary
+            data:
+              items:
+                - id: metric-01
+                  label: 指标一
+                  value: "101"
+                - id: metric-02
+                  label: 指标二
+                  value: "102"
+                - id: metric-03
+                  label: 指标三
+                  value: "103"
+                - id: metric-04
+                  label: 指标四
+                  value: "104"
+                - id: metric-05
+                  label: 指标五
+                  value: "105"
+                - id: metric-06
+                  label: 指标六
+                  value: "106"
+                - id: metric-07
+                  label: 指标七
+                  value: "107"
+  - id: section-actions
+    title: 行动方案
+    slides:
+      - id: slide-actions
+        title: 七项行动
+        source_refs:
+          - source-summary
+        components:
+          - id: action-01
+            kind: statement
+            source_refs:
+              - source-summary
+            data:
+              text: 行动一
+          - id: action-02
+            kind: statement
+            source_refs:
+              - source-summary
+            data:
+              text: 行动二
+          - id: action-03
+            kind: statement
+            source_refs:
+              - source-summary
+            data:
+              text: 行动三
+          - id: action-04
+            kind: statement
+            source_refs:
+              - source-summary
+            data:
+              text: 行动四
+          - id: action-05
+            kind: statement
+            source_refs:
+              - source-summary
+            data:
+              text: 行动五
+          - id: action-06
+            kind: statement
+            source_refs:
+              - source-summary
+            data:
+              text: 行动六
+          - id: action-07
+            kind: statement
+            source_refs:
+              - source-summary
+            data:
+              text: 行动七
+closing: {}
+legal: false
+source_trace:
+  - id: source-summary
+    field_path: metadata.title
+    source_excerpt: 结构化标准场景
+    transform: copy
+    verified: true

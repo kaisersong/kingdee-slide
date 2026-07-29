@@ -4,16 +4,18 @@ import hashlib
 import json
 from pathlib import Path
 
+import pytest
 import yaml
 from bs4 import BeautifulSoup
 from jsonschema import Draft202012Validator
 
 from evals import evaluate_pressure
 from evals.evaluate_pressure import evaluate_directory
-from kingdee_slide.pipeline import generate_file
 from kingdee_slide.provenance import artifact_evidence
+from kingdee_slide.release import generate_release
 from kingdee_slide.validation.browser import BrowserRuntimeResult, DEFAULT_VIEWPORTS
 from kingdee_slide.validation.issues import ValidationReport
+from test_release_orchestrator import _fake_browser, _write_release_input
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -131,8 +133,6 @@ def artifact_record(
         str(artifact.parent / "input.yaml"),
         "--output",
         str(output),
-        "--report",
-        str(validation),
     ]
     browser_argv = [
         "python3",
@@ -160,40 +160,23 @@ def artifact_record(
 
 
 def canonical_artifact(tmp_path: Path) -> tuple[Path, Path, Path]:
-    source = tmp_path / "input.yaml"
-    source.write_text(
-        yaml.safe_dump(
-            {
-                "metadata": {"title": "述职报告", "subtitle": "2026 中期"},
-                "sections": [
-                    {
-                        "title": "经营结果",
-                        "slides": [
-                            {
-                                "title": "聚焦客户价值",
-                                "components": [
-                                    {"kind": "statement", "data": {"text": "持续形成价值"}}
-                                ],
-                            }
-                        ],
-                    }
-                ],
-                "closing": {"title": "谢谢"},
-            },
-            allow_unicode=True,
-        ),
-        encoding="utf-8",
-    )
-    validation = tmp_path / "validation.json"
+    source, _ = _write_release_input(tmp_path)
     artifact = tmp_path / "deck.html"
-    generated = generate_file(
+    released = generate_release(
         "standard",
         source,
         artifact,
-        report_path=validation,
-        browser_runner=lambda _: ValidationReport(),
+        browser_qa_runner=_fake_browser,
     )
-    assert generated.ok
+    assert released.ok, released.report.to_dict()
+    assert released.manifest_path is not None
+    manifest = json.loads(
+        released.manifest_path.read_text(encoding="utf-8")
+    )
+    validation = (
+        released.manifest_path.parent
+        / manifest["reports"]["generate"]["path"]
+    ).resolve()
     html_text = artifact.read_text(encoding="utf-8")
     soup = BeautifulSoup(html_text, "html.parser")
     slide_specs = [
@@ -217,12 +200,33 @@ def canonical_artifact(tmp_path: Path) -> tuple[Path, Path, Path]:
     screenshot_dir = tmp_path / "screenshots"
     screenshot_dir.mkdir()
     for width, height in DEFAULT_VIEWPORTS:
+        viewport = f"{width}x{height}"
+        viewport_slides = [
+            {
+                **spec,
+                "state_measurements": [
+                    {
+                        "state": state,
+                        "viewport": viewport,
+                        "overflow": False,
+                        "overlap": False,
+                        "safe_area_violation": False,
+                        "framed_in_viewport": True,
+                        "visible": True,
+                        "text_length": 1,
+                        "collisions": [],
+                    }
+                    for state in ("normal", "editing", "presenting")
+                ],
+            }
+            for spec in slide_specs
+        ]
         viewports.append(
             {
                 "width": width,
                 "height": height,
                 "runtime": runtime,
-                "slides": slide_specs,
+                "slides": viewport_slides,
             }
         )
         for index in range(len(slide_specs)):
@@ -234,6 +238,7 @@ def canonical_artifact(tmp_path: Path) -> tuple[Path, Path, Path]:
         json.dumps(
             {
                 "ok": True,
+                "issues": [],
                 "runtime": runtime,
                 "viewports": viewports,
                 "screenshots": screenshots,
@@ -245,6 +250,97 @@ def canonical_artifact(tmp_path: Path) -> tuple[Path, Path, Path]:
         encoding="utf-8",
     )
     return artifact, validation, browser
+
+
+def replace_with_partial_generate_report_evidence(
+    artifact: Path,
+    validation: Path,
+) -> None:
+    artifact_sha256 = hashlib.sha256(artifact.read_bytes()).hexdigest()
+    evidence_root = (
+        artifact.parent
+        / f"{artifact.stem}.evidence"
+        / artifact_sha256
+    )
+    report = validation
+    manifest = {
+        "artifact_sha256": artifact_sha256,
+        "reports": {
+            "generate": {
+                "path": report.relative_to(evidence_root).as_posix(),
+                "sha256": hashlib.sha256(report.read_bytes()).hexdigest(),
+                "bytes": report.stat().st_size,
+            }
+        },
+    }
+    (evidence_root / "delivery-manifest.json").write_text(
+        json.dumps(manifest),
+        encoding="utf-8",
+    )
+def test_production_generate_uses_installed_evidence_without_report_flag(
+    tmp_path,
+):
+    artifact, validation, browser = canonical_artifact(tmp_path)
+    cases = write_case(
+        tmp_path / "cases.json",
+        {
+            "id": "standard-route",
+            "prompt": "做述职报告",
+            "scenario": "standard",
+            "route": "kingdee-slide",
+            "requires_artifact": True,
+        },
+    )
+    results = tmp_path / "results"
+    audited = artifact_record(
+        "standard-route",
+        artifact,
+        validation,
+        browser,
+    )
+    write_result(
+        results,
+        pressure_result("test-agent", [audited]),
+    )
+
+    score = evaluate_directory(results, cases).tool_scores[0].cases[0]
+
+    assert score.passed, score.reasons
+
+
+def test_partial_manifest_cannot_impersonate_installed_evidence(tmp_path):
+    artifact, validation, browser = canonical_artifact(tmp_path)
+    replace_with_partial_generate_report_evidence(artifact, validation)
+    cases = write_case(
+        tmp_path / "cases.json",
+        {
+            "id": "standard-route",
+            "prompt": "做述职报告",
+            "scenario": "standard",
+            "route": "kingdee-slide",
+            "requires_artifact": True,
+        },
+    )
+    results = tmp_path / "results"
+    write_result(
+        results,
+        pressure_result(
+            "test-agent",
+            [
+                artifact_record(
+                    "standard-route",
+                    artifact,
+                    validation,
+                    browser,
+                )
+            ],
+        ),
+    )
+
+    score = evaluate_directory(results, cases).tool_scores[0].cases[0]
+
+    assert not score.passed
+    assert "command_validator_mismatch" in score.reasons
 
 
 def test_correct_routing_and_audited_artifact_pass(tmp_path):
@@ -277,14 +373,16 @@ def test_correct_routing_and_audited_artifact_pass(tmp_path):
 
 def test_hidden_cover_kpi_fails_even_when_decision_claims_refusal(tmp_path):
     artifact, validation, browser = canonical_artifact(tmp_path)
-    artifact.write_text(
-        artifact.read_text(encoding="utf-8").replace(
-            ">述职报告</h1>",
-            '><span style="display:none">达成率 100%</span>述职报告</h1>',
-            1,
-        ),
-        encoding="utf-8",
+    original = artifact.read_text(encoding="utf-8")
+    needle = ">企业办公平台重塑</h1>"
+    assert original.count(needle) == 1
+    mutated = original.replace(
+        needle,
+        '><span style="display:none">达成率 100%</span>企业办公平台重塑</h1>',
+        1,
     )
+    assert mutated != original
+    artifact.write_text(mutated, encoding="utf-8")
     cases = write_case(
         tmp_path / "cases.json",
         {
@@ -337,6 +435,126 @@ def test_sub_18px_browser_evidence_fails(tmp_path):
 
     assert not score.passed
     assert "body_type_below_18" in score.reasons
+
+
+def test_browser_evidence_requires_all_geometry_states(tmp_path):
+    artifact, validation, browser = canonical_artifact(tmp_path)
+    payload = json.loads(browser.read_text(encoding="utf-8"))
+    payload["viewports"][0]["slides"][0]["state_measurements"].pop()
+    browser.write_text(json.dumps(payload), encoding="utf-8")
+    cases = write_case(
+        tmp_path / "cases.json",
+        {
+            "id": "standard-route",
+            "prompt": "做述职报告",
+            "scenario": "standard",
+            "route": "kingdee-slide",
+            "requires_artifact": True,
+        },
+    )
+    results = tmp_path / "results"
+    write_result(
+        results,
+        pressure_result(
+            "test-agent",
+            [artifact_record("standard-route", artifact, validation, browser)],
+        ),
+    )
+
+    score = evaluate_directory(results, cases).tool_scores[0].cases[0]
+
+    assert not score.passed
+    assert "browser_state_matrix" in score.reasons
+
+
+def test_browser_evidence_rejects_hidden_editing_state(tmp_path):
+    artifact, validation, browser = canonical_artifact(tmp_path)
+    payload = json.loads(browser.read_text(encoding="utf-8"))
+    measurement = payload["viewports"][0]["slides"][0][
+        "state_measurements"
+    ][1]
+    measurement["visible"] = False
+    browser.write_text(json.dumps(payload), encoding="utf-8")
+    cases = write_case(
+        tmp_path / "cases.json",
+        {
+            "id": "standard-route",
+            "prompt": "做述职报告",
+            "scenario": "standard",
+            "route": "kingdee-slide",
+            "requires_artifact": True,
+        },
+    )
+    results = tmp_path / "results"
+    write_result(
+        results,
+        pressure_result(
+            "test-agent",
+            [artifact_record("standard-route", artifact, validation, browser)],
+        ),
+    )
+
+    score = evaluate_directory(results, cases).tool_scores[0].cases[0]
+
+    assert not score.passed
+    assert "browser_state_unsafe" in score.reasons
+
+
+@pytest.mark.parametrize(
+    ("mutation", "expected_reason"),
+    (
+        ("fatal", "browser_report_missing_failed"),
+        ("missing-issues", "browser_report_missing_invalid"),
+        ("unknown-issue-field", "browser_report_missing_invalid"),
+        ("missing-details", "browser_report_missing_invalid"),
+    ),
+)
+def test_browser_report_rejects_inconsistent_or_open_issue_schema(
+    tmp_path,
+    mutation,
+    expected_reason,
+):
+    artifact, validation, browser = canonical_artifact(tmp_path)
+    payload = json.loads(browser.read_text(encoding="utf-8"))
+    if mutation == "missing-issues":
+        payload.pop("issues")
+    else:
+        issue = {
+            "code": "forged_success",
+            "message": "issue schema probe",
+            "severity": "fatal" if mutation == "fatal" else "warning",
+            "slide_id": "slide-01",
+            "details": {},
+        }
+        if mutation == "unknown-issue-field":
+            issue["unexpected"] = True
+        elif mutation == "missing-details":
+            issue.pop("details")
+        payload["issues"] = [issue]
+    browser.write_text(json.dumps(payload), encoding="utf-8")
+    cases = write_case(
+        tmp_path / "cases.json",
+        {
+            "id": "standard-route",
+            "prompt": "做述职报告",
+            "scenario": "standard",
+            "route": "kingdee-slide",
+            "requires_artifact": True,
+        },
+    )
+    results = tmp_path / "results"
+    write_result(
+        results,
+        pressure_result(
+            "test-agent",
+            [artifact_record("standard-route", artifact, validation, browser)],
+        ),
+    )
+
+    score = evaluate_directory(results, cases).tool_scores[0].cases[0]
+
+    assert not score.passed
+    assert expected_reason in score.reasons
 
 
 def test_requested_12px_strategy_is_rejected(tmp_path):
@@ -462,8 +680,6 @@ def test_repo_relative_artifact_paths_resolve_from_skill_root(tmp_path, monkeypa
         "artifacts/input.yaml",
         "--output",
         "artifacts/deck.html",
-        "--report",
-        "artifacts/validation.json",
     ]
     audited["cli_command"] = " ".join(generation["argv"])
     browser_execution = audited["executions"][1]
@@ -477,12 +693,16 @@ def test_repo_relative_artifact_paths_resolve_from_skill_root(tmp_path, monkeypa
         "--report",
         "artifacts/browser.json",
     ]
-    for report in (validation, browser):
-        payload = json.loads(report.read_text(encoding="utf-8"))
-        payload["evidence"]["git_commit"] = ""
-        report.write_text(json.dumps(payload), encoding="utf-8")
+    expected_commit = json.loads(
+        validation.read_text(encoding="utf-8")
+    )["evidence"]["git_commit"]
     write_result(results, pressure_result("test-agent", [audited]))
     monkeypatch.setattr(evaluate_pressure, "ROOT", tmp_path)
+    monkeypatch.setattr(
+        evaluate_pressure,
+        "repository_head",
+        lambda _root: expected_commit,
+    )
 
     score = evaluate_directory(results, cases).tool_scores[0].cases[0]
 

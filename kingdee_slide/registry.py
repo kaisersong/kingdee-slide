@@ -8,7 +8,7 @@ from typing import Any, Mapping
 from jsonschema import Draft202012Validator
 
 from .errors import ContractError, InputSchemaError, ScenarioNotFoundError
-from .ir import PAGE_ROLES
+from .ir import PAGE_ROLES, parse_identity_capability
 
 
 REQUIRED_SCENARIO_MEMBERS = (
@@ -115,6 +115,8 @@ class RegisteredScenario:
         return self.manifest.supported_roles
 
     def validate_input(self, raw: Any) -> None:
+        if isinstance(raw, Mapping) and "identity" in raw:
+            parse_identity_capability(raw)
         errors = sorted(
             Draft202012Validator(self.input_schema).iter_errors(raw),
             key=lambda error: tuple(str(part) for part in error.absolute_path),

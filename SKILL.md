@@ -23,7 +23,7 @@ description: Use when users request standard Kingdee/金蝶 business presentatio
 ## 生成
 
 1. 从材料提取事实并写入 YAML 或 JSON；不得补造指标、结论、责任人、日期或会议共识。
-2. 正式 `standard` 输入必须先登记不可变 `source_registry`，再用精确 RFC 6901 `field_pointer` 的 `source_trace` 覆盖每张内容页标题和每个组件。`source_registry.sha256` 必须与真实来源文件一致；来源文件和结构化输入都会进入 evidence。`meeting-report` 按其场景规则使用 `source_trace`；未另行登记来源时，正式入口把结构化 input 本身作为来源快照纳入 evidence，不能据此把事实保障提升为一手来源已核验。
+2. 正式 `standard` 输入必须先登记不可变 `source_registry`，再用精确 RFC 6901 `field_pointer` 的 `source_trace` 覆盖每张内容页标题和每个组件。`source_registry.sha256` 必须与真实来源文件一致；若调用方显式传入来源路径，其 ID 集合也必须与 registry 完全一致，并逐个通过声明的 SHA-256。正式 release 在 Browser QA 前把输入和已登记来源复制到私有 staging snapshot，并再次核对 hash，后续 evidence 只使用 snapshot，避免验证期间原路径变化污染交付。来源文件和结构化输入都会进入 evidence。`meeting-report` 按其场景规则使用 `source_trace`；未另行登记来源时，正式入口始终把结构化 input 本身作为 `meeting-input` 来源快照纳入 evidence，即使另传补充来源也不能替换它；不能据此把事实保障提升为一手来源已核验。
 3. 正式 `standard` 输入还必须填写顶层 `presentation_contract`，以及每张内容页的 `intent.evidence_refs` 和 `intent.implication`。标题就是该页唯一 claim，不复制第二份 claim 字段；组件签名由实际组件顺序推导。
 4. 新生成默认使用 `group-standard-2024` 和结构化 `classification`；只有用户明确要求旧版兼容时才设置 `kingdee-standard-v1`。缺失分级会兼容默认到 `04-internal` 并产生 warning，不能把该默认当作合规确认。
 5. 用显式场景调用唯一正式生成入口：
@@ -33,7 +33,7 @@ python3 scripts/generate.py --scenario standard --input input.yaml --output deck
 python3 scripts/generate.py --scenario meeting-report --input meeting.yaml --output meeting.html
 ```
 
-生产模式默认就是 strict/evidence，不需要再加 `--strict`。流程先在输出目录旁的 staging 中生成，运行完整四视口 Browser QA 和最终复验，绑定同一 `run_id` 与 artifact SHA-256，安装 content-addressed `<deck>.evidence/<artifact-sha256>/`，最后才原子替换 HTML。任一输入、来源、报告、截图、hash 或运行时门禁失败，都不得覆盖上一版 HTML。`--report` 只可选地复制命令摘要，不能代替 evidence 中的三份报告。
+生产模式默认就是 strict/evidence，不需要再加 `--strict`。流程先在输出目录旁的 staging 中生成，运行完整四视口 Browser QA 和最终复验，绑定同一 `run_id` 与 artifact SHA-256；evidence 的实际普通文件集合必须与 manifest 精确相等，额外文件、符号链接或未登记路径直接失败。随后先安装或复用已验证的 content-addressed `<deck>.evidence/<artifact-sha256>/` 和当前媒体 bundle，最后才原子替换 HTML。相同 artifact 的重复发布或 evidence 已落盘但 HTML 尚未提交的恢复发布会复用完整且有效的不可变 evidence，不会因新 `run_id` 误报碰撞；成功结果返回的 `run_id` 和 Browser report 以实际安装或复用的 evidence 为准。任一输入、来源、报告、截图、媒体、hash 或运行时门禁失败，都不得覆盖上一版 HTML。生产模式禁止 `--report`，正式 generate/browser/final 报告只从已安装 evidence 读取；该参数仅供下述 `--relaxed --no-evidence` 诊断路径写开发报告。
 
 这是正式产物的唯一生成入口。禁止直接调用 `build_deck`、`render_deck`、`scripts/browser_qa.py` 的单独结果或自行拼装 HTML 充当最终交付；这些路径不承担完整的证据事务与原子发布。
 
@@ -55,7 +55,7 @@ python3 scripts/generate.py --scenario standard --input legacy.yaml --output dia
 
 ## 浏览器与资源门禁
 
-- Browser QA 固定覆盖 `1280×720`、`1440×900`、`1920×1080` 和 `390×844`，以及正常、编辑、播放相关运行时状态。长稿不超过 12 页时显示全部导航；超过 12 页时只显示首页、尾页、当前页前后各 2 页和不可点击省略号。窗口外按钮必须 hidden、不可聚焦且不进入 accessibility tree，活动页始终是唯一 `aria-current="page"`。
+- Browser QA 固定覆盖 `1280×720`、`1440×900`、`1920×1080` 和 `390×844`，以及正常、编辑、播放相关运行时状态。长稿不超过 12 页且宽度足够时显示全部导航；超过 12 页时优先显示首页、尾页、当前页前后各 2 页和不可点击省略号，窄屏按 28px 点击目标与省略号的真实宽度逐级收窄邻页窗口，最窄保留首页、当前页和尾页。任何标记为可见的按钮都必须完整落在导航容器内且中心点可命中；窗口外按钮必须 hidden、不可聚焦且不进入 accessibility tree，活动页始终是唯一 `aria-current="page"`。
 - 几何碰撞必须结构化区分 `content_element_overlap` 和 `runtime_control_overlap`，detail 至少包含 viewport、selector pair、双方 rect 和交叠宽高。`.edit-actions`、`.nav-dots`、`#present-btn` 和 `.progress-bar` 都属于 runtime chrome；runtime 碰撞直接失败，不能靠内容拆页重试掩盖。
 - `surface_occupancy` 只反映容器占位，不能证明内容密度。报告必须同时保留 `semantic_occupancy` 与 `surface_to_semantic_ratio`；拉伸空卡造成的高 surface/低 semantic 首期作为 `stretched_surface_density` warning 收集，阈值必须由独立 fixture 校准，不能用待验稿自己校准并升级 fatal。
 - 资源诊断是非致命 warning：完整 data URI 重复造成的解码浪费超过 `128 KiB` 报 `duplicate_inline_asset`，raster natural/rendered 面积比超过 `16` 报 `oversized_rendered_asset`，HTML 超过 `3 MiB` 报 `artifact_payload_large`。warning 不阻断交付，但必须在审阅记录中解释或消除，不能从报告中删除。
@@ -72,12 +72,12 @@ python3 scripts/package_delivery.py deck.html --output deck.delivery.zip
 只有以下条件同时成立才可声明完成：
 
 1. `scripts/generate.py` 与 `scripts/verify_delivery.py` 都返回 `0`，且报告 `ok: true`；
-2. `<deck>.evidence/<artifact-sha256>/delivery-manifest.json` 存在，结构化输入、所有登记来源、`generate`/`browser`/`final` 三份 `ok: true` 报告和全部四视口截图的 hash、`run_id`、artifact SHA-256 一致；
+2. `<deck>.evidence/<artifact-sha256>/delivery-manifest.json` 存在，结构化输入、所有登记来源、`generate`/`browser`/`final` 三份 `ok: true` 报告、全部四视口截图以及当前媒体 manifest/文件的 hash、`run_id`、artifact SHA-256 一致；
 3. Browser QA 没有容器或文字绘制溢出、文字重叠、指标换行、空白页、空槽、字号、深色表面、控件碰撞、媒体加载、中文标题单字孤行或运行时 fatal；
 4. 人工检查 contact sheet，确认标题是结论而非模糊话题标签，视觉签名不过度重复，warning 已解释或消除；
 5. 存在 `<deck>.assets` 时，HTML、整个同名目录和 evidence 一起保持同级拓扑，复制到新目录后通过 `file://` 搬迁复验。
 
-ZIP 只允许从已经通过 `verify_delivery.py` 的交付物生成；它是便携封装，不替代 HTML 原子发布或 evidence。`package_delivery.py` 也必须返回 `0`，其 `run_id` 与 artifact SHA-256 必须和 delivery manifest 一致。
+ZIP 只允许从已经通过 `verify_delivery.py` 的交付物生成；它是便携封装，不替代 HTML 原子发布或 evidence。ZIP 输出不得位于当前 HTML、`.assets` 或 `.evidence` 内，也不得覆盖任一交付文件。存在外置媒体时，ZIP 必须同时包含 HTML、当前 `.assets/<bundle-id>/` 和 `.evidence/<artifact-sha256>/`；原子替换目标 ZIP 前，打包器会把临时 ZIP 解压到私有目录并再次运行完整 delivery verification，以关闭打包窗口内文件变化。`package_delivery.py` 必须返回 `0`，其 `run_id` 与 artifact SHA-256 必须和 delivery manifest 一致。
 
 ## 不可协商门禁
 

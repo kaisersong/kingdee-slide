@@ -5,6 +5,12 @@
   "type": "object",
   "required": ["topics"],
   "properties": {
+    "identity": {
+      "type": "object",
+      "required": ["version"],
+      "properties": {"version": {"const": 1}},
+      "additionalProperties": false
+    },
     "meeting": {
       "type": "object",
       "properties": {
@@ -13,8 +19,14 @@
         "group": {"type": "string"},
         "edition": {"type": "string"},
         "date_location": {"type": "string"},
+        "year": {
+          "type": "integer",
+          "minimum": 1900,
+          "maximum": 2099
+        },
         "speaker": {"type": "string"},
         "department": {"type": "string"},
+        "deck_id": {"type": "string", "minLength": 1},
         "confidentiality": {"type": "string"},
         "classification": {
           "enum": [
@@ -48,6 +60,7 @@
       "items": {
         "type": "object",
         "properties": {
+          "id": {"type": "string", "minLength": 1},
           "title": {"type": "string"},
           "question": {"type": "string"},
           "stance": {"type": "string"},
@@ -77,17 +90,34 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["type", "topic", "source_ref"],
         "properties": {
+          "id": {"type": "string", "minLength": 1},
           "type": {"enum": ["actions", "metrics", "risks", "owners", "decisions"]},
           "topic": {"type": "integer", "minimum": 1},
+          "topic_ref": {"type": "string", "minLength": 1},
           "source_ref": {"type": "string", "minLength": 1}
         },
+        "required": ["type", "source_ref"],
+        "anyOf": [{"required": ["topic"]}, {"required": ["topic_ref"]}],
         "additionalProperties": false
       }
     }
   },
   "$defs": {
+    "identityItem": {
+      "type": "object",
+      "required": ["id", "text"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^(?!sys\\.)(?!sem\\.)(?!cmp\\.)(?!.*\\.part-)(?!.*\\.retry-)[a-z0-9][a-z0-9._-]{0,31}$"
+        },
+        "text": {"type": "string", "minLength": 1, "pattern": "\\S"}
+      },
+      "additionalProperties": false
+    },
     "flexibleList": {
       "type": ["array", "string", "object"],
       "items": {
@@ -99,7 +129,7 @@
       "required": ["field_path", "source_excerpt"],
       "properties": {
         "id": {"type": "string", "minLength": 1},
-        "field_path": {"type": "string", "minLength": 1},
+        "field_path": {"type": "string", "minLength": 1, "pattern": "\\S"},
         "source_excerpt": {"type": "string"},
         "transform": {"enum": ["copy", "dedupe", "merge", "summarize", "condense"]},
         "legacy_transform": {"type": ["string", "null"]},
@@ -113,5 +143,79 @@
       "additionalProperties": false
     }
   },
+  "allOf": [
+    {
+      "if": {"required": ["identity"]},
+      "then": {
+        "required": ["meeting"],
+        "properties": {
+          "meeting": {
+            "required": ["deck_id"],
+            "properties": {
+              "deck_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32,
+                "pattern": "^(?!sys\\.)(?!sem\\.)(?!cmp\\.)(?!.*\\.part-)(?!.*\\.retry-)[a-z0-9][a-z0-9._-]{0,31}$"
+              }
+            }
+          },
+          "topics": {
+            "items": {
+              "required": ["id", "recommendations"],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32,
+                  "pattern": "^(?!sys\\.)(?!sem\\.)(?!cmp\\.)(?!.*\\.part-)(?!.*\\.retry-)[a-z0-9][a-z0-9._-]{0,31}$"
+                },
+                "recommendations": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {"$ref": "#/$defs/identityItem"}
+                },
+                "actions": {"type": "array", "items": {"$ref": "#/$defs/identityItem"}},
+                "metrics": {"type": "array", "items": {"$ref": "#/$defs/identityItem"}},
+                "risks": {"type": "array", "items": {"$ref": "#/$defs/identityItem"}},
+                "owners": {"type": "array", "items": {"$ref": "#/$defs/identityItem"}},
+                "decisions": {"type": "array", "items": {"$ref": "#/$defs/identityItem"}}
+              }
+            }
+          },
+          "closing": {
+            "properties": {"next_steps": {"type": "array", "maxItems": 0}}
+          },
+          "source_trace": {
+            "items": {
+              "required": ["id"],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32,
+                  "pattern": "^(?!sys\\.)(?!sem\\.)(?!cmp\\.)(?!.*\\.part-)(?!.*\\.retry-)[a-z0-9][a-z0-9._-]{0,31}$"
+                }
+              }
+            }
+          },
+          "requested_detail_pages": {
+            "items": {
+              "required": ["id", "type", "topic_ref", "source_ref"],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32,
+                  "pattern": "^(?!sys\\.)(?!sem\\.)(?!cmp\\.)(?!.*\\.part-)(?!.*\\.retry-)[a-z0-9][a-z0-9._-]{0,31}$"
+                }
+              },
+              "not": {"required": ["topic"]}
+            }
+          }
+        }
+      }
+    }
+  ],
   "additionalProperties": false
 }

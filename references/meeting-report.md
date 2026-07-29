@@ -34,6 +34,8 @@ source_trace: []
 不得补造缺失建议、行动、指标、风险、责任人、决策或共识。历史 `transform: condense` 会规范化为 `summarize` 并保留 `legacy_transform: condense`。可参考 `examples/midyear-group-report.yaml`。
 
 ```bash
-python3 scripts/generate.py --scenario meeting-report --input meeting.yaml --output meeting.html --report meeting.validation.json
+python3 scripts/generate.py --scenario meeting-report --input meeting.yaml --output meeting.html
 python3 scripts/browser_qa.py meeting.html --report meeting.browser.json --work-dir meeting-screenshots
 ```
+
+生产命令不接受 `--report`；正式 generate/browser/final 报告从已安装的 content-addressed evidence 读取。只有 `--relaxed --no-evidence` 诊断路径可用 `--report` 写开发报告。

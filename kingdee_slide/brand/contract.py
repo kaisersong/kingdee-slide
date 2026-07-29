@@ -1,9 +1,16 @@
 from __future__ import annotations
 
+import hashlib
+import json
+import math
+import os
+import stat
 from dataclasses import dataclass
+from pathlib import Path
 from types import MappingProxyType
-from typing import Mapping
+from typing import Any, Mapping
 
+from kingdee_slide.canonical_json import canonical_json_bytes
 from kingdee_slide.errors import ContractError
 
 
@@ -23,6 +30,64 @@ class BrandContract:
     assets: Mapping[str, str]
     classification_labels: Mapping[str, str]
     legal_notice: Mapping[str, str]
+
+
+@dataclass(frozen=True)
+class EditorPolicyInput:
+    version: int
+    brand_profile: str
+    brand_contract: Mapping[str, object]
+    normative_page_rules: Mapping[str, object]
+    media_rules: Mapping[str, object]
+    brand_asset_manifest: Mapping[str, object]
+
+    def __post_init__(self) -> None:
+        if type(self.version) is not int or self.version != 1:
+            raise ContractError("editor policy input version must equal 1")
+        if (
+            type(self.brand_profile) is not str
+            or self.brand_profile not in BRAND_PROFILES
+        ):
+            raise ContractError(
+                "editor policy input brand_profile must equal a registered profile"
+            )
+        expected_sources = {
+            "brand_contract": (
+                f"kingdee-brand-contract-v1:{self.brand_profile}"
+            ),
+            "normative_page_rules": "kingdee-normative-page-rules-v1",
+            "media_rules": "kingdee-media-rules-v1",
+            "brand_asset_manifest": (
+                f"kingdee-brand-assets-v1:{self.brand_profile}"
+            ),
+        }
+        expected_values = {
+            "brand_contract": _brand_value(BRAND_PROFILES[self.brand_profile]),
+            "normative_page_rules": _PAGE_RULES,
+            "media_rules": _media_value(),
+            "brand_asset_manifest": _asset_value(self.brand_profile),
+        }
+        for field_name, source_id in expected_sources.items():
+            object.__setattr__(
+                self,
+                field_name,
+                _validated_owner(
+                    getattr(self, field_name),
+                    field_name=field_name,
+                    expected_source_id=source_id,
+                    expected_value=expected_values[field_name],
+                ),
+            )
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "version": self.version,
+            "brand_profile": self.brand_profile,
+            "brand_contract": _thaw(self.brand_contract),
+            "normative_page_rules": _thaw(self.normative_page_rules),
+            "media_rules": _thaw(self.media_rules),
+            "brand_asset_manifest": _thaw(self.brand_asset_manifest),
+        }
 
 
 _FONT_STACK = (
@@ -309,6 +374,406 @@ BRAND_PROFILES: Mapping[str, BrandContract] = MappingProxyType(
 )
 
 
+_PAGE_RULES = {
+    "version": 1,
+    "roles": ["cover", "agenda", "section", "content", "closing", "legal"],
+    "coverFields": {
+        "title": "constrained",
+        "subtitle": "constrained",
+        "speaker": "constrained",
+        "department": "constrained",
+        "meeting_group": "constrained",
+        "edition": "constrained",
+        "date_location": "constrained",
+        "classification": "locked",
+    },
+    "scenarioCoverFields": {
+        "standard": {"year": "absent"},
+        "meeting-report": {"year": "constrained"},
+    },
+    "closingRules": {
+        "standard": {
+            "mode": "template-only",
+            "title": "谢谢",
+            "subtitle": "",
+            "notes": "",
+            "sourceRefs": [],
+            "background": "locked",
+            "wordmark": "locked",
+            "footer": "locked",
+            "legal": "locked",
+        },
+        "meeting-report": {
+            "mode": "constrained-copy",
+            "title": "constrained",
+            "subtitle": "constrained",
+            "notes": "locked",
+            "sourceRefs": "locked",
+            "background": "locked",
+            "wordmark": "locked",
+            "footer": "locked",
+            "legal": "locked",
+        },
+    },
+    "classificationRules": {
+        "canonicalField": "classification",
+        "legacyAlias": "confidentiality",
+        "allowedValues": [
+            "01-top-secret",
+            "02-confidential",
+            "03-secret",
+            "04-internal",
+            "public",
+        ],
+        "dualFieldInputs": {
+            "identity-v1": "reject",
+            "identity-absent-equal": "normalize-canonical",
+            "identity-absent-conflict": "reject",
+            "structured-dom": "integrity-error",
+            "legacy-migration-equal": "normalize-canonical",
+            "legacy-migration-conflict": "reject",
+        },
+    },
+    "lockedSurfaces": {
+        "cover": ["background", "logo", "footer", "legal", "classification"],
+        "agenda": ["background", "logo", "footer", "legal"],
+        "section": ["background", "logo", "footer", "legal"],
+        "content": ["background", "logo", "footer", "legal"],
+        "closing": ["background", "logo", "wordmark", "footer", "legal"],
+        "legal": ["background", "logo", "footer", "legal"],
+    },
+}
+_MANIFEST_PATHS = {
+    "base": Path("assets/brand/manifest.json"),
+    "group": Path("assets/brand/group-standard-2024/manifest.json"),
+    "icons": Path("assets/brand/group-standard-2024/icon-manifest.json"),
+}
+
+
+def _utf16_key(value: str) -> bytes:
+    return value.encode("utf-16-be")
+
+
+def _freeze(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return MappingProxyType({str(key): _freeze(item) for key, item in value.items()})
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze(item) for item in value)
+    if value is None or type(value) in {bool, int, float, str}:
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ContractError("editor policy input number must be finite")
+        return value
+    raise ContractError(
+        f"unsupported editor policy input container: {type(value).__name__}"
+    )
+
+
+def _thaw(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {str(key): _thaw(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return [_thaw(item) for item in value]
+    return value
+
+
+def _exact_json_equal(actual: Any, expected: Any) -> bool:
+    if type(actual) is not type(expected):
+        return False
+    if isinstance(expected, dict):
+        return (
+            actual.keys() == expected.keys()
+            and all(
+                _exact_json_equal(actual[key], expected[key])
+                for key in expected
+            )
+        )
+    if isinstance(expected, list):
+        return len(actual) == len(expected) and all(
+            _exact_json_equal(actual_item, expected_item)
+            for actual_item, expected_item in zip(actual, expected)
+        )
+    return actual == expected
+
+
+def _digest(value: Mapping[str, Any]) -> str:
+    return "sha256:" + hashlib.sha256(canonical_json_bytes(value)).hexdigest()
+
+
+def _owner(source_id: str, value: Mapping[str, Any]) -> Mapping[str, object]:
+    return _freeze(
+        {
+            "source": {"id": source_id, "digest": _digest(value)},
+            "value": value,
+        }
+    )
+
+
+def _validated_owner(
+    owner: object,
+    *,
+    field_name: str,
+    expected_source_id: str,
+    expected_value: Mapping[str, Any],
+) -> Mapping[str, object]:
+    if not isinstance(owner, Mapping) or set(owner) != {"source", "value"}:
+        raise ContractError(
+            f"{field_name} owner must contain exact source and value fields"
+        )
+    source = owner["source"]
+    value = owner["value"]
+    if not isinstance(source, Mapping) or set(source) != {"id", "digest"}:
+        raise ContractError(
+            f"{field_name} source must contain exact id and digest fields"
+        )
+    if source["id"] != expected_source_id:
+        raise ContractError(f"{field_name} source id is not authoritative")
+    if not isinstance(value, Mapping):
+        raise ContractError(f"{field_name} owner value must be an object")
+    if not _exact_json_equal(_thaw(value), _thaw(expected_value)):
+        raise ContractError(f"{field_name} owner value is not authoritative")
+    if source["digest"] != _digest(_thaw(value)):
+        raise ContractError(f"{field_name} source digest does not match owner value")
+    return _freeze(owner)
+
+
+def _require_string_tuple(value: object, path: str) -> None:
+    if type(value) is not tuple or any(type(item) is not str for item in value):
+        raise ContractError(f"brand contract {path} must be a string tuple")
+
+
+def _require_string_frozenset(value: object, path: str) -> None:
+    if type(value) is not frozenset or any(
+        type(item) is not str for item in value
+    ):
+        raise ContractError(f"brand contract {path} must be a string frozenset")
+
+
+def _require_mapping_values(
+    value: object,
+    path: str,
+    *,
+    value_type: type,
+) -> None:
+    if not isinstance(value, Mapping) or any(
+        type(key) is not str or type(item) is not value_type
+        for key, item in value.items()
+    ):
+        raise ContractError(
+            f"brand contract {path} must map strings to exact "
+            f"{value_type.__name__} values"
+        )
+
+
+def _validate_brand_types(brand: BrandContract) -> None:
+    if type(brand.id) is not str or not brand.id:
+        raise ContractError("brand contract id must be non-empty text")
+    _require_string_tuple(brand.font_stack, "font_stack")
+    _require_mapping_values(brand.colors, "colors", value_type=str)
+    _require_mapping_values(brand.type_scale, "type_scale", value_type=int)
+    if not isinstance(brand.allowed_components, Mapping) or any(
+        type(role) is not str
+        for role in brand.allowed_components
+    ):
+        raise ContractError(
+            "brand contract allowed_components must be a string-keyed mapping"
+        )
+    for role, values in brand.allowed_components.items():
+        _require_string_frozenset(values, f"allowed_components.{role}")
+    _require_string_frozenset(
+        brand.cover_identity_fields,
+        "cover_identity_fields",
+    )
+    if not isinstance(brand.gradients, Mapping) or any(
+        type(name) is not str or type(stops) is not tuple
+        for name, stops in brand.gradients.items()
+    ):
+        raise ContractError(
+            "brand contract gradients must map strings to exact tuples"
+        )
+    for name, stops in brand.gradients.items():
+        for stop in stops:
+            if (
+                type(stop) is not tuple
+                or len(stop) != 2
+                or type(stop[0]) not in {int, float}
+                or not math.isfinite(stop[0])
+                or type(stop[1]) is not str
+            ):
+                raise ContractError(
+                    f"brand contract gradients.{name} has an invalid stop"
+                )
+    for field_name in (
+        "color_sources",
+        "role_surfaces",
+        "assets",
+        "classification_labels",
+        "legal_notice",
+    ):
+        _require_mapping_values(
+            getattr(brand, field_name),
+            field_name,
+            value_type=str,
+        )
+    for field_name in ("type_roles", "geometry"):
+        _require_mapping_values(
+            getattr(brand, field_name),
+            field_name,
+            value_type=int,
+        )
+
+
+def _brand_value(brand: BrandContract) -> dict[str, Any]:
+    fields = set(BrandContract.__dataclass_fields__)
+    expected = {
+        "id",
+        "font_stack",
+        "colors",
+        "type_scale",
+        "allowed_components",
+        "cover_identity_fields",
+        "gradients",
+        "color_sources",
+        "type_roles",
+        "geometry",
+        "role_surfaces",
+        "assets",
+        "classification_labels",
+        "legal_notice",
+    }
+    if fields != expected:
+        raise ContractError("BrandContract fields drifted from editor policy wire")
+    _validate_brand_types(brand)
+    return {
+        "id": brand.id,
+        "fontStack": list(brand.font_stack),
+        "colors": dict(brand.colors),
+        "typeScale": dict(brand.type_scale),
+        "allowedComponents": {
+            role: sorted(values, key=_utf16_key)
+            for role, values in brand.allowed_components.items()
+        },
+        "coverIdentityFields": sorted(
+            brand.cover_identity_fields,
+            key=_utf16_key,
+        ),
+        "gradients": {
+            name: [[position, color] for position, color in stops]
+            for name, stops in brand.gradients.items()
+        },
+        "colorSources": dict(brand.color_sources),
+        "typeRoles": dict(brand.type_roles),
+        "geometry": dict(brand.geometry),
+        "roleSurfaces": dict(brand.role_surfaces),
+        "assets": dict(brand.assets),
+        "classificationLabels": dict(brand.classification_labels),
+        "legalNotice": dict(brand.legal_notice),
+    }
+
+
+def _media_value() -> dict[str, Any]:
+    from kingdee_slide import media
+
+    value = {
+        "version": 1,
+        "schemaVersion": media.MEDIA_SCHEMA_VERSION,
+        "sizeLimits": {
+            "inlineImageMaxBytes": media.INLINE_IMAGE_MAX_BYTES,
+            "inlineCaptionMaxBytes": media.INLINE_CAPTION_MAX_BYTES,
+            "maxDecodedImageDataBytes": media.MAX_DECODED_IMAGE_DATA_BYTES,
+        },
+        "imageTypes": {
+            extension: {"mime": values[0], "format": values[1]}
+            for extension, values in media.IMAGE_TYPES.items()
+        },
+        "mimeExtensions": dict(media.MIME_EXTENSIONS),
+        "videoTypes": dict(media.VIDEO_TYPES),
+        "roleDirectories": dict(media.ROLE_DIRECTORIES),
+    }
+    return value
+
+
+def _reject_symlink_segments(path: Path) -> None:
+    current = Path(path.anchor)
+    for part in path.parts[1:]:
+        current /= part
+        try:
+            mode = current.lstat().st_mode
+        except OSError as exc:
+            raise ContractError(f"editor policy resource is unavailable: {current}") from exc
+        if stat.S_ISLNK(mode):
+            raise ContractError(f"editor policy resource symlink is forbidden: {current}")
+
+
+def _distribution_root() -> Path:
+    anchor = Path(os.path.abspath(__file__))
+    if not anchor.is_absolute():
+        raise ContractError("brand contract module anchor must be absolute")
+    _reject_symlink_segments(anchor)
+    if not anchor.is_file():
+        raise ContractError("brand contract module anchor must be a regular file")
+    root = anchor.parents[2]
+    resolved_root = root.resolve(strict=True)
+    return resolved_root
+
+
+def _manifest_path(relative: Path) -> Path:
+    root = _distribution_root()
+    lexical_root = Path(os.path.abspath(__file__)).parents[2]
+    candidate = lexical_root / relative
+    _reject_symlink_segments(candidate)
+    if not candidate.is_file():
+        raise ContractError(f"editor policy manifest must be a regular file: {relative}")
+    resolved = candidate.resolve(strict=True)
+    try:
+        resolved.relative_to(root)
+    except ValueError as exc:
+        raise ContractError("editor policy manifest escapes distribution root") from exc
+    return resolved
+
+
+def _closed_json_object(path: Path) -> dict[str, Any]:
+    payload = path.read_bytes()
+    if payload.startswith(b"\xef\xbb\xbf"):
+        raise ContractError("editor policy manifest UTF-8 BOM is forbidden")
+    try:
+        text = payload.decode("utf-8", errors="strict")
+
+        def pairs(values: list[tuple[str, Any]]) -> dict[str, Any]:
+            result: dict[str, Any] = {}
+            for key, value in values:
+                if key in result:
+                    raise ContractError(
+                        f"editor policy manifest duplicate JSON key: {key}"
+                    )
+                result[key] = value
+            return result
+
+        parsed = json.loads(
+            text,
+            object_pairs_hook=pairs,
+            parse_constant=lambda value: (_ for _ in ()).throw(
+                ContractError(f"editor policy manifest non-finite number: {value}")
+            ),
+        )
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ContractError("editor policy manifest is not strict JSON") from exc
+    if not isinstance(parsed, dict):
+        raise ContractError("editor policy manifest root must be an object")
+    canonical_json_bytes(parsed)
+    return parsed
+
+
+def _asset_value(profile_id: str) -> dict[str, Any]:
+    base = _closed_json_object(_manifest_path(_MANIFEST_PATHS["base"]))
+    if profile_id == KINGDEE_STANDARD_V1.id:
+        return {"base": base, "group": None, "icons": None}
+    return {
+        "base": base,
+        "group": _closed_json_object(_manifest_path(_MANIFEST_PATHS["group"])),
+        "icons": _closed_json_object(_manifest_path(_MANIFEST_PATHS["icons"])),
+    }
+
+
 def resolve_brand(profile_id: str | None) -> BrandContract:
     identifier = str(profile_id or "").strip() or DEFAULT_BRAND.id
     try:
@@ -317,12 +782,52 @@ def resolve_brand(profile_id: str | None) -> BrandContract:
         raise ContractError(f"unknown brand profile: {identifier}") from exc
 
 
+def build_editor_policy_input(profile_id: str) -> EditorPolicyInput:
+    if type(profile_id) is not str or profile_id not in BRAND_PROFILES:
+        raise ContractError("profile_id must equal a registered brand profile")
+    brand = BRAND_PROFILES[profile_id]
+    brand_value = _brand_value(brand)
+    media_value = _media_value()
+    asset_value = _asset_value(brand.id)
+    return EditorPolicyInput(
+        version=1,
+        brand_profile=brand.id,
+        brand_contract=_owner(
+            f"kingdee-brand-contract-v1:{brand.id}",
+            brand_value,
+        ),
+        normative_page_rules=_owner(
+            "kingdee-normative-page-rules-v1",
+            _PAGE_RULES,
+        ),
+        media_rules=_owner("kingdee-media-rules-v1", media_value),
+        brand_asset_manifest=_owner(
+            f"kingdee-brand-assets-v1:{brand.id}",
+            asset_value,
+        ),
+    )
+
+
+def canonical_editor_policy_input_bytes(profile_id: str) -> bytes:
+    return canonical_json_bytes(build_editor_policy_input(profile_id).to_dict())
+
+
+def brand_contract_digest(profile_id: str) -> str:
+    return "sha256:" + hashlib.sha256(
+        canonical_editor_policy_input_bytes(profile_id)
+    ).hexdigest()
+
+
 __all__ = [
     "BRAND_PROFILES",
     "DEFAULT_BRAND",
+    "EditorPolicyInput",
     "GROUP_STANDARD_2024",
     "KINGDEE_BRAND",
     "KINGDEE_STANDARD_V1",
     "BrandContract",
+    "brand_contract_digest",
+    "build_editor_policy_input",
+    "canonical_editor_policy_input_bytes",
     "resolve_brand",
 ]

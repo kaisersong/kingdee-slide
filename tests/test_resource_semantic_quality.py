@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import json
 from pathlib import Path
 from typing import Any
 
@@ -9,7 +10,7 @@ import yaml
 from bs4 import BeautifulSoup
 from playwright.sync_api import sync_playwright
 
-from kingdee_slide.ir import KingdeeDeck, Slide
+from kingdee_slide.ir import Component, KingdeeDeck, Slide
 from kingdee_slide.pipeline import generate_file
 from kingdee_slide.renderer.html import render_deck
 from kingdee_slide.scenarios.standard import STANDARD_SCENARIO
@@ -17,6 +18,8 @@ from kingdee_slide.validation.browser import (
     BrowserQAReport,
     BrowserSlideResult,
     BrowserViewportResult,
+    _STRETCHED_SURFACE_DENSITY_POLICY,
+    run_browser_qa,
 )
 from kingdee_slide.validation.html import validate_html_text
 from kingdee_slide.validation.ir import validate_deck_or_raise
@@ -79,7 +82,7 @@ def _complete_standard_payload() -> dict[str, Any]:
                 ],
             }
         ],
-        "closing": {"title": "谢谢"},
+        "closing": {},
         "legal": False,
         "source_trace": [
             {
@@ -199,6 +202,240 @@ def test_browser_report_serializes_surface_and_semantic_occupancy_together():
         assert payload["surface_to_semantic_ratio"] == pytest.approx(3.4286)
 
 
+def _render_info_card_density_case(
+    tmp_path: Path,
+    *,
+    name: str,
+    items: list[dict[str, str]],
+) -> Path:
+    source = tmp_path / f"{name}.yaml"
+    output = tmp_path / f"{name}.html"
+    payload = _complete_standard_payload()
+    payload["sections"][0]["slides"][0]["components"] = [
+        {
+            "kind": "info-cards",
+            "data": {"items": items},
+            "source_refs": ["trace-body"],
+        }
+    ]
+    source.write_text(
+        yaml.safe_dump(payload, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+    generated = generate_file(
+        "standard",
+        source,
+        output,
+        browser_runner=_passing_browser_runner,
+    )
+    assert generated.ok, generated.report.to_dict()
+    return output
+
+
+def test_browser_qa_warns_for_stretched_high_surface_low_semantic_cards(
+    tmp_path: Path,
+):
+    output = _render_info_card_density_case(
+        tmp_path,
+        name="stretched-card",
+        items=[{"title": "短", "text": "少"}],
+    )
+    output.write_text(
+        output.read_text(encoding="utf-8").replace(
+            "</style>",
+            """
+.info-card {
+  height: 100% !important;
+  min-height: 100% !important;
+}
+</style>
+""",
+            1,
+        ),
+        encoding="utf-8",
+    )
+
+    result = run_browser_qa(output, viewports=[(1280, 720)])
+    content = next(slide for slide in result.slides if slide.role == "content")
+    stretched_issues = [
+        issue
+        for issue in result.report.issues
+        if issue.code == "stretched_surface_density"
+    ]
+
+    assert stretched_issues, {
+        "surface_occupancy": content.occupancy,
+        "semantic_occupancy": content.semantic_occupancy,
+        "surface_to_semantic_ratio": content.surface_to_semantic_ratio,
+        "codes": result.report.codes,
+    }
+    issue = stretched_issues[0]
+    assert result.ok, result.report.to_dict()
+    assert content.occupancy >= 0.85
+    assert content.semantic_occupancy <= 0.04
+    assert content.surface_to_semantic_ratio >= 16
+    assert issue.severity == "warning"
+    assert issue.details == {
+        "state": "normal",
+        "viewport": "1280x720",
+        "surface_occupancy": content.occupancy,
+        "semantic_occupancy": content.semantic_occupancy,
+        "surface_to_semantic_ratio": content.surface_to_semantic_ratio,
+        "policy_version": "stretched-surface-density-v1",
+        "thresholds": {
+            "surface_occupancy_min": 0.85,
+            "semantic_occupancy_max": 0.04,
+            "surface_to_semantic_ratio_min": 16.0,
+        },
+    }
+
+
+def test_browser_qa_does_not_warn_for_semantically_filled_cards(tmp_path: Path):
+    output = _render_info_card_density_case(
+        tmp_path,
+        name="filled-cards",
+        items=[
+            {
+                "title": "统一业务上下文",
+                "text": "把权限、数据与流程放进同一受控运行环境，支持连续任务。",
+            },
+            {
+                "title": "沉淀规模化方法",
+                "text": "复用经过验证的业务模板，并持续记录来源、执行和交付证据。",
+            },
+        ],
+    )
+
+    result = run_browser_qa(output, viewports=[(1280, 720)])
+    content = next(slide for slide in result.slides if slide.role == "content")
+
+    assert result.ok, result.report.to_dict()
+    assert not (
+        content.occupancy >= 0.85
+        and content.semantic_occupancy <= 0.04
+        and content.surface_to_semantic_ratio >= 16
+    ), content.to_dict()
+    assert "stretched_surface_density" not in result.report.codes
+
+
+def test_stretched_surface_density_policy_is_calibrated_by_versioned_browser_corpus(
+    tmp_path: Path,
+):
+    fixture_path = (
+        Path(__file__).parent
+        / "fixtures/density-calibration/stretched-surface-density-v1/corpus.json"
+    )
+    corpus = json.loads(fixture_path.read_text(encoding="utf-8"))
+    cases = corpus["cases"]
+    deck = KingdeeDeck(
+        deck_id="stretched-surface-density-v1",
+        scenario="standard",
+        metadata={
+            "title": "拉伸表面密度校准",
+            "classification": "04-internal",
+        },
+        slides=(
+            Slide(
+                id="density-cover",
+                role="cover",
+                title="拉伸表面密度校准",
+            ),
+            *(
+                Slide(
+                    id=case["slide_id"],
+                    role="content",
+                    title=case["title"],
+                    components=(
+                        Component(
+                            kind=case["component"]["kind"],
+                            data=case["component"]["data"],
+                        ),
+                    ),
+                )
+                for case in cases
+            ),
+            Slide(id="density-closing", role="closing", title="谢谢"),
+        ),
+    )
+    output = tmp_path / "density-corpus.html"
+    output.write_text(
+        render_deck(
+            validate_deck_or_raise(
+                deck,
+                scenario=STANDARD_SCENARIO,
+            )
+        ),
+        encoding="utf-8",
+    )
+
+    result = run_browser_qa(output, viewports=[(1280, 720)])
+    slides = {slide.slide_id: slide for slide in result.slides}
+    warnings = {
+        issue.slide_id: issue
+        for issue in result.report.issues
+        if issue.code == "stretched_surface_density"
+    }
+    thresholds = corpus["thresholds"]
+
+    assert corpus["version"] == "stretched-surface-density-v1"
+    assert corpus["viewport"] == "1280x720"
+    assert {
+        case["component"]["kind"]
+        for case in cases
+    } == {
+        "statement",
+        "quote",
+        "image",
+        "metrics",
+        "process",
+        "info-cards",
+        "bullet-list",
+    }
+    candidate_mismatches = {}
+    warning_mismatches = {}
+    for case in cases:
+        slide = slides[case["slide_id"]]
+        numeric_candidate = (
+            slide.occupancy >= thresholds["surface_occupancy_min"]
+            and slide.semantic_occupancy
+            <= thresholds["semantic_occupancy_max"]
+            and slide.surface_to_semantic_ratio
+            >= thresholds["surface_to_semantic_ratio_min"]
+        )
+        if numeric_candidate is not case["expected_numeric_candidate"]:
+            candidate_mismatches[case["slide_id"]] = {
+                "expected": case["expected_numeric_candidate"],
+                "surface_occupancy": slide.occupancy,
+                "semantic_occupancy": slide.semantic_occupancy,
+                "surface_to_semantic_ratio": slide.surface_to_semantic_ratio,
+            }
+        warned = case["slide_id"] in warnings
+        if warned is not case["expected_warning"]:
+            warning_mismatches[case["slide_id"]] = {
+                "expected": case["expected_warning"],
+                "actual": warned,
+            }
+        if case["expected_warning"]:
+            issue = warnings.get(case["slide_id"])
+            if issue is None:
+                continue
+            assert issue.severity == "warning"
+            assert issue.details["policy_version"] == corpus["version"]
+            assert issue.details["thresholds"] == thresholds
+            assert issue.details["state"] == "normal"
+            assert issue.details["viewport"] == corpus["viewport"]
+    assert not candidate_mismatches, candidate_mismatches
+    assert not warning_mismatches, warning_mismatches
+    assert result.ok, result.report.to_dict()
+    assert set(_STRETCHED_SURFACE_DENSITY_POLICY["component_roles"]) == set(
+        corpus["applicable_roles"]
+    )
+    assert {
+        key: _STRETCHED_SURFACE_DENSITY_POLICY[key]
+        for key in thresholds
+    } == thresholds
+
+
 @pytest.mark.parametrize("strict", [False, True], ids=["relaxed", "strict"])
 def test_duplicate_standard_cover_identity_renders_once_and_warns(
     tmp_path: Path,
@@ -242,7 +479,7 @@ def test_duplicate_standard_cover_identity_renders_once_and_warns(
     ] == ["金蝶云之家"]
 
 
-def test_saved_html_marks_source_status_as_edited_unvalidated(tmp_path: Path):
+def test_saved_html_downgrades_state_and_removes_formal_deck_hash(tmp_path: Path):
     source = tmp_path / "editable.html"
     source.write_text(_render_minimal_editable_deck(), encoding="utf-8")
 
@@ -263,4 +500,6 @@ def test_saved_html_marks_source_status_as_edited_unvalidated(tmp_path: Path):
         browser.close()
 
     saved_body = BeautifulSoup(saved_html, "html.parser").body
-    assert saved_body["data-source-trace-status"] == "edited-unvalidated"
+    assert saved_body["data-editor-state"] == "validation-required"
+    assert saved_body["data-source-trace-status"] == "unverified"
+    assert not saved_body.has_attr("data-deck-sha256")

@@ -1,0 +1,417 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kingdee.example/contracts/editor-doc-v1.schema.json",
+  "title": "Kingdee Slide EditorDoc v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "schemaVersion",
+    "documentId",
+    "revision",
+    "documentHash",
+    "staticSnapshotHash",
+    "integrityHash",
+    "runtimeVersion",
+    "policyVersion",
+    "brandContractDigest",
+    "brandProfile",
+    "scenario",
+    "metadata",
+    "policyRef",
+    "provenance",
+    "fragmentPartitions",
+    "sources",
+    "slides",
+    "assets",
+    "extensions"
+  ],
+  "properties": {
+    "format": {"const": "kingdee-slide"},
+    "schemaVersion": {"const": 1},
+    "documentId": {"$ref": "#/$defs/stableId"},
+    "revision": {"type": "integer", "minimum": 0},
+    "documentHash": {"$ref": "#/$defs/hash"},
+    "staticSnapshotHash": {"$ref": "#/$defs/hash"},
+    "integrityHash": {"$ref": "#/$defs/hash"},
+    "runtimeVersion": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][a-zA-Z0-9.-]+)?$"
+    },
+    "policyVersion": {"type": "integer", "minimum": 1},
+    "brandContractDigest": {"$ref": "#/$defs/hash"},
+    "brandProfile": {"$ref": "#/$defs/stableId"},
+    "scenario": {"enum": ["standard", "meeting-report"]},
+    "metadata": {"$ref": "#/$defs/metadata"},
+    "policyRef": {"$ref": "#/$defs/policyRef"},
+    "provenance": {"$ref": "#/$defs/provenance"},
+    "fragmentPartitions": {"$ref": "#/$defs/fragmentPartitions"},
+    "sources": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/source"}
+    },
+    "slides": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/slide"}
+    },
+    "assets": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/asset"}
+    },
+    "extensions": {"type": "object"}
+  },
+  "$defs": {
+    "hash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "stableId": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "binding": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+    },
+    "nullableString": {
+      "type": ["string", "null"]
+    },
+    "policyRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "digest"],
+      "properties": {
+        "id": {"$ref": "#/$defs/stableId"},
+        "digest": {"$ref": "#/$defs/hash"}
+      }
+    },
+    "fragmentMapping": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ordinal",
+        "slideId",
+        "semanticKey",
+        "componentId",
+        "memberIds"
+      ],
+      "properties": {
+        "ordinal": {"type": "integer", "minimum": 1},
+        "slideId": {"$ref": "#/$defs/stableId"},
+        "semanticKey": {"$ref": "#/$defs/stableId"},
+        "componentId": {
+          "anyOf": [{"type": "null"}, {"$ref": "#/$defs/stableId"}]
+        },
+        "memberIds": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/stableId"}
+        }
+      }
+    },
+    "fragmentFamily": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stage",
+        "familyKind",
+        "baseSlideId",
+        "baseComponentId",
+        "operations",
+        "roundNumber",
+        "parentSignatureDigest",
+        "inputMemberIds",
+        "partitions",
+        "fragments",
+        "signatureDigest"
+      ],
+      "properties": {
+        "stage": {"enum": ["source-density", "layout-retry"]},
+        "familyKind": {"enum": ["multi-component", "single-collection"]},
+        "baseSlideId": {"$ref": "#/$defs/stableId"},
+        "baseComponentId": {
+          "anyOf": [{"type": "null"}, {"$ref": "#/$defs/stableId"}]
+        },
+        "operations": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": {
+            "enum": [
+              "density-slide",
+              "density-component",
+              "retry-slide",
+              "retry-component"
+            ]
+          }
+        },
+        "roundNumber": {
+          "anyOf": [
+            {"type": "null"},
+            {"type": "integer", "minimum": 1, "maximum": 3}
+          ]
+        },
+        "parentSignatureDigest": {
+          "anyOf": [{"type": "null"}, {"$ref": "#/$defs/hash"}]
+        },
+        "inputMemberIds": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/stableId"}
+        },
+        "partitions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {"$ref": "#/$defs/stableId"}
+          }
+        },
+        "fragments": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/fragmentMapping"}
+        },
+        "signatureDigest": {"$ref": "#/$defs/hash"}
+      }
+    },
+    "fragmentPartitions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "policyRef", "families"],
+      "properties": {
+        "version": {"const": 1},
+        "policyRef": {"$ref": "#/$defs/policyRef"},
+        "families": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/fragmentFamily"}
+        }
+      }
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "classification", "_classification_source"],
+      "properties": {
+        "title": {"type": "string"},
+        "subtitle": {"$ref": "#/$defs/nullableString"},
+        "speaker": {"$ref": "#/$defs/nullableString"},
+        "department": {"$ref": "#/$defs/nullableString"},
+        "meeting_group": {"$ref": "#/$defs/nullableString"},
+        "edition": {"$ref": "#/$defs/nullableString"},
+        "date_location": {"$ref": "#/$defs/nullableString"},
+        "year": {
+          "type": ["integer", "null"],
+          "minimum": 1900,
+          "maximum": 2099
+        },
+        "classification": {
+          "enum": [
+            "01-top-secret",
+            "02-confidential",
+            "03-secret",
+            "04-internal",
+            "public"
+          ]
+        },
+        "_classification_source": {
+          "enum": ["explicit", "legacy", "default"]
+        }
+      }
+    },
+    "changedBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["binding", "beforeHash", "afterHash"],
+      "properties": {
+        "binding": {"$ref": "#/$defs/binding"},
+        "beforeHash": {"$ref": "#/$defs/hash"},
+        "afterHash": {"$ref": "#/$defs/hash"}
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "browserCheck",
+        "generatedAt",
+        "generatedBy",
+        "lastVerifiedAt",
+        "lastVerifiedDocumentHash",
+        "lastVerifiedArtifactHash",
+        "editedAt",
+        "editCount",
+        "changedBindings"
+      ],
+      "properties": {
+        "state": {
+          "enum": [
+            "verified",
+            "validation-required",
+            "verified-after-edit",
+            "integrity-error"
+          ]
+        },
+        "browserCheck": {
+          "enum": ["pass", "warning", "error", null]
+        },
+        "generatedAt": {"$ref": "#/$defs/nullableString"},
+        "generatedBy": {"$ref": "#/$defs/nullableString"},
+        "lastVerifiedAt": {"$ref": "#/$defs/nullableString"},
+        "lastVerifiedDocumentHash": {
+          "anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]
+        },
+        "lastVerifiedArtifactHash": {
+          "anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]
+        },
+        "editedAt": {"$ref": "#/$defs/nullableString"},
+        "editCount": {"type": "integer", "minimum": 0},
+        "changedBindings": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/changedBinding"}
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "fieldPath",
+        "sourceExcerpt",
+        "transform",
+        "legacyTransform",
+        "verified",
+        "qualifiers",
+        "missing"
+      ],
+      "properties": {
+        "id": {"$ref": "#/$defs/stableId"},
+        "fieldPath": {"type": "string"},
+        "sourceExcerpt": {"type": "string"},
+        "transform": {"enum": ["copy", "dedupe", "merge", "summarize"]},
+        "legacyTransform": {"$ref": "#/$defs/nullableString"},
+        "verified": {"type": "boolean"},
+        "qualifiers": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "missing": {"type": "boolean"}
+      }
+    },
+    "boundText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "binding", "policyRef"],
+      "properties": {
+        "value": {"type": "string"},
+        "binding": {"$ref": "#/$defs/binding"},
+        "policyRef": {"$ref": "#/$defs/stableId"}
+      }
+    },
+    "component": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "type", "binding", "policyRef", "data", "sourceRefs"],
+      "properties": {
+        "id": {"$ref": "#/$defs/stableId"},
+        "type": {
+          "enum": [
+            "statement",
+            "bullet-list",
+            "info-cards",
+            "metrics",
+            "bar-chart",
+            "donut-chart",
+            "comparison",
+            "process",
+            "timeline",
+            "matrix",
+            "quote",
+            "image",
+            "video",
+            "icon-grid",
+            "icon-feature-list"
+          ]
+        },
+        "binding": {"$ref": "#/$defs/binding"},
+        "policyRef": {"$ref": "#/$defs/stableId"},
+        "data": {"type": "object"},
+        "sourceRefs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/stableId"}
+        }
+      }
+    },
+    "slide": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "semanticKey",
+        "role",
+        "layout",
+        "title",
+        "subtitle",
+        "components",
+        "notes",
+        "sourceRefs"
+      ],
+      "properties": {
+        "id": {"$ref": "#/$defs/stableId"},
+        "semanticKey": {"$ref": "#/$defs/stableId"},
+        "role": {
+          "enum": ["cover", "agenda", "section", "content", "closing", "legal"]
+        },
+        "layout": {"$ref": "#/$defs/stableId"},
+        "title": {"$ref": "#/$defs/boundText"},
+        "subtitle": {
+          "anyOf": [{"type": "null"}, {"$ref": "#/$defs/boundText"}]
+        },
+        "components": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/component"}
+        },
+        "notes": {"type": "string"},
+        "sourceRefs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "#/$defs/stableId"}
+        }
+      }
+    },
+    "asset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "url",
+        "contentHash",
+        "sizeBytes",
+        "bundleId",
+        "manifestRef",
+        "sidecar"
+      ],
+      "properties": {
+        "id": {"$ref": "#/$defs/stableId"},
+        "kind": {"enum": ["image", "video", "audio", "poster", "captions"]},
+        "url": {"type": "string", "minLength": 1},
+        "contentHash": {"$ref": "#/$defs/hash"},
+        "sizeBytes": {"type": "integer", "minimum": 0},
+        "bundleId": {
+          "anyOf": [{"type": "null"}, {"$ref": "#/$defs/stableId"}]
+        },
+        "manifestRef": {"$ref": "#/$defs/nullableString"},
+        "sidecar": {"type": "boolean"}
+      }
+    }
+  }
+}

@@ -87,6 +87,159 @@ def canonical_bundle_id(core: Mapping[str, Any]) -> str:
     return "b-" + hashlib.sha256(canonical_manifest_bytes(core)).hexdigest()[:12]
 
 
+def validate_canonical_media_manifest(
+    value: Mapping[str, Any],
+    *,
+    sidecar_name: str | None = None,
+) -> dict[str, Any]:
+    root_fields = {
+        "schema_version",
+        "deck_file",
+        "inline_image_max_bytes",
+        "assets",
+        "bundle_id",
+    }
+    entry_fields = {
+        "role",
+        "path",
+        "mime_type",
+        "byte_size",
+        "sha256",
+        "source_name",
+    }
+    if not isinstance(value, Mapping) or set(value) != root_fields:
+        raise ContractError("sidecar media manifest must be closed")
+    deck_file = value["deck_file"]
+    if (
+        type(value["schema_version"]) is not str
+        or value["schema_version"] != MEDIA_SCHEMA_VERSION
+        or type(value["inline_image_max_bytes"]) is not int
+        or value["inline_image_max_bytes"] != INLINE_IMAGE_MAX_BYTES
+        or type(deck_file) is not str
+        or not deck_file
+        or PurePosixPath(deck_file).name != deck_file
+        or "\\" in deck_file
+        or "\x00" in deck_file
+        or _nfc(deck_file) != deck_file
+        or type(value["bundle_id"]) is not str
+        or not BUNDLE_RE.fullmatch(value["bundle_id"])
+        or not isinstance(value["assets"], list)
+    ):
+        raise ContractError("sidecar media manifest root is invalid")
+    expected_sidecar = f"{PurePosixPath(deck_file).stem}.assets"
+    if sidecar_name is not None and sidecar_name != expected_sidecar:
+        raise ContractError("sidecar media manifest deck_file mismatch")
+
+    seen_paths: set[str] = set()
+    seen_role_hashes: set[tuple[str, str]] = set()
+    for raw_entry in value["assets"]:
+        if not isinstance(raw_entry, Mapping) or set(raw_entry) != entry_fields:
+            raise ContractError("sidecar media manifest entry must be closed")
+        role = raw_entry["role"]
+        relative_path = raw_entry["path"]
+        if type(role) is not str or role not in ROLE_DIRECTORIES:
+            raise ContractError("sidecar media manifest role is invalid")
+        if type(relative_path) is not str or not relative_path:
+            raise ContractError("sidecar media manifest path is invalid")
+        relative = PurePosixPath(relative_path)
+        if (
+            relative.is_absolute()
+            or ".." in relative.parts
+            or "." in relative.parts
+            or len(relative.parts) != 2
+            or relative.parts[0] != ROLE_DIRECTORIES[role]
+            or relative.as_posix() != relative_path
+        ):
+            raise ContractError("sidecar media manifest path is not canonical")
+        digest = raw_entry["sha256"]
+        if type(digest) is not str or not DIGEST_RE.fullmatch(digest):
+            raise ContractError("sidecar media manifest digest is invalid")
+        if relative.stem != digest:
+            raise ContractError(
+                "sidecar media manifest filename does not match digest"
+            )
+        extension = relative.suffix
+        if extension != extension.lower():
+            raise ContractError(
+                "sidecar media manifest extension is not canonical"
+            )
+        expected_mime = (
+            IMAGE_TYPES.get(extension, ("", ""))[0]
+            if role in {"image", "poster"}
+            else VIDEO_TYPES.get(extension, "")
+        )
+        source_name = raw_entry["source_name"]
+        if (
+            type(raw_entry["mime_type"]) is not str
+            or not expected_mime
+            or raw_entry["mime_type"] != expected_mime
+            or type(raw_entry["byte_size"]) is not int
+            or raw_entry["byte_size"] < 0
+            or type(source_name) is not str
+            or not source_name
+            or PurePosixPath(source_name).name != source_name
+            or "/" in source_name
+            or "\\" in source_name
+            or "\x00" in source_name
+            or _nfc(source_name) != source_name
+        ):
+            raise ContractError("sidecar media manifest metadata is invalid")
+        if relative_path in seen_paths or (role, digest) in seen_role_hashes:
+            raise ContractError("duplicate sidecar media manifest identity")
+        seen_paths.add(relative_path)
+        seen_role_hashes.add((role, digest))
+
+    core = {
+        key: value[key]
+        for key in (
+            "schema_version",
+            "deck_file",
+            "inline_image_max_bytes",
+            "assets",
+        )
+    }
+    if canonical_bundle_id(core) != value["bundle_id"]:
+        raise ContractError("sidecar media manifest bundle id is not canonical")
+    return dict(value)
+
+
+def load_canonical_media_manifest(
+    path: Path,
+    *,
+    sidecar_name: str | None = None,
+) -> dict[str, Any]:
+    def object_pairs(
+        pairs: list[tuple[str, Any]],
+    ) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, item in pairs:
+            if key in result:
+                raise ContractError(
+                    f"duplicate sidecar media manifest JSON key: {key}"
+                )
+            result[key] = item
+        return result
+
+    try:
+        decoded = json.loads(
+            path.read_text(encoding="utf-8"),
+            object_pairs_hook=object_pairs,
+            parse_constant=lambda value: (_ for _ in ()).throw(
+                ContractError(
+                    f"invalid sidecar media manifest JSON constant: {value}"
+                )
+            ),
+        )
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+        raise ContractError("sidecar media manifest is invalid") from exc
+    if not isinstance(decoded, Mapping):
+        raise ContractError("sidecar media manifest must be an object")
+    return validate_canonical_media_manifest(
+        decoded,
+        sidecar_name=sidecar_name,
+    )
+
+
 def _hash_file(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:

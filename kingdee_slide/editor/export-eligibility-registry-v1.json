@@ -1,0 +1,55 @@
+{
+  "registryVersion": 1,
+  "snapshotContractDigest": "sha256:b04941b309186697bb0c1861fd16ad2b6ee4553acd5b203d037247a7d797a565",
+  "authorities": [
+    {
+      "schemaVersion": 1,
+      "policyVersion": 1,
+      "runtimeVersion": "1.0.0",
+      "brandProfile": "kingdee-standard-v1",
+      "scenario": "standard",
+      "brandContractDigest": "sha256:165cb92af07a5cb6707e26421f6c3181f57561edbb96549467bb146e62d79fb3",
+      "policyRef": {
+        "id": "kingdee-editor-policy-v1",
+        "digest": "sha256:339d1cb985a16920cee08f3ad2afc360612ae89caaa53d59920aa2efee8a7776"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "policyVersion": 1,
+      "runtimeVersion": "1.0.0",
+      "brandProfile": "kingdee-standard-v1",
+      "scenario": "meeting-report",
+      "brandContractDigest": "sha256:165cb92af07a5cb6707e26421f6c3181f57561edbb96549467bb146e62d79fb3",
+      "policyRef": {
+        "id": "kingdee-editor-policy-v1",
+        "digest": "sha256:2899ed4419f4a8aa2fadbb118744a0d8bceeded9f3f6474f46891ba61419aecd"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "policyVersion": 1,
+      "runtimeVersion": "1.0.0",
+      "brandProfile": "group-standard-2024",
+      "scenario": "standard",
+      "brandContractDigest": "sha256:c5a8a6d9af91a9edebfcfd156ac99cc727fa74e4f0fd4a0fa57ea1fa334469df",
+      "policyRef": {
+        "id": "kingdee-editor-policy-v1",
+        "digest": "sha256:339d1cb985a16920cee08f3ad2afc360612ae89caaa53d59920aa2efee8a7776"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "policyVersion": 1,
+      "runtimeVersion": "1.0.0",
+      "brandProfile": "group-standard-2024",
+      "scenario": "meeting-report",
+      "brandContractDigest": "sha256:c5a8a6d9af91a9edebfcfd156ac99cc727fa74e4f0fd4a0fa57ea1fa334469df",
+      "policyRef": {
+        "id": "kingdee-editor-policy-v1",
+        "digest": "sha256:2899ed4419f4a8aa2fadbb118744a0d8bceeded9f3f6474f46891ba61419aecd"
+      }
+    }
+  ],
+  "registryDigest": "sha256:1673701ea72e295ad25834ac0b718661493abe74850aa5f9c47e356f49a5e62d"
+}

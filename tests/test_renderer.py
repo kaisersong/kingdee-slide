@@ -130,14 +130,14 @@ def test_standard_cover_uses_one_contained_animated_logo():
     assert ".cover, .closing, .section { color: white; background-size: cover;" in css
 
 
-def test_meeting_cover_uses_scenario_composition_and_splits_leading_year():
+def test_meeting_cover_uses_scenario_composition_and_explicit_year():
     deck = sample_deck("meeting-report")
-    title = "2026年金蝶中期经营大会"
+    title = "金蝶中期经营大会"
     slides = (
         Slide(id="slide-01", role="cover", title=title),
         *deck.slides[1:],
     )
-    metadata = {**deck.metadata, "title": title}
+    metadata = {**deck.metadata, "title": title, "year": 2026}
     rendered = render_deck(
         validated(KingdeeDeck(**{**deck.__dict__, "metadata": metadata, "slides": slides}))
     )
@@ -153,15 +153,15 @@ def test_meeting_cover_uses_scenario_composition_and_splits_leading_year():
 
 
 @pytest.mark.parametrize(
-    ("title", "metadata_update", "expected_year", "expected_title"),
+    ("title", "metadata_update", "expected_year"),
     (
-        ("2025年大会", {"year": "2026"}, "", "2025年大会"),
-        ("2026年", {"year": "2026"}, "", "2026年"),
-        ("20260周年大会", {}, "2026", "20260周年大会"),
+        ("2025年大会", {"year": 2026}, "2026"),
+        ("2026年", {"year": 2026}, "2026"),
+        ("20260周年大会", {}, ""),
     ),
 )
-def test_meeting_cover_year_split_uses_conservative_fallbacks(
-    title, metadata_update, expected_year, expected_title
+def test_meeting_cover_year_uses_only_explicit_metadata(
+    title, metadata_update, expected_year
 ):
     deck = sample_deck("meeting-report")
     slides = (Slide(id="slide-01", role="cover", title=title), *deck.slides[1:])
@@ -173,7 +173,7 @@ def test_meeting_cover_year_split_uses_conservative_fallbacks(
     year = cover.select_one('[data-cover-field="year"]')
 
     assert (year.get_text(strip=True) if year else "") == expected_year
-    assert cover.select_one('[data-cover-field="title"]').get_text(strip=True) == expected_title
+    assert cover.select_one('[data-cover-field="title"]').get_text(strip=True) == title
 
 
 def test_meeting_cover_without_year_keeps_the_standard_meeting_title_size():

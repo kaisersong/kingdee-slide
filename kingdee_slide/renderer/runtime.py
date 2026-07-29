@@ -59,14 +59,35 @@ class SlidePresentation {
     this.navDots.querySelectorAll('.nav-ellipsis').forEach((node) => node.remove());
     const visible = new Set();
     const navWidth = Math.min(316, Math.max(0, window.innerWidth - 224));
+    const requiredWidth = (positions) => {
+      const ordered = [...positions].sort((left, right) => left - right);
+      const gaps = ordered.slice(0, -1).filter(
+        (position, orderedIndex) => ordered[orderedIndex + 1] - position > 1
+      ).length;
+      return positions.size * 28 + gaps * 18;
+    };
+    const windowAtRadius = (radius) => {
+      const candidate = new Set([0, dots.length - 1]);
+      for (
+        let position = this.index - radius;
+        position <= this.index + radius;
+        position += 1
+      ) {
+        if (position >= 0 && position < dots.length) candidate.add(position);
+      }
+      return candidate;
+    };
     if (dots.length <= 12 && dots.length * 28 <= navWidth) {
       dots.forEach((_, position) => visible.add(position));
     } else {
-      visible.add(0);
-      visible.add(dots.length - 1);
-      for (let position = this.index - 2; position <= this.index + 2; position += 1) {
-        if (position >= 0 && position < dots.length) visible.add(position);
+      for (let radius = 2; radius >= 0; radius -= 1) {
+        const candidate = windowAtRadius(radius);
+        if (requiredWidth(candidate) <= navWidth) {
+          candidate.forEach((position) => visible.add(position));
+          break;
+        }
       }
+      if (!visible.size) visible.add(this.index);
     }
     dots.forEach((dot, position) => {
       const shown = visible.has(position);
@@ -248,7 +269,9 @@ function saveFile() {
   const clone = document.documentElement.cloneNode(true);
   const clonedBody = clone.querySelector('body');
   clonedBody.classList.remove('editing', 'presenting', 'present-controls-visible');
-  clonedBody.setAttribute('data-source-trace-status', 'edited-unvalidated');
+  clonedBody.dataset.editorState = 'validation-required';
+  clonedBody.dataset.sourceTraceStatus = 'unverified';
+  clonedBody.removeAttribute('data-deck-sha256');
   clonedBody.setAttribute('data-source-trace-coverage', 'partial');
   clonedBody.setAttribute('data-source-fact-assurance', 'unverified');
   clone.querySelector('.deck-stage').style.removeProperty('transform');

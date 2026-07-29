@@ -36,7 +36,7 @@ def _standard_input(**overrides):
                 ],
             }
         ],
-        "closing": {"title": "谢谢"},
+        "closing": {},
         "legal": True,
     }
     raw.update(overrides)
@@ -128,7 +128,7 @@ def test_group_standard_closing_is_template_only_and_keeps_shared_footer():
     assert "内部公开 请勿外传" in footer_text
 
 
-def test_v1_standard_closing_keeps_legacy_title_content():
+def test_v1_standard_closing_is_template_only():
     raw = _standard_input(legal=False)
     raw["metadata"]["brand_profile"] = "kingdee-standard-v1"
     raw["sections"][0]["slides"][0]["layout"] = "wide"
@@ -139,8 +139,8 @@ def test_v1_standard_closing_keeps_legacy_title_content():
     html = render_deck(validate_deck_or_raise(deck, scenario=STANDARD_SCENARIO))
     closing = BeautifulSoup(html, "html.parser").select_one('[data-role="closing"]')
 
-    assert closing.select_one(".closing-content")
-    assert closing.select_one(".closing-title").get_text(strip=True) == "谢谢"
+    assert closing.select_one(".closing-wordmark")
+    assert not closing.select(".closing-content, .closing-title, .closing-subtitle")
 
 
 def test_public_group_html_omits_internal_classification_copy():

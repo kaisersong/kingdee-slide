@@ -1,0 +1,83 @@
+{
+  "contract": "rfc8785-jcs-ieee754-nfc-v1",
+  "vectors": [
+    {
+      "name": "negative-zero",
+      "inputJson": "{\"n\":-0.0}",
+      "canonical": "{\"n\":0}",
+      "sha256": "f3013f933b9fb80ab6d995e7ad9da36f683837ba1d81e950c943d40111eac2f0"
+    },
+    {
+      "name": "integer-float-equivalence",
+      "inputJson": "{\"n\":1.0}",
+      "canonical": "{\"n\":1}",
+      "sha256": "2bfd14f43d17fc7cea24e0917a8879b4b2f880b8baeec1b9d90fbaad655e71bd"
+    },
+    {
+      "name": "small-exponent",
+      "inputJson": "{\"n\":1e-7}",
+      "canonical": "{\"n\":1e-7}",
+      "sha256": "747d6d23b64d1b2d579adb832b44de31c91c875bbef7a8e397f5d183a746b54b"
+    },
+    {
+      "name": "small-fixed-boundary",
+      "inputJson": "{\"n\":1e-6}",
+      "canonical": "{\"n\":0.000001}",
+      "sha256": "28343867a0be00aee19f81aa90cfd6c646878b9303fa15410d16bfd3f8894578"
+    },
+    {
+      "name": "large-fixed-boundary",
+      "inputJson": "{\"n\":1e20}",
+      "canonical": "{\"n\":100000000000000000000}",
+      "sha256": "58d2d5b8dd4228ab5775ce84f996718fa19ed49872271e9649b70cebaca26a09"
+    },
+    {
+      "name": "large-exponent",
+      "inputJson": "{\"n\":1e21}",
+      "canonical": "{\"n\":1e+21}",
+      "sha256": "f1ee2b60ee95a3170fdc07a577e5f3514ced26867443d69da265acadead81007"
+    },
+    {
+      "name": "max-finite",
+      "inputJson": "{\"n\":1.7976931348623157e308}",
+      "canonical": "{\"n\":1.7976931348623157e+308}",
+      "sha256": "9599e0f9672bfa5d654b432fa5f9b7ee04f35c607b3a3ff01ce97b070f8f2648"
+    },
+    {
+      "name": "min-positive",
+      "inputJson": "{\"n\":5e-324}",
+      "canonical": "{\"n\":5e-324}",
+      "sha256": "cf4df7d2834198d284947133d3ec7a66f3d94e8d447cac6a0783324211b36d43"
+    },
+    {
+      "name": "safe-integer-upper-boundary",
+      "inputJson": "{\"n\":9007199254740991}",
+      "canonical": "{\"n\":9007199254740991}",
+      "sha256": "e1da48c6a6089f06ecb4e0a2259e658e3786b2420f52baccdf929ec6460d7b41"
+    },
+    {
+      "name": "safe-integer-lower-boundary",
+      "inputJson": "{\"n\":-9007199254740991}",
+      "canonical": "{\"n\":-9007199254740991}",
+      "sha256": "d49d713821fc149f81ef6ca8054beeba696f5da052f0ab3e2d773808c5a9d625"
+    },
+    {
+      "name": "shortest-round-trip",
+      "inputJson": "{\"n\":333333333.33333329}",
+      "canonical": "{\"n\":333333333.3333333}",
+      "sha256": "8e1aa496328ac7acbd045b34464ae11d72d8b525c355b85099382ffcb499143b"
+    },
+    {
+      "name": "bool-number-distinction",
+      "inputJson": "{\"number\":1,\"bool\":true}",
+      "canonical": "{\"bool\":true,\"number\":1}",
+      "sha256": "aeaf402f93f5f98f6be04fb0527999c9d8905998cb34370918f1f9dc65041af5"
+    },
+    {
+      "name": "utf16-key-order-nfc-and-newline",
+      "inputJson": "{\"\\ue000\":1,\"😀\":2,\"z\":\" x\\r\\ny\\rz \",\"a\":\"é\"}",
+      "canonical": "{\"a\":\"é\",\"z\":\" x\\ny\\nz \",\"😀\":2,\"\":1}",
+      "sha256": "81719b62785962db9550acd210b724ead8fbb17db78b4db5f796f9727c0f383d"
+    }
+  ]
+}

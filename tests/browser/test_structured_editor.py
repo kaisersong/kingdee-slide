@@ -1,0 +1,576 @@
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import yaml
+from bs4 import BeautifulSoup
+from playwright.sync_api import sync_playwright
+
+from kingdee_slide.renderer.html import render_deck
+from kingdee_slide.scenarios.standard import STANDARD_SCENARIO
+from kingdee_slide.scenarios.standard.normalize import normalize_standard
+from kingdee_slide.scenarios.standard.plan import plan_standard
+from kingdee_slide.validation.ir import validate_deck_or_raise
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _structured_html() -> str:
+    raw = yaml.safe_load(
+        (ROOT / "tests/fixtures/standard-identity-v1.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    model = normalize_standard(raw)
+    validated = validate_deck_or_raise(
+        plan_standard(model),
+        scenario=STANDARD_SCENARIO,
+        model=model,
+    )
+    return render_deck(
+        validated,
+        editor_mode="structured",
+        runtime_version="1.0.0",
+    )
+
+
+def _bar_chart_html() -> str:
+    raw = yaml.safe_load(
+        (ROOT / "tests/fixtures/standard-identity-v1.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    for section in raw["sections"]:
+        for slide in section.get("slides", []):
+            for comp in slide.get("components", []):
+                if comp.get("kind") == "metrics":
+                    comp["kind"] = "bar-chart"
+                    comp["data"] = {
+                        "unit": "%",
+                        "items": [
+                            {"id": "bar-01", "label": "A项", "value": 42},
+                            {
+                                "id": "bar-02",
+                                "label": "B项",
+                                "value": 88,
+                                "display": "88 个",
+                            },
+                        ],
+                    }
+    model = normalize_standard(raw)
+    validated = validate_deck_or_raise(
+        plan_standard(model),
+        scenario=STANDARD_SCENARIO,
+        model=model,
+    )
+    return render_deck(
+        validated,
+        editor_mode="structured",
+        runtime_version="1.0.0",
+    )
+
+
+def test_structured_markup_has_one_no_js_fallback_and_no_static_hidden_slides():
+    soup = BeautifulSoup(_structured_html(), "html.parser")
+
+    fallback = soup.select("[data-kd-fallback-root]")
+    assert len(fallback) == 1
+    assert fallback[0]["id"] == "kingdee-fallback"
+    assert fallback[0].find_parent("noscript") is not None
+    assert not soup.select("section.slide[aria-hidden]")
+    assert all(
+        str(slide.get("aria-label", "")).strip()
+        for slide in soup.select("section.slide")
+    )
+
+
+def test_javascript_disabled_pages_are_vertical_nonoverlapping_and_scrollable(
+    tmp_path,
+):
+    artifact = tmp_path / "structured.html"
+    artifact.write_text(_structured_html(), encoding="utf-8")
+    console_errors: list[str] = []
+    subresources: list[str] = []
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        context = browser.new_context(
+            java_script_enabled=False,
+            viewport={"width": 1280, "height": 720},
+        )
+        page = context.new_page()
+        page.on(
+            "console",
+            lambda message: (
+                console_errors.append(message.text)
+                if message.type == "error"
+                else None
+            ),
+        )
+        page.on(
+            "request",
+            lambda request: (
+                subresources.append(request.url)
+                if request.resource_type != "document"
+                else None
+            ),
+        )
+        page.goto(artifact.as_uri(), wait_until="load")
+        evidence = page.eval_on_selector_all(
+            "section.slide",
+            """slides => slides.map(slide => {
+              const rect = slide.getBoundingClientRect();
+              return {
+                id: slide.id,
+                text: (slide.innerText || "").trim(),
+                top: rect.top + scrollY,
+                bottom: rect.bottom + scrollY,
+                width: rect.width,
+                height: rect.height,
+                aria: slide.getAttribute("aria-label") || "",
+              };
+            })""",
+        )
+        assert evidence
+        assert all(item["text"] and item["aria"] for item in evidence)
+        assert all(item["width"] > 0 and item["height"] > 0 for item in evidence)
+        assert all(
+            current["bottom"] <= following["top"]
+            for current, following in zip(evidence, evidence[1:])
+        )
+        assert all(
+            current["top"] < following["top"]
+            for current, following in zip(evidence, evidence[1:])
+        )
+        scroll_height = page.evaluate("document.documentElement.scrollHeight")
+        assert scroll_height >= evidence[-1]["bottom"]
+        page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
+        assert page.eval_on_selector(
+            "section.slide:last-of-type",
+            """slide => {
+              const rect = slide.getBoundingClientRect();
+              return rect.bottom > 0 && rect.top < innerHeight;
+            }""",
+        )
+        screenshot = page.screenshot(full_page=True)
+        assert len(screenshot) > 1000
+        browser.close()
+
+    assert not console_errors
+    assert not subresources, json.dumps(subresources, ensure_ascii=False)
+
+
+def test_structured_runtime_js_attribute_order_matches_snapshot_contract():
+    """The JS runtime hardcodes attributeAllowlist order for hash parity
+    with snapshot_from_html (JSON array order is part of the canonical
+    hash, so this list must stay byte-for-byte in sync with the contract
+    file, not just contain the same set)."""
+    from kingdee_slide.editor.policy import load_snapshot_contract
+
+    runtime_js = (
+        ROOT / "kingdee_slide" / "editor" / "runtime.js"
+    ).read_text(encoding="utf-8")
+    match = re.search(
+        r"CONTRACT_ATTRIBUTE_ORDER\s*=\s*\[(.*?)\];",
+        runtime_js,
+        re.DOTALL,
+    )
+    assert match is not None
+    js_order = re.findall(r"'([^']+)'", match.group(1))
+    assert js_order == load_snapshot_contract()["attributeAllowlist"]
+
+
+def _open_structured(playwright, tmp_path, *, accept_downloads=False):
+    artifact = tmp_path / "structured.html"
+    artifact.write_text(_structured_html(), encoding="utf-8")
+    browser = playwright.chromium.launch()
+    context = browser.new_context(accept_downloads=accept_downloads)
+    page = context.new_page()
+    page.goto(artifact.as_uri(), wait_until="load")
+    page.wait_for_selector("[data-kd-edit-toggle]", timeout=3000)
+    return browser, page
+
+
+def _replace_text(page, locator, text):
+    """Select-all-and-type is flaky for Ctrl+A inside a small inline
+    contenteditable element under Playwright's synthetic keyboard events;
+    Home, Shift+End, Delete, then type is the reliable equivalent."""
+    locator.click()
+    page.keyboard.press("Home")
+    page.keyboard.down("Shift")
+    page.keyboard.press("End")
+    page.keyboard.up("Shift")
+    page.keyboard.press("Delete")
+    page.keyboard.type(text)
+    page.wait_for_timeout(150)
+
+
+def test_edit_toggle_makes_only_phase1a_bindings_editable_and_protects_the_rest(
+    tmp_path,
+):
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path)
+        assert page.get_attribute("body", "data-editor-state") == "verified"
+
+        page.click("[data-kd-edit-toggle]")
+        assert "kd-editing" in (page.get_attribute("body", "class") or "")
+
+        binding = page.locator("[data-kd-binding][data-kd-policy]").first
+        assert binding.get_attribute("contenteditable") == "true"
+
+        locked = page.locator('[id^="kd-locked:"]').first
+        assert locked.get_attribute("contenteditable") in (None, "false")
+
+        derived = page.locator(
+            "[data-kd-binding][data-kd-derived-from]:not([data-kd-policy])"
+        )
+        if derived.count():
+            assert derived.first.get_attribute("contenteditable") in (None, "false")
+
+        agenda_slide = page.locator('section.slide[data-role="agenda"]')
+        if agenda_slide.count():
+            agenda_binding = agenda_slide.locator(
+                "[data-kd-binding][data-kd-policy]"
+            )
+            if agenda_binding.count():
+                assert agenda_binding.first.get_attribute("contenteditable") in (
+                    None,
+                    "false",
+                )
+        browser.close()
+
+
+def test_first_edit_downgrades_state_and_clears_hashes_then_undo_restores_text(
+    tmp_path,
+):
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path)
+        page.click("[data-kd-edit-toggle]")
+        binding = page.locator("[data-kd-binding][data-kd-policy]").first
+        original_text = binding.text_content()
+
+        assert page.get_attribute("body", "data-editor-state") == "verified"
+        assert page.get_attribute("body", "data-document-sha256") is not None
+
+        _replace_text(page, binding, "EDITED")
+
+        assert binding.text_content() == "EDITED"
+        assert page.get_attribute("body", "data-editor-state") == "validation-required"
+        assert page.get_attribute("body", "data-source-trace-status") == "unverified"
+        assert page.get_attribute("body", "data-document-sha256") is None
+        assert page.get_attribute("body", "data-static-snapshot-sha256") is None
+        assert page.get_attribute("body", "data-integrity-sha256") is None
+        badge_text = page.locator("[data-kd-structured-badge]").text_content()
+        assert badge_text == "已编辑，待正式重新验证"
+
+        page.keyboard.press("Control+z")
+        page.wait_for_timeout(150)
+        assert binding.text_content() == original_text
+        # Undoing back to the original text does not re-claim "verified":
+        # only a formal CLI revalidation may ever set that state.
+        assert page.get_attribute("body", "data-editor-state") == "validation-required"
+        browser.close()
+
+
+def test_integrity_error_document_exposes_no_edit_or_save_entry_point(tmp_path):
+    artifact = tmp_path / "structured.html"
+    html_text = _structured_html().replace(
+        'data-editor-state="verified"', 'data-editor-state="integrity-error"'
+    )
+    assert 'data-editor-state="integrity-error"' in html_text
+    artifact.write_text(html_text, encoding="utf-8")
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page()
+        page.goto(artifact.as_uri(), wait_until="load")
+        page.wait_for_selector("[data-kd-structured-badge]", timeout=3000)
+        assert page.locator("[data-kd-edit-toggle]").count() == 0
+        assert page.locator("[data-kd-save]").count() == 0
+        assert page.locator("[contenteditable='true']").count() == 0
+        badge_text = page.locator("[data-kd-structured-badge]").text_content()
+        assert badge_text == "完整性异常"
+
+        # Even the keyboard shortcut path must be a no-op: no download
+        # fires and the editor-state attribute never changes.
+        download_happened = []
+        page.on("download", lambda _download: download_happened.append(True))
+        page.keyboard.press("Control+s")
+        page.wait_for_timeout(300)
+        assert not download_happened
+        assert page.get_attribute("body", "data-editor-state") == "integrity-error"
+        browser.close()
+
+
+def test_metric_grid_font_size_tier_recomputes_live_while_editing(tmp_path):
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path)
+        # The metrics component lives on a non-first slide; navigate there
+        # before it becomes visible/interactable.
+        page.locator(".nav-dot").nth(3).click()
+        page.wait_for_timeout(150)
+        page.click("[data-kd-edit-toggle]")
+        grid = page.locator(".metric-grid").first
+        original_size = grid.get_attribute("data-metric-font-size")
+        assert original_size == "58"
+
+        value_node = grid.locator(".metric-value").first
+        _replace_text(page, value_node, "一个非常非常长的新数值超过八点二")
+        assert grid.get_attribute("data-metric-font-size") in {"50", "40"}
+
+        page.keyboard.press("Control+z")
+        page.wait_for_timeout(150)
+        assert grid.get_attribute("data-metric-font-size") == "58"
+        browser.close()
+
+
+def test_bar_chart_display_caption_is_editable_without_touching_ratio(tmp_path):
+    artifact = tmp_path / "bar-chart.html"
+    artifact.write_text(_bar_chart_html(), encoding="utf-8")
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        context = browser.new_context(accept_downloads=True)
+        page = context.new_page()
+        page.goto(artifact.as_uri(), wait_until="load")
+        page.wait_for_selector("[data-kd-edit-toggle]", timeout=3000)
+        page.locator(".nav-dot").nth(3).click()
+        page.wait_for_timeout(150)
+        page.click("[data-kd-edit-toggle]")
+
+        computed_node = page.locator(
+            '[data-kd-binding$=".bar-01.display"]'
+        )
+        assert computed_node.text_content() == "42%"
+        assert computed_node.get_attribute("contenteditable") == "true"
+        bar_fill = page.locator(".bar-chart-fill").first
+        original_ratio = bar_fill.get_attribute("style")
+
+        _replace_text(page, computed_node, "四十二个百分点")
+        assert computed_node.text_content() == "四十二个百分点"
+        # Editing the caption text must never change the bar's ratio
+        # style -- that stays driven by the original numeric value.
+        assert bar_fill.get_attribute("style") == original_ratio
+        assert page.get_attribute("body", "data-editor-state") == (
+            "validation-required"
+        )
+
+        with page.expect_download() as download_info:
+            page.keyboard.press("Control+s")
+        saved_path = tmp_path / "bar-chart-saved.html"
+        download_info.value.save_as(saved_path)
+        browser.close()
+
+    soup = BeautifulSoup(saved_path.read_text(encoding="utf-8"), "html.parser")
+    saved_node = soup.select_one('[data-kd-binding$=".bar-01.display"]')
+    assert saved_node.get_text() == "四十二个百分点"
+
+
+def test_ctrl_s_downloads_a_downgraded_file_that_reopens_cleanly_and_navigates(
+    tmp_path,
+):
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path, accept_downloads=True)
+        page.click("[data-kd-edit-toggle]")
+        binding = page.locator("[data-kd-binding][data-kd-policy]").first
+        _replace_text(page, binding, "SAVED VIA CTRL S")
+
+        with page.expect_download() as download_info:
+            page.keyboard.press("Control+s")
+        download = download_info.value
+        saved_path = tmp_path / "saved.html"
+        download.save_as(saved_path)
+        browser.close()
+
+    soup = BeautifulSoup(saved_path.read_text(encoding="utf-8"), "html.parser")
+    assert soup.select_one("[contenteditable]") is None
+    assert soup.body["data-editor-state"] == "validation-required"
+    assert soup.body.get("data-document-sha256") is None
+    doc_script = soup.select_one("script#kingdee-doc")
+    doc = json.loads(doc_script.string or doc_script.get_text())
+    assert doc["provenance"]["state"] == "validation-required"
+    assert doc["provenance"]["changedBindings"]
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page()
+        console_errors: list[str] = []
+        page.on(
+            "console",
+            lambda message: (
+                console_errors.append(message.text)
+                if message.type == "error"
+                else None
+            ),
+        )
+        page.goto(saved_path.as_uri(), wait_until="load")
+        page.wait_for_selector("[data-kd-structured-badge]", timeout=3000)
+        assert page.locator(".nav-dots").count() == 1
+        assert page.locator(".progress-bar").count() == 1
+        assert page.locator("[data-kd-structured-badge]").count() == 1
+        assert page.locator("[data-kd-edit-toggle]").count() == 1
+        assert (
+            page.locator("[data-kd-binding][data-kd-policy]").first.text_content()
+            == "SAVED VIA CTRL S"
+        )
+        first_active = page.locator(".slide.active").get_attribute("id")
+        page.keyboard.press("ArrowRight")
+        page.wait_for_timeout(100)
+        second_active = page.locator(".slide.active").get_attribute("id")
+        assert first_active != second_active
+        browser.close()
+
+    assert not console_errors
+
+
+def test_structured_runtime_navigates_and_reports_verified_status_with_no_network(
+    tmp_path,
+):
+    artifact = tmp_path / "structured.html"
+    artifact.write_text(_structured_html(), encoding="utf-8")
+    console_errors: list[str] = []
+    network_requests: list[str] = []
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        context = browser.new_context(viewport={"width": 1280, "height": 720})
+        page = context.new_page()
+        page.on(
+            "console",
+            lambda message: (
+                console_errors.append(message.text)
+                if message.type == "error"
+                else None
+            ),
+        )
+        page.on(
+            "request",
+            lambda request: (
+                network_requests.append(request.url)
+                if request.resource_type != "document"
+                else None
+            ),
+        )
+        page.goto(artifact.as_uri(), wait_until="load")
+        page.wait_for_selector("[data-kd-structured-badge]")
+        page.wait_for_function(
+            "document.querySelector('[data-kd-structured-badge]')"
+            ".className.includes('kd-structured-badge-ok')"
+        )
+        badge_text = page.eval_on_selector(
+            "[data-kd-structured-badge]", "node => node.textContent"
+        )
+        assert badge_text == "已验证"
+
+        first_active = page.eval_on_selector(
+            ".slide.active", "node => node.id"
+        )
+        page.keyboard.press("ArrowRight")
+        second_active = page.eval_on_selector(
+            ".slide.active", "node => node.id"
+        )
+        assert first_active != second_active
+
+        nav_dot_count = page.eval_on_selector_all(
+            ".nav-dots .nav-dot", "nodes => nodes.length"
+        )
+        slide_count = page.eval_on_selector_all(
+            "section.slide", "nodes => nodes.length"
+        )
+        assert nav_dot_count == slide_count
+
+        assert page.eval_on_selector_all(
+            "[contenteditable]", "nodes => nodes.length"
+        ) == 0
+        assert page.eval_on_selector(
+            "body", "node => node.querySelector('.edit-actions')"
+        ) is None
+        assert page.evaluate("typeof window.saveFile") == "undefined"
+        assert page.evaluate("typeof toggleEdit") == "undefined"
+        browser.close()
+
+    assert not console_errors
+    assert not network_requests, json.dumps(network_requests, ensure_ascii=False)
+
+
+def test_structured_runtime_detects_tampered_content_hash_mismatch(tmp_path):
+    artifact = tmp_path / "structured.html"
+    artifact.write_text(_structured_html(), encoding="utf-8")
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 1280, "height": 720})
+        page.goto(artifact.as_uri(), wait_until="load")
+        page.wait_for_function(
+            "document.querySelector('[data-kd-structured-badge]')"
+            ".className.includes('kd-structured-badge-ok')"
+        )
+        page.evaluate(
+            """() => {
+                const node = document.querySelector('[data-kd-binding]');
+                node.textContent = node.textContent + '\\u3007tampered';
+                window.__kdRerunIntegrityCheck();
+            }"""
+        )
+        page.wait_for_function(
+            "document.querySelector('[data-kd-structured-badge]')"
+            ".className.includes('kd-structured-badge-warning')"
+        )
+        badge_text = page.eval_on_selector(
+            "[data-kd-structured-badge]", "node => node.textContent"
+        )
+        assert badge_text == "内容已变更，待重新验证"
+        browser.close()
+
+
+def test_structured_csp_blocks_remote_and_unsafe_eval(tmp_path):
+    artifact = tmp_path / "structured.html"
+    artifact.write_text(_structured_html(), encoding="utf-8")
+    soup = BeautifulSoup(artifact.read_text(encoding="utf-8"), "html.parser")
+    meta = soup.select_one('meta[http-equiv="Content-Security-Policy"]')
+    assert meta is not None
+    policy = str(meta["content"])
+    assert "'unsafe-eval'" not in policy
+    assert "script-src 'sha256-" in policy
+    assert "connect-src 'none'" in policy
+    assert "default-src 'none'" in policy
+
+    console_errors: list[str] = []
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": 1280, "height": 720})
+        page.on(
+            "console",
+            lambda message: (
+                console_errors.append(message.text)
+                if message.type == "error"
+                else None
+            ),
+        )
+        page.goto(artifact.as_uri(), wait_until="load")
+        injected_ran = page.evaluate(
+            """() => {
+                try {
+                    const script = document.createElement('script');
+                    script.textContent = 'window.__kdInjected = true;';
+                    document.body.appendChild(script);
+                    return window.__kdInjected === true;
+                } catch (error) {
+                    return false;
+                }
+            }"""
+        )
+        browser.close()
+
+    # `script-src` allows only the one known-good inline script by exact
+    # hash (no 'unsafe-inline', no 'unsafe-eval'), so an injected inline
+    # script never runs at all. That is a strictly stronger guarantee than
+    # "eval is blocked": there is no page-context script execution path
+    # left for eval/new Function to run from in the first place. (CDP's
+    # own Runtime.evaluate, which Playwright's page.evaluate() uses, is
+    # exempt from page CSP in every browser -- the same reason the DevTools
+    # console still works on a strict-CSP page -- so it cannot be used here
+    # to demonstrate an in-page eval restriction.)
+    assert injected_ran is False

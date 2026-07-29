@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "canonicalization": {
+    "algorithm": "RFC8785-JCS",
+    "version": 1,
+    "numberSerialization": "ECMAScript-Number",
+    "unicodeNormalization": "NFC",
+    "newlineNormalization": "CRLF-or-CR-to-LF"
+  },
+  "brandProfile": "test-only-brand-v1",
+  "brandContract": {
+    "palette": {
+      "primary": "#1B4DFF",
+      "accent": "#00A6A6",
+      "surface": "#FFFFFF",
+      "text": "#101828"
+    },
+    "typography": {
+      "headingFamily": "Test Sans",
+      "bodyFamily": "Test Sans",
+      "minimumBodySizePt": 16
+    }
+  },
+  "normativePageRules": {
+    "roles": [
+      "cover",
+      "agenda",
+      "section",
+      "content",
+      "closing",
+      "legal"
+    ],
+    "requiredLegalFooter": "TEST ONLY",
+    "closingTitleMode": {
+      "standard": "locked",
+      "meeting-report": "constrained"
+    }
+  },
+  "mediaRules": {
+    "allowedKinds": [
+      "image",
+      "video"
+    ],
+    "requireManifestReference": true,
+    "allowRemoteUrls": false
+  },
+  "brandAssetManifest": {
+    "manifestVersion": 1,
+    "assets": [
+      {
+        "id": "test-only-logo",
+        "kind": "image",
+        "logicalPath": "brand/test-only-logo.svg",
+        "contentSha256": "30ad12ffcd0f75a31a5bfd1bd1db70f1bbffcedc8ac58d3a62255012a4846cfd"
+      },
+      {
+        "id": "test-only-font",
+        "kind": "font",
+        "logicalPath": "brand/test-only-font.woff2",
+        "contentSha256": "3c5e6ce03227bfdebefb25eab11c613ae6bdf348de78d885d7deed5f47e44d99"
+      }
+    ]
+  }
+}

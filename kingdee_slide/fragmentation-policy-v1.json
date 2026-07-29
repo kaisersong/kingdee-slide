@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "id": "kingdee-fragmentation-policy-v1",
+  "classifier_version": 1,
+  "registered_weight_facts": {
+    "component": [
+      "member_count"
+    ],
+    "item": [
+      "member_count",
+      "text_chars"
+    ]
+  },
+  "chunk_limits": {
+    "multi-component": {
+      "max_members": 6
+    },
+    "single-collection": {
+      "max_members": 6,
+      "max_text_chars": 600
+    }
+  },
+  "retry_budget": {
+    "max_rounds": 3
+  }
+}
