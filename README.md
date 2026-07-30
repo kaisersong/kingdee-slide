@@ -48,6 +48,21 @@ runtime that adds:
   read-only. The first real edit immediately downgrades the document's
   verification state and clears its cryptographic hashes; the runtime
   has no code path that can ever re-claim "verified."
+- A **context inspector panel** that opens next to a selected field,
+  showing its current value, character count, and — as collapsed-by-
+  default disclosure sections — its cited source excerpt and live
+  validation status. Prev/next buttons next to the edit toggle jump
+  between slides while editing, always clearing any stale field
+  selection first.
+- **Rich component editing** for the same Phase 1A component kinds:
+  deleting the selected component, inserting a `data:` image (local
+  file or existing data URI, 512 KiB inline limit, never a remote URL)
+  or a sanitized inline SVG after it, and a 4-property text style
+  allowlist (color/size/family/weight). Deletions and insertions apply
+  live with undo/redo, but every component in a structured document is
+  tracked by an immutable, generation-time structural record, so save
+  is blocked with a clear message while any such change is pending —
+  undo it first, then save.
 - **Undo/redo** (capped history) and **save-as** (download; never an
   in-place, silently-re-certified overwrite).
 - An **Agent-facing optimistic-concurrency patch API**
@@ -57,8 +72,9 @@ runtime that adds:
 
 The structured editor intentionally does not yet cover: sidecar/
 large-media package editing, formal re-verification against original
-source input, or the `kai-html-export` PPTX/PNG/PDF export gate — those
-remain separate, larger efforts.
+source input, persisting deleted/inserted content through save, or the
+`kai-html-export` PPTX/PNG/PDF export gate — those remain separate,
+larger efforts.
 
 ## Requirements
 
