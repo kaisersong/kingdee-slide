@@ -1984,6 +1984,38 @@
     });
   };
 
+  /* A crisp, unambiguous "download" glyph (arrow into an open tray) --
+   * the previous plain Unicode character (U+2913, "downwards arrow with
+   * double stroke") rendered too faint/unclear to read as "save" at this
+   * button's 34px size in several fonts. Inline SVG rather than a font
+   * glyph so it renders identically everywhere without depending on
+   * font coverage; same path data as the approved UI prototype design's
+   * own `i-download` icon (docs/superpowers/specs/2026-07-24-editor-doc-
+   * ui-prototype-design.md), so this stays visually consistent with that
+   * reviewed icon set rather than inventing a new one. */
+  function buildDownloadIcon() {
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '18');
+    svg.setAttribute('height', '18');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    [
+      'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4',
+      'm7 10 5 5 5-5',
+      'M12 15V3',
+    ].forEach(function (d) {
+      var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', d);
+      svg.appendChild(path);
+    });
+    return svg;
+  }
+
   function setupEditTransaction(badge, nav) {
     var panel = new EditorPanel();
     var session = new EditSession(badge, panel);
@@ -2000,7 +2032,7 @@
     save.className = 'kd-structured-save';
     save.setAttribute('data-kd-save', 'true');
     save.setAttribute('aria-label', '\u53e6\u5b58\u4e3a\u65b0\u6587\u4ef6');
-    save.textContent = '\u2913';
+    save.appendChild(buildDownloadIcon());
     save.addEventListener('click', function () { session.save(); });
 
     if (!session.blocked()) {

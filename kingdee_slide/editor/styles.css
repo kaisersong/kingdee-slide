@@ -35,9 +35,11 @@ body.presenting .kd-structured-badge {
   z-index: 30;
   left: 12px;
   bottom: 12px;
+  display: grid;
   width: 34px;
   height: 34px;
   padding: 0;
+  place-items: center;
   border: 1px solid rgba(42, 113, 236, 0.24);
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.94);
