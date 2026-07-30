@@ -703,33 +703,40 @@ def test_inspector_panel_hidden_until_a_field_is_selected(tmp_path):
         browser.close()
 
 
-def test_inspector_panel_tabs_switch_between_content_source_and_validation(tmp_path):
+def test_inspector_panel_source_and_validation_are_collapsible_sections_in_content(
+    tmp_path,
+):
     with sync_playwright() as playwright:
         browser, page = _open_structured(playwright, tmp_path)
         page.click("[data-kd-edit-toggle]")
         page.locator("[data-kd-binding][data-kd-policy]").first.click()
         page.wait_for_timeout(100)
 
-        content_tab = page.locator("#kd-editor-tab-content")
-        source_tab = page.locator("#kd-editor-tab-source")
-        validation_tab = page.locator("#kd-editor-tab-validation")
-        assert content_tab.get_attribute("aria-selected") == "true"
-        assert page.is_visible("#kd-editor-panel-content")
-        assert not page.is_visible("#kd-editor-panel-source")
+        # No more separate tabs: content is always visible; source/
+        # validation are <details> disclosure widgets at the bottom,
+        # collapsed by default.
+        assert page.locator("#kd-editor-tab-content").count() == 0
+        details = page.locator("#kd-editor-panel-content details.kd-editor-collapsible")
+        assert details.count() == 2
+        summaries = [details.nth(i).locator("summary").inner_text() for i in range(2)]
+        assert summaries == ["来源", "校验"]
+        for i in range(2):
+            assert details.nth(i).get_attribute("open") is None
 
-        source_tab.click()
-        assert source_tab.get_attribute("aria-selected") == "true"
-        assert content_tab.get_attribute("aria-selected") == "false"
-        assert page.is_visible("#kd-editor-panel-source")
-        assert not page.is_visible("#kd-editor-panel-content")
+        source_details = details.nth(0)
+        source_details.locator("summary").click()
+        page.wait_for_timeout(100)
+        assert source_details.get_attribute("open") is not None
+        assert source_details.locator(".kd-editor-collapsible-body").is_visible()
 
-        validation_tab.click()
-        assert validation_tab.get_attribute("aria-selected") == "true"
-        assert page.is_visible("#kd-editor-panel-validation")
+        validation_details = details.nth(1)
+        validation_details.locator("summary").click()
+        page.wait_for_timeout(100)
+        assert validation_details.get_attribute("open") is not None
         browser.close()
 
 
-def test_inspector_panel_source_tab_shows_real_source_excerpt_for_bound_field(
+def test_inspector_panel_source_section_shows_real_source_excerpt_for_bound_field(
     tmp_path,
 ):
     with sync_playwright() as playwright:
@@ -737,9 +744,13 @@ def test_inspector_panel_source_tab_shows_real_source_excerpt_for_bound_field(
         page.click("[data-kd-edit-toggle]")
         title_binding = page.locator('[data-kd-binding$=".title"]').first
         title_binding.click()
-        page.click("#kd-editor-tab-source")
         page.wait_for_timeout(100)
-        source_text = page.inner_text("#kd-editor-panel-source")
+        source_details = page.locator(
+            "#kd-editor-panel-content details.kd-editor-collapsible"
+        ).nth(0)
+        source_details.locator("summary").click()
+        page.wait_for_timeout(100)
+        source_text = source_details.inner_text()
         assert "source-" in source_text or "没有关联的来源记录" in source_text
         browser.close()
 
@@ -756,8 +767,12 @@ def test_inspector_panel_mirrors_live_edit_and_marks_source_pending(tmp_path):
         page.wait_for_timeout(100)
         readonly_text = page.inner_text("#kd-editor-panel-content .kd-editor-readonly")
         assert readonly_text == "面板同步文本"
-        page.click("#kd-editor-tab-validation")
-        validation_text = page.inner_text("#kd-editor-panel-validation")
+        validation_details = page.locator(
+            "#kd-editor-panel-content details.kd-editor-collapsible"
+        ).nth(1)
+        validation_details.locator("summary").click()
+        page.wait_for_timeout(100)
+        validation_text = validation_details.inner_text()
         assert "待复核" in validation_text or "待重新验证" in validation_text
         browser.close()
 
@@ -857,6 +872,68 @@ def test_export_progress_false_hides_all_structured_editor_chrome(tmp_path):
             "[data-kd-editor-root]",
         ):
             assert not page.is_visible(selector), selector
+        browser.close()
+
+
+def test_prev_next_buttons_appear_only_while_editing_and_navigate_slides(tmp_path):
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path)
+        assert not page.locator("[data-kd-prev-slide]").is_visible()
+        assert not page.locator("[data-kd-next-slide]").is_visible()
+
+        page.click("[data-kd-edit-toggle]")
+        prev = page.locator("[data-kd-prev-slide]")
+        next_ = page.locator("[data-kd-next-slide]")
+        assert prev.is_visible()
+        assert next_.is_visible()
+        assert prev.is_disabled()  # slide 0 is the first slide
+        assert not next_.is_disabled()
+
+        next_.click()
+        page.wait_for_timeout(150)
+        assert page.eval_on_selector(
+            "section.slide.active", "el => Array.from(document.querySelectorAll('section.slide')).indexOf(el)"
+        ) == 1
+        assert not prev.is_disabled()
+
+        prev.click()
+        page.wait_for_timeout(150)
+        assert page.eval_on_selector(
+            "section.slide.active", "el => Array.from(document.querySelectorAll('section.slide')).indexOf(el)"
+        ) == 0
+        assert prev.is_disabled()
+        browser.close()
+
+
+def test_prev_next_navigation_deselects_stale_field_and_clears_panel(tmp_path):
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path)
+        page.click("[data-kd-edit-toggle]")
+        page.locator("[data-kd-binding][data-kd-policy]").first.click()
+        page.wait_for_timeout(100)
+        assert "未选中字段" not in page.inner_text("[data-kd-editor-root]")
+
+        page.click("[data-kd-next-slide]")
+        page.wait_for_timeout(150)
+        assert "未选中字段" in page.inner_text("[data-kd-editor-root]")
+        assert page.locator(".kd-field-selected").count() == 0
+        browser.close()
+
+
+def test_nav_dot_navigation_also_deselects_and_keeps_prev_next_state_in_sync(
+    tmp_path,
+):
+    with sync_playwright() as playwright:
+        browser, page = _open_structured(playwright, tmp_path)
+        page.click("[data-kd-edit-toggle]")
+        page.locator("[data-kd-binding][data-kd-policy]").first.click()
+        page.wait_for_timeout(100)
+
+        page.locator(".nav-dot").nth(3).click()
+        page.wait_for_timeout(150)
+        assert "未选中字段" in page.inner_text("[data-kd-editor-root]")
+        prev = page.locator("[data-kd-prev-slide]")
+        assert not prev.is_disabled()
         browser.close()
 
 

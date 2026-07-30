@@ -412,6 +412,13 @@
         if (position === index) dot.setAttribute('aria-current', 'page');
         else dot.removeAttribute('aria-current');
       });
+      /* Single hook point for every navigation path (nav dots,
+       * ArrowLeft/ArrowRight, and the prev/next buttons setupEditTransaction
+       * adds next to the edit toggle) -- all of them call this same `show`
+       * closure, so attaching the hook here (rather than only wrapping the
+       * externally-exposed `nav.show` reference) keeps it correct
+       * regardless of which path triggered the navigation. */
+      if (typeof show.afterNavigate === 'function') show.afterNavigate();
     }
 
     function onKey(event) {
@@ -435,12 +442,16 @@
     document.addEventListener('keydown', onKey);
     fit();
     show(0);
-    return { show: show };
+    return {
+      show: show,
+      currentIndex: function () { return index; },
+      slideCount: slides.length,
+    };
   }
 
   function boot() {
     if (document.body.getAttribute('data-kingdee-artifact') !== 'structured') return;
-    buildNavigation();
+    var nav = buildNavigation();
     var badge = document.createElement('div');
     badge.className = 'kd-structured-badge';
     badge.setAttribute('data-kd-structured-badge', 'true');
@@ -453,7 +464,7 @@
     window.__kdRerunIntegrityCheck = function () {
       runIntegrityCheck(badge);
     };
-    setupEditTransaction(badge);
+    setupEditTransaction(badge, nav);
   }
 
   /* ---------------------------------------------------------------------
@@ -710,12 +721,10 @@
 
   function EditorPanel() {
     this.root = null;
-    this.tabs = { content: null, source: null, validation: null };
-    this.panels = { content: null, source: null, validation: null };
+    this.body = null;
     this.titleNode = null;
     this.kindNode = null;
     this.bindingNode = null;
-    this.activeTab = 'content';
   }
 
   EditorPanel.prototype.mount = function () {
@@ -739,78 +748,39 @@
     heading.appendChild(headingRow);
     heading.appendChild(this.bindingNode);
 
-    var tabs = document.createElement('div');
-    tabs.className = 'kd-editor-tabs';
-    tabs.setAttribute('role', 'tablist');
-    tabs.setAttribute('aria-label', '\u5b57\u6bb5\u89c6\u56fe');
-    var labels = { content: '\u5185\u5bb9', source: '\u6765\u6e90', validation: '\u6821\u9a8c' };
-    var self = this;
-    ['content', 'source', 'validation'].forEach(function (name) {
-      var tab = document.createElement('button');
-      tab.type = 'button';
-      tab.id = 'kd-editor-tab-' + name;
-      tab.setAttribute('role', 'tab');
-      tab.setAttribute('aria-controls', 'kd-editor-panel-' + name);
-      tab.setAttribute('aria-selected', name === 'content' ? 'true' : 'false');
-      tab.tabIndex = name === 'content' ? 0 : -1;
-      tab.textContent = labels[name];
-      tab.addEventListener('click', function () { self.activateTab(name); });
-      tab.addEventListener('keydown', function (event) {
-        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-        event.preventDefault();
-        var order = ['content', 'source', 'validation'];
-        var index = order.indexOf(name);
-        var next = order[(index + (event.key === 'ArrowRight' ? 1 : order.length - 1)) % order.length];
-        self.activateTab(next);
-        self.tabs[next].focus();
-      });
-      tabs.appendChild(tab);
-      self.tabs[name] = tab;
-    });
-
-    var bodyContent = document.createElement('section');
-    bodyContent.id = 'kd-editor-panel-content';
-    bodyContent.className = 'kd-editor-panel-body';
-    bodyContent.setAttribute('role', 'tabpanel');
-    bodyContent.setAttribute('aria-labelledby', 'kd-editor-tab-content');
-    var bodySource = document.createElement('section');
-    bodySource.id = 'kd-editor-panel-source';
-    bodySource.className = 'kd-editor-panel-body';
-    bodySource.setAttribute('role', 'tabpanel');
-    bodySource.setAttribute('aria-labelledby', 'kd-editor-tab-source');
-    bodySource.hidden = true;
-    var bodyValidation = document.createElement('section');
-    bodyValidation.id = 'kd-editor-panel-validation';
-    bodyValidation.className = 'kd-editor-panel-body';
-    bodyValidation.setAttribute('role', 'tabpanel');
-    bodyValidation.setAttribute('aria-labelledby', 'kd-editor-tab-validation');
-    bodyValidation.hidden = true;
-    this.panels = { content: bodyContent, source: bodySource, validation: bodyValidation };
+    var body = document.createElement('section');
+    body.id = 'kd-editor-panel-content';
+    body.className = 'kd-editor-panel-body';
+    this.body = body;
 
     root.appendChild(heading);
-    root.appendChild(tabs);
-    root.appendChild(bodyContent);
-    root.appendChild(bodySource);
-    root.appendChild(bodyValidation);
+    root.appendChild(body);
     document.body.appendChild(root);
     this.root = root;
     return root;
   };
 
-  EditorPanel.prototype.activateTab = function (name) {
-    this.activeTab = name;
-    var self = this;
-    ['content', 'source', 'validation'].forEach(function (tabName) {
-      var active = tabName === name;
-      self.tabs[tabName].setAttribute('aria-selected', active ? 'true' : 'false');
-      self.tabs[tabName].tabIndex = active ? 0 : -1;
-      self.panels[tabName].hidden = !active;
-    });
-  };
-
   function escapeText(value) {
     return String(value == null ? '' : value);
   }
+
+  /* A single native <details>/<summary> disclosure widget -- keyboard
+   * and screen-reader operable with no hand-rolled ARIA tab machinery
+   * (Enter/Space toggles, the summary is exposed as the accessible
+   * name), collapsed by default so 来源/校验 metadata stays out of the
+   * way of the primary editing content until the user asks for it. */
+  EditorPanel.prototype.buildCollapsibleSection = function (title, contentNodes) {
+    var details = document.createElement('details');
+    details.className = 'kd-editor-collapsible';
+    var summary = document.createElement('summary');
+    summary.textContent = title;
+    details.appendChild(summary);
+    var body = document.createElement('div');
+    body.className = 'kd-editor-collapsible-body';
+    contentNodes.forEach(function (node) { body.appendChild(node); });
+    details.appendChild(body);
+    return details;
+  };
 
   EditorPanel.prototype.showEmpty = function () {
     this.mount();
@@ -820,10 +790,8 @@
     var empty = document.createElement('p');
     empty.className = 'kd-editor-empty';
     empty.textContent = '\u5728\u753b\u9762\u4e2d\u70b9\u51fb\u4e00\u4e2a\u5b57\u6bb5\u4ee5\u67e5\u770b\u5185\u5bb9\u3001\u6765\u6e90\u548c\u6821\u9a8c\u4fe1\u606f\u3002';
-    this.panels.content.innerHTML = '';
-    this.panels.content.appendChild(empty);
-    this.panels.source.innerHTML = '';
-    this.panels.validation.innerHTML = '';
+    this.body.innerHTML = '';
+    this.body.appendChild(empty);
   };
 
   EditorPanel.prototype.showDiagnostic = function (binding) {
@@ -839,10 +807,8 @@
     code.textContent = 'editor_doc_snapshot_mismatch';
     diagnostic.appendChild(strong);
     diagnostic.appendChild(code);
-    ['content', 'source', 'validation'].forEach(function (name) {
-      this.panels[name].innerHTML = '';
-    }, this);
-    this.panels.content.appendChild(diagnostic);
+    this.body.innerHTML = '';
+    this.body.appendChild(diagnostic);
   };
 
   EditorPanel.prototype.showInserted = function (session) {
@@ -871,19 +837,20 @@
     section.appendChild(note);
     section.appendChild(deleteButton);
 
-    this.panels.content.innerHTML = '';
-    this.panels.content.appendChild(section);
-    this.panels.source.innerHTML = '';
-    this.panels.source.appendChild(note.cloneNode(true));
-    this.panels.validation.innerHTML = '';
-    this.panels.validation.appendChild(
-      this.buildValidationRow(
-        '\u6587\u6863\u72b6\u6001',
-        document.body.getAttribute('data-editor-state') === 'verified' ? '\u5df2\u9a8c\u8bc1' : '\u5f85\u91cd\u65b0\u9a8c\u8bc1',
-        document.body.getAttribute('data-editor-state') !== 'verified'
-      )
+    this.body.innerHTML = '';
+    this.body.appendChild(section);
+    this.body.appendChild(
+      this.buildCollapsibleSection('\u6765\u6e90', [note.cloneNode(true)])
     );
-    this.activateTab(this.activeTab);
+    this.body.appendChild(
+      this.buildCollapsibleSection('\u6821\u9a8c', [
+        this.buildValidationRow(
+          '\u6587\u6863\u72b6\u6001',
+          document.body.getAttribute('data-editor-state') === 'verified' ? '\u5df2\u9a8c\u8bc1' : '\u5f85\u91cd\u65b0\u9a8c\u8bc1',
+          document.body.getAttribute('data-editor-state') !== 'verified'
+        ),
+      ])
+    );
   };
 
   EditorPanel.prototype.showLocked = function (key) {
@@ -913,24 +880,20 @@
     inner.appendChild(p);
     inner.appendChild(code);
     lockedView.appendChild(inner);
-    this.panels.content.innerHTML = '';
-    this.panels.content.appendChild(lockedView);
 
-    var sourceLocked = document.createElement('div');
-    sourceLocked.className = 'kd-editor-locked-view';
-    var sourceInner = document.createElement('div');
-    sourceInner.className = 'kd-editor-locked-view-inner';
     var sourceP = document.createElement('p');
     sourceP.textContent = '\u9501\u5b9a\u5b57\u6bb5\u4e0d\u5f00\u653e\u6765\u6e90\u8ffd\u8e2a\u5c55\u793a\u3002';
-    sourceInner.appendChild(sourceP);
-    sourceLocked.appendChild(sourceInner);
-    this.panels.source.innerHTML = '';
-    this.panels.source.appendChild(sourceLocked);
 
-    this.panels.validation.innerHTML = '';
-    var row = this.buildValidationRow('\u9501\u5b9a\u4fdd\u62a4', '\u9501\u5b9a\u5b57\u6bb5\u4e0d\u53c2\u4e0e\u6821\u9a8c', false);
-    this.panels.validation.appendChild(row);
+    this.body.innerHTML = '';
+    this.body.appendChild(lockedView);
+    this.body.appendChild(this.buildCollapsibleSection('\u6765\u6e90', [sourceP]));
+    this.body.appendChild(
+      this.buildCollapsibleSection('\u6821\u9a8c', [
+        this.buildValidationRow('\u9501\u5b9a\u4fdd\u62a4', '\u9501\u5b9a\u5b57\u6bb5\u4e0d\u53c2\u4e0e\u6821\u9a8c', false),
+      ])
+    );
   };
+
 
   EditorPanel.prototype.buildValidationRow = function (title, detail, pending) {
     var row = document.createElement('div');
@@ -1233,15 +1196,15 @@
     constraintsSection.appendChild(constraintsHeading);
     constraintsSection.appendChild(list);
 
-    this.panels.content.innerHTML = '';
-    this.panels.content.appendChild(contentSection);
-    this.panels.content.appendChild(this.buildStyleSection(descriptor));
+    this.body.innerHTML = '';
+    this.body.appendChild(contentSection);
+    this.body.appendChild(this.buildStyleSection(descriptor));
     if (descriptor.component) {
-      this.panels.content.appendChild(this.buildStructureSection(descriptor));
+      this.body.appendChild(this.buildStructureSection(descriptor));
     }
-    this.panels.content.appendChild(constraintsSection);
+    this.body.appendChild(constraintsSection);
 
-    this.panels.source.innerHTML = '';
+    var sourceNodes = [];
     if (descriptor.sources && descriptor.sources.length) {
       descriptor.sources.forEach(function (source) {
         var section = document.createElement('div');
@@ -1266,13 +1229,13 @@
         block.appendChild(state);
         section.appendChild(heading);
         section.appendChild(block);
-        this.panels.source.appendChild(section);
-      }, this);
+        sourceNodes.push(section);
+      });
     } else {
       var noSource = document.createElement('p');
       noSource.className = 'kd-editor-empty';
       noSource.textContent = '\u6b64\u5b57\u6bb5\u6ca1\u6709\u5173\u8054\u7684\u6765\u6e90\u8bb0\u5f55\u3002';
-      this.panels.source.appendChild(noSource);
+      sourceNodes.push(noSource);
     }
     var permissionSection = document.createElement('div');
     permissionSection.className = 'kd-editor-section';
@@ -1287,28 +1250,25 @@
     });
     permissionSection.appendChild(permissionHeading);
     permissionSection.appendChild(permissionList);
-    this.panels.source.appendChild(permissionSection);
+    sourceNodes.push(permissionSection);
+    this.body.appendChild(this.buildCollapsibleSection('\u6765\u6e90', sourceNodes));
 
-    this.panels.validation.innerHTML = '';
-    this.panels.validation.appendChild(
-      this.buildValidationRow('\u5b57\u6bb5\u89c4\u5219', '\u7c7b\u578b\u548c\u57fa\u672c\u683c\u5f0f\u68c0\u67e5\u901a\u8fc7', false)
-    );
-    this.panels.validation.appendChild(
+    var validationNodes = [
+      this.buildValidationRow('\u5b57\u6bb5\u89c4\u5219', '\u7c7b\u578b\u548c\u57fa\u672c\u683c\u5f0f\u68c0\u67e5\u901a\u8fc7', false),
       this.buildValidationRow(
         '\u6765\u6e90\u8986\u76d6',
         descriptor.changed ? '\u4fee\u6539\u5b57\u6bb5\u7b49\u5f85\u6b63\u5f0f\u6765\u6e90\u590d\u6838' : '\u6240\u6709\u5b57\u6bb5\u6765\u6e90\u5df2\u9a8c\u8bc1',
         descriptor.changed
-      )
-    );
-    this.panels.validation.appendChild(
+      ),
+    ];
+    validationNodes.push(
       this.buildValidationRow(
         '\u6587\u6863\u72b6\u6001',
         descriptor.editorState === 'verified' ? '\u5df2\u9a8c\u8bc1' : '\u5f85\u91cd\u65b0\u9a8c\u8bc1',
         descriptor.editorState !== 'verified'
       )
     );
-
-    this.activateTab(this.activeTab);
+    this.body.appendChild(this.buildCollapsibleSection('\u6821\u9a8c', validationNodes));
   };
 
   /* ---------------------------------------------------------------------
@@ -1463,6 +1423,19 @@
     this.insertedNodes().forEach(function (candidate) {
       candidate.classList.remove('kd-field-selected');
     });
+  };
+
+  /* Called when navigating to a different slide via the prev/next
+   * buttons (or nav dots): the previously selected field's node is about
+   * to become invisible (only the active `.slide` is interactable), so
+   * the panel would otherwise keep showing stale content for a field the
+   * user can no longer see or edit. */
+  EditSession.prototype.deselectAll = function () {
+    this.selectedNode = null;
+    this.selectedLockedKey = null;
+    this.selectedInsertedNode = null;
+    this.clearSelectionHighlight();
+    this.refreshPanel();
   };
 
   EditSession.prototype.selectNode = function (node) {
@@ -1878,6 +1851,8 @@
       '[data-kd-structured-badge]',
       '[data-kd-edit-toggle]',
       '[data-kd-save]',
+      '[data-kd-prev-slide]',
+      '[data-kd-next-slide]',
       '[data-kd-editor-root]',
       '.nav-dots',
       '.progress-bar',
@@ -2009,7 +1984,7 @@
     });
   };
 
-  function setupEditTransaction(badge) {
+  function setupEditTransaction(badge, nav) {
     var panel = new EditorPanel();
     var session = new EditSession(badge, panel);
     var toggle = document.createElement('button');
@@ -2031,6 +2006,53 @@
     if (!session.blocked()) {
       document.body.appendChild(toggle);
       document.body.appendChild(save);
+    }
+
+    /* Requested convenience while editing: jumping between nav dots to
+     * edit a different slide was fiddly once a field is selected and the
+     * inspector panel is open. These sit right next to the edit toggle,
+     * only appear once editing is active (see editor/styles.css's
+     * `body.kd-editing .kd-structured-prev/-next` rule), and always
+     * deselect the current field first so the panel never keeps showing
+     * a field from a page that just became invisible. */
+    if (nav && !session.blocked()) {
+      var prev = document.createElement('button');
+      prev.type = 'button';
+      prev.className = 'kd-structured-prev';
+      prev.setAttribute('data-kd-prev-slide', 'true');
+      prev.setAttribute('aria-label', '\u4e0a\u4e00\u9875');
+      prev.textContent = '\u2039';
+      prev.addEventListener('click', function () {
+        nav.show(nav.currentIndex() - 1);
+      });
+
+      var next = document.createElement('button');
+      next.type = 'button';
+      next.className = 'kd-structured-next';
+      next.setAttribute('data-kd-next-slide', 'true');
+      next.setAttribute('aria-label', '\u4e0b\u4e00\u9875');
+      next.textContent = '\u203a';
+      next.addEventListener('click', function () {
+        nav.show(nav.currentIndex() + 1);
+      });
+
+      /* Any navigation -- via these buttons, the nav dots, or
+       * ArrowLeft/ArrowRight -- goes through the single `show` closure
+       * inside buildNavigation(), which calls this same hook; deselecting
+       * here (rather than only on these two buttons' own click) means the
+       * inspector panel never keeps showing a field from a page the user
+       * just navigated away from, no matter which of the three
+       * navigation paths they used. */
+      nav.show.afterNavigate = function () {
+        if (session.editing) session.deselectAll();
+        prev.disabled = nav.currentIndex() <= 0;
+        next.disabled = nav.currentIndex() >= nav.slideCount - 1;
+      };
+      prev.disabled = nav.currentIndex() <= 0;
+      next.disabled = nav.currentIndex() >= nav.slideCount - 1;
+
+      document.body.appendChild(prev);
+      document.body.appendChild(next);
     }
 
     document.addEventListener('keydown', function (event) {

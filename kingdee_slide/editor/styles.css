@@ -49,13 +49,49 @@ body.presenting .kd-structured-badge {
 .kd-structured-save {
   left: 52px;
 }
+.kd-structured-prev,
+.kd-structured-next {
+  position: fixed;
+  z-index: 30;
+  bottom: 12px;
+  display: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid rgba(42, 113, 236, 0.24);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.94);
+  color: #5b6b82;
+  box-shadow: 0 2px 12px rgba(16, 34, 63, 0.12);
+  font: 700 16px/1 "Microsoft YaHei", "PingFang SC", sans-serif;
+  cursor: pointer;
+}
+body.kd-editing .kd-structured-prev,
+body.kd-editing .kd-structured-next {
+  display: grid;
+  place-items: center;
+}
+.kd-structured-prev {
+  left: 96px;
+}
+.kd-structured-next {
+  left: 136px;
+}
+.kd-structured-prev:disabled,
+.kd-structured-next:disabled {
+  color: #a7b0bd;
+  cursor: not-allowed;
+  opacity: 0.72;
+}
 body.kd-editing .kd-structured-edit-toggle {
   color: #ffffff;
   border-color: #1771eb;
   background: #1771eb;
 }
 body.presenting .kd-structured-edit-toggle,
-body.presenting .kd-structured-save {
+body.presenting .kd-structured-save,
+body.presenting .kd-structured-prev,
+body.presenting .kd-structured-next {
   display: none;
 }
 [data-kd-binding][contenteditable="true"] {
@@ -140,39 +176,42 @@ body.kd-editing[data-kd-panel-open] [data-kd-editor-root] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.kd-editor-tabs {
-  display: grid;
-  flex: none;
-  grid-template-columns: repeat(3, 1fr);
-  min-height: 44px;
-  border-bottom: 1px solid #d9e0ea;
-}
-.kd-editor-tabs button {
-  position: relative;
-  min-height: 44px;
-  padding: 0 6px;
-  border: 0;
-  color: #5f6f88;
-  background: #ffffff;
-  cursor: pointer;
-  font: 700 13px/1 "Microsoft YaHei", "微软雅黑", system-ui, sans-serif;
-}
-.kd-editor-tabs button[aria-selected="true"] {
-  color: #2a71ec;
-}
-.kd-editor-tabs button[aria-selected="true"]::after {
-  position: absolute;
-  right: 16px;
-  bottom: -1px;
-  left: 16px;
-  height: 3px;
-  background: #2a71ec;
-  content: "";
-}
 .kd-editor-panel-body {
   min-height: 0;
   padding: 16px;
   overflow: auto;
+}
+.kd-editor-collapsible {
+  margin: 16px -16px -16px;
+  border-top: 1px solid #d9e0ea;
+  background: #f7f9fc;
+}
+.kd-editor-collapsible summary {
+  padding: 12px 16px;
+  color: #42536d;
+  cursor: pointer;
+  font: 700 12px/1.3 "Microsoft YaHei", "微软雅黑", system-ui, sans-serif;
+  list-style: none;
+}
+.kd-editor-collapsible summary::-webkit-details-marker {
+  display: none;
+}
+.kd-editor-collapsible summary::before {
+  display: inline-block;
+  margin-right: 6px;
+  color: #8794a8;
+  content: "\25b8";
+  transition: transform 0.15s ease;
+}
+.kd-editor-collapsible[open] summary::before {
+  transform: rotate(90deg);
+}
+.kd-editor-collapsible-body {
+  padding: 0 16px 16px;
+  border-top: 1px solid #d9e0ea;
+}
+.kd-editor-collapsible-body .kd-editor-section:first-child {
+  padding-top: 16px;
 }
 .kd-editor-section {
   padding: 0 0 16px;
@@ -428,9 +467,10 @@ body.kd-editing[data-kd-panel-open] [data-kd-editor-root] {
     border-left: 0;
     border-top: 1px solid #d9e0ea;
   }
-  .kd-editor-tabs button,
   .kd-structured-edit-toggle,
-  .kd-structured-save {
+  .kd-structured-save,
+  .kd-structured-prev,
+  .kd-structured-next {
     min-height: 44px;
   }
 }
@@ -444,6 +484,8 @@ body.kd-editing[data-kd-panel-open] [data-kd-editor-root] {
 body[data-export-progress="false"] .kd-structured-badge,
 body[data-export-progress="false"] .kd-structured-edit-toggle,
 body[data-export-progress="false"] .kd-structured-save,
+body[data-export-progress="false"] .kd-structured-prev,
+body[data-export-progress="false"] .kd-structured-next,
 body[data-export-progress="false"] [data-kd-editor-root] {
   display: none !important;
 }
