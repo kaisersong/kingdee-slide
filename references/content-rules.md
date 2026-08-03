@@ -4,6 +4,8 @@
 
 **先读完这份清单再动笔写结构化输入，不要靠 strict 生成报错来试错学习门禁**——每条规则都对应一个 fatal 检查，写错要重新走一次完整生成 + 四视口 Browser QA，单轮成本很高。
 
+写完结构化输入后、正式生成前，先跑一次快速预检定位静态错误：`python3 scripts/generate.py --scenario standard --input input.yaml --check`。它只做 schema、规范化、规划和全部 policy/IR 规则校验后即停，不渲染 HTML、不启动 Browser QA，秒级返回本清单覆盖的绝大多数 fatal（字段名、字数、页数预算、布局合同、组件签名、source_trace 覆盖等）。反复用 `--check` 迭代到 `ok: true`，再走正式生成，只留下必须靠浏览器渲染才能发现的问题（如中文标题孤行、指标数值溢出）。`--check` 无交付资格，不能替代正式生成。
+
 ### 组件字段名（照抄，不要按直觉猜）
 
 | kind | 必须字段 | 常见错误 |

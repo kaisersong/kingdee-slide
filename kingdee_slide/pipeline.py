@@ -53,7 +53,7 @@ from kingdee_slide.validation.html import (
     has_structured_contract_residue,
     validate_html_text,
 )
-from kingdee_slide.validation.ir import validate_deck_or_raise
+from kingdee_slide.validation.ir import validate_deck, validate_deck_or_raise
 from kingdee_slide.validation.issues import Issue, ValidationReport
 
 
@@ -1192,6 +1192,7 @@ def generate_file(
     output_path: str | Path,
     *,
     strict: bool = False,
+    check_only: bool = False,
     report_path: str | Path | None = None,
     media_source_root: str | Path | None = None,
     browser_runner: BrowserRunner = production_browser_runner,
@@ -1288,6 +1289,13 @@ def generate_file(
             preflight = _scenario_preflight(scenario, model, deck)
             if scenario_id == "standard" and not preflight.ok:
                 return _failure(preflight, report_path, deck)
+            if check_only:
+                check_report = preflight.merge(validate_deck(deck))
+                if strict:
+                    check_report = check_report.escalate(STRICT_ESCALATION_CODES)
+                return PipelineResult(
+                    _write_report(report_path, check_report), None, deck
+                )
             validated = validate_deck_or_raise(
                 deck,
                 scenario=scenario,

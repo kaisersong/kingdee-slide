@@ -37,6 +37,10 @@ python3 scripts/generate.py --scenario meeting-report --input meeting.yaml --out
 
 这是正式产物的唯一生成入口。禁止直接调用 `build_deck`、`render_deck`、`scripts/browser_qa.py` 的单独结果或自行拼装 HTML 充当最终交付；这些路径不承担完整的证据事务与原子发布。
 
+先用快速预检迭代结构，再走完整生成：`python3 scripts/generate.py --scenario standard --input input.yaml --check` 只跑 schema、规范化、规划和全部 policy/IR 规则后即停，不渲染 HTML、不启动 Browser QA，秒级返回全部 fatal 与 warning（可选 `--report` 落盘）。它无交付资格，仅用于在支付昂贵的四视口 Browser QA 之前，先修正字段名、字数、页数预算、布局合同、组件签名和 source_trace 覆盖等静态可判定问题；`--check` 通过后再运行上面的正式入口确认渲染与浏览器几何门禁。
+
+正式 strict 生成会跨四视口执行 Browser QA 并最多重试 3 轮布局，单次可达数分钟；用 Bash 运行时把超时放宽到约 `600s`，不要用默认前台超时打断它，也不要在需要浏览器子进程时改用后台执行。
+
 6. 仅在迁移旧输入、定位策略错误或开发 smoke test 时，才允许显式使用无交付资格的诊断路径：
 
 ```bash

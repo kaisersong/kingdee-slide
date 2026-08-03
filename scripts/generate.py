@@ -26,7 +26,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--scenario", required=True, choices=("standard", "meeting-report"))
     parser.add_argument("--input", required=True)
-    parser.add_argument("--output", required=True)
+    parser.add_argument(
+        "--output",
+        help="Output HTML path; required unless --check is used",
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help=(
+            "Fast pre-flight: validate schema, normalization, planning and all "
+            "policy/IR rules, then stop before rendering HTML or browser QA. "
+            "Produces no deliverable artifact"
+        ),
+    )
     parser.add_argument(
         "--report",
         help="Write a development report; only valid with --relaxed --no-evidence",
@@ -62,17 +74,34 @@ def main(
 ) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.check and (args.relaxed or args.no_evidence or args.strict):
+        parser.error("--check cannot be combined with --relaxed, --no-evidence, or --strict")
+    if args.check and args.editor_mode == "structured":
+        parser.error("--check cannot be combined with --editor-mode structured")
+    if not args.check and not args.output:
+        parser.error("--output is required unless --check is used")
     if args.strict and (args.relaxed or args.no_evidence):
         parser.error("--strict cannot be combined with --relaxed or --no-evidence")
     if args.relaxed != args.no_evidence:
         parser.error("--relaxed and --no-evidence must be used together")
-    if args.report and not args.relaxed:
-        parser.error("--report is only valid with --relaxed --no-evidence")
+    if args.report and not (args.relaxed or args.check):
+        parser.error("--report is only valid with --relaxed --no-evidence or --check")
     if args.editor_mode == "structured" and not args.relaxed:
         parser.error(
             "--editor-mode structured requires --relaxed --no-evidence until Task 8C"
         )
-    if args.relaxed:
+    if args.check:
+        output = args.output or str(Path(args.input).with_suffix(".check.html"))
+        result = generate_file(
+            args.scenario,
+            args.input,
+            output,
+            strict=True,
+            check_only=True,
+            report_path=args.report,
+            browser_runner=browser_runner or production_browser_runner,
+        )
+    elif args.relaxed:
         result = generate_file(
             args.scenario,
             args.input,

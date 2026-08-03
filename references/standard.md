@@ -129,10 +129,13 @@ source_trace:
 可参考 `examples/standard-midyear-report.yaml`，其中指标均明确标为示例，且使用 `unverified` 事实保障级别。
 
 ```bash
+python3 scripts/generate.py --scenario standard --input input.yaml --check
 python3 scripts/generate.py --scenario standard --input input.yaml --output deck.html
 python3 scripts/verify_delivery.py deck.html
 python3 scripts/package_delivery.py deck.html --output deck.delivery.zip
 ```
+
+`--check` 只做 schema、规范化、规划和全部 policy/IR 规则校验后即停，不渲染也不跑 Browser QA，秒级返回；先用它把静态 fatal 迭代干净，再运行下面的正式生成。该预检无交付资格。
 
 正式生成会自动保留完整四视口 Browser QA、三份报告、来源文件和截图到 `deck.evidence/<artifact-sha256>/`；存在外置媒体时，delivery manifest 同时绑定当前 `.assets/<bundle-id>/` 的 manifest 与全部文件，便携 ZIP 也会携带 HTML、`.assets` 和 `.evidence`。如只需诊断旧输入：
 
